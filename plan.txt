@@ -1,0 +1,1412 @@
+NetworkAutomationTool — Psychological Network Analysis Platform
+
+ Complete Design Plan
+
+ ---
+ Context
+
+ This platform serves psychology researchers with little or no programming experience who need to
+ conduct publication-ready psychological network analyses. The field of network psychometrics has
+ grown rapidly since Borsboom & Cramer (2013) proposed network models as an alternative to latent
+ variable models, but accessible tooling remains scarce. Existing tools (qgraph, bootnet,
+ NetworkComparisonTest in R) require programming knowledge, creating a barrier for clinicians and
+ empirical researchers. This platform bridges that gap by wrapping state-of-the-art psychometric
+ methods in an intuitive, educational GUI that simultaneously functions as a statistical tool, a
+ learning environment, and a methodological decision-support system.
+
+ ---
+ Recommended Tech Stack
+
+ ┌────────────────────┬──────────────────────────────┬───────────────────────────────────────────┐
+ │       Layer        │          Technology          │                 Rationale                 │
+ ├────────────────────┼──────────────────────────────┼───────────────────────────────────────────┤
+ │ Frontend           │ React 18 + TypeScript        │ Component composability, strong typing    │
+ ├────────────────────┼──────────────────────────────┼───────────────────────────────────────────┤
+ │ UI Library         │ shadcn/ui + Tailwind CSS     │ Accessible, customizable                  │
+ ├────────────────────┼──────────────────────────────┼───────────────────────────────────────────┤
+ │ Network            │ Sigma.js + D3.js             │ GPU-accelerated graph rendering + D3 for  │
+ │ Visualization      │                              │ other charts                              │
+ ├────────────────────┼──────────────────────────────┼───────────────────────────────────────────┤
+ │ Backend API        │ FastAPI (Python)             │ Native R/Python interop, async support    │
+ ├────────────────────┼──────────────────────────────┼───────────────────────────────────────────┤
+ │ Statistical Engine │ R (via rpy2 or subprocess)   │ qgraph, bootnet, NetworkComparisonTest,   │
+ │                    │                              │ IsingFit, mgm                             │
+ ├────────────────────┼──────────────────────────────┼───────────────────────────────────────────┤
+ │ Data Processing    │ pandas + numpy               │ Preprocessing pipeline                    │
+ ├────────────────────┼──────────────────────────────┼───────────────────────────────────────────┤
+ │ File Storage       │ Local filesystem /           │ Project files, exports                    │
+ │                    │ S3-compatible                │                                           │
+ ├────────────────────┼──────────────────────────────┼───────────────────────────────────────────┤
+ │ Export             │ WeasyPrint (PDF), Plotly     │ Publication-ready output                  │
+ │                    │ (interactive)                │                                           │
+ ├────────────────────┼──────────────────────────────┼───────────────────────────────────────────┤
+ │ Auth (optional)    │ Supabase / Firebase          │ Multi-user institutional deployment       │
+ └────────────────────┴──────────────────────────────┴───────────────────────────────────────────┘
+
+ ---
+ Project Structure
+
+ network-automation-tool/
+ ├── frontend/
+ │   ├── src/
+ │   │   ├── modules/
+ │   │   │   ├── import/
+ │   │   │   ├── diagnostics/
+ │   │   │   ├── estimation/
+ │   │   │   ├── visualization/
+ │   │   │   ├── centrality/
+ │   │   │   ├── stability/
+ │   │   │   ├── communities/
+ │   │   │   ├── bridge/
+ │   │   │   ├── predictability/
+ │   │   │   ├── comparison/
+ │   │   │   ├── reporting/
+ │   │   │   └── education/
+ │   │   ├── components/
+ │   │   │   ├── InfoPanel/        # Educational tooltips
+ │   │   │   ├── MethodWarning/    # Assumption warnings
+ │   │   │   ├── CitationBadge/    # Hyperlinked refs
+ │   │   │   └── SliderControls/   # Visualization controls
+ │   │   └── store/                # Zustand global state
+ ├── backend/
+ │   ├── api/
+ │   │   ├── routes/
+ │   │   └── models/
+ │   ├── r_engine/
+ │   │   ├── scripts/              # R scripts per analysis type
+ │   │   └── bridge.py             # Python↔R bridge
+ │   └── preprocessing/
+ ├── docs/
+ └── exports/
+
+ ---
+ CORE DESIGN PRINCIPLE — The Triple-Layer Info System
+
+ Every single feature in the platform renders a persistent info panel with three expandable tabs:
+
+ 1. Plain Language — 2–3 sentences a first-year graduate student can understand
+ 2. Technical Details — statistical/methodological specifics
+ 3. References — hyperlinked DOIs to primary methodological literature
+
+ Plus a "When NOT to use this" warning box and an "Assumption Checklist" where applicable.
+
+ ---
+ MODULE 1 — Data Import
+
+ Feature 1.1 — File Upload & Format Detection
+
+ Purpose: Accept research data in the formats psychologists actually use.
+
+ Supported Formats:
+ - .csv, .xlsx, .xls (SPSS exports, Excel questionnaire scoring)
+ - .sav (SPSS native — via pyreadstat)
+ - .dta (Stata)
+ - .rds, .RData (R objects)
+ - .json (programmatic use)
+ - .tsv
+
+ User Workflow:
+ 1. Drag-and-drop or file picker
+ 2. Platform auto-detects delimiter, encoding, header row
+ 3. Preview table renders showing first 10 rows
+ 4. User confirms or corrects variable types (continuous / ordinal / binary / categorical)
+ 5. User designates: item variables, grouping variables, ID column, time variable (if longitudinal)
+
+ Outputs: Structured data object with dtype metadata, variable registry
+
+ Educational Panel:
+ - Plain: "Upload your questionnaire data here. The platform will read your file and show you a
+ preview so you can confirm everything looks right before any analysis begins."
+ - Technical: "Data are ingested into a pandas DataFrame. Variable types are inferred using
+ heuristics (unique-value counts, dtype inspection) and are user-confirmable. Ordinal variables with
+ ≤7 unique values trigger a recommendation to use polychoric correlations."
+ - Reference: Epskamp et al. (2018) — network estimation tutorial.
+ https://doi.org/10.1080/00273171.2018.1454823
+
+ ---
+ Feature 1.2 — Variable Type Assignment & Metadata Editor
+
+ Purpose: Ensure the correct statistical treatment of each variable.
+
+ Inputs: Detected columns from uploaded file
+
+ UI Elements:
+ - Table showing: Variable name | Detected type | Override dropdown | Label field | Scale range
+ - Drag-to-reorder variables
+ - Variable grouping (e.g., "PHQ-9 items", "GAD-7 items") for community seeding
+
+ Outputs: Variable manifest JSON used downstream by all modules
+
+ ---
+ Feature 1.3 — Missing Data Handler
+
+ Purpose: Detect and handle missingness before network estimation.
+
+ Options Presented:
+
+ ┌────────────────────────────┬────────────────────────────┬─────────────────────────────────────┐
+ │          Strategy          │        When to Use         │               Warning               │
+ ├────────────────────────────┼────────────────────────────┼─────────────────────────────────────┤
+ │ Listwise deletion          │ MCAR only; large N         │ Biases estimates if MCAR assumption │
+ │                            │                            │  violated                           │
+ ├────────────────────────────┼────────────────────────────┼─────────────────────────────────────┤
+ │ Pairwise deletion          │ Default for correlations   │ Can produce non-positive-definite   │
+ │                            │                            │ matrices                            │
+ ├────────────────────────────┼────────────────────────────┼─────────────────────────────────────┤
+ │ Multiple Imputation (mice) │ MAR; recommended           │ Computationally intensive           │
+ ├────────────────────────────┼────────────────────────────┼─────────────────────────────────────┤
+ │ Full Information Maximum   │ Recommended for            │ Not available for all estimators    │
+ │ Likelihood                 │ SEM-adjacent models        │                                     │
+ └────────────────────────────┴────────────────────────────┴─────────────────────────────────────┘
+
+ Educational Panel:
+ - Plain: "Missing data can distort your network. The platform will show you how much data is missing
+ for each variable and help you choose how to handle it."
+ - Technical: "Missingness patterns are tested via Little's MCAR test. MAR vs MNAR is not
+ statistically testable but contextual guidance is provided. Pairwise deletion is default but may
+ produce non-positive-definite correlation matrices, which will cause EBICglasso to fail."
+ - References:
+   - van Buuren & Groothuis-Oudshoorn (2011) mice package. https://doi.org/10.18637/jss.v045.i03
+   - Graham (2009) missing data analysis. https://doi.org/10.1146/annurev.psych.58.110405.085530
+
+ ---
+ MODULE 2 — Data Diagnostics
+
+ Feature 2.1 — Sample Size Evaluator
+
+ Purpose: Warn researchers when sample size is insufficient for reliable network estimation.
+
+ What it computes:
+ - N per variable ratio (flagged if < 5:1)
+ - Estimated stability based on Epskamp et al. (2018) simulation findings
+ - Power heuristics for edge detection
+
+ Thresholds & Warnings (color-coded):
+ - N < 100: Red — "Very unreliable edge estimates; bootstrap CIs will be very wide"
+ - N 100–250: Yellow — "Moderate reliability; stability analysis is essential"
+ - N 250–500: Green-Yellow — "Acceptable; recommended for publishable work"
+ - N > 500: Green — "Good stability for most network structures"
+
+ Educational Panel:
+ - Plain: "The number of participants in your study affects how trustworthy your network will be.
+ With too few participants, edges in your network may be noise rather than real relationships."
+ - Technical: "Network estimation (especially regularized partial correlations) requires sufficient N
+ to accurately recover edge weights. Simulation studies suggest N ≥ 250 for p ≤ 20 variables, with N
+ scaling with p²."
+ - References:
+   - Epskamp et al. (2018). https://doi.org/10.1080/00273171.2018.1454823
+   - Fried & Cramer (2017). https://doi.org/10.1177/1745691617729050
+   - Williams & Rast (2020) sample size for GGM. https://doi.org/10.1111/bmsp.12186
+
+ ---
+ Feature 2.2 — Distribution Inspector
+
+ Purpose: Visualize and test distributional properties of each variable.
+
+ Outputs per variable:
+ - Histogram with overlaid normal curve
+ - Q-Q plot
+ - Skewness and kurtosis values
+ - Shapiro-Wilk test (N < 5000) / Kolmogorov-Smirnov (N ≥ 5000)
+ - Outlier detection (3 SD / IQR rule, flagged but not auto-removed)
+
+ Warnings triggered:
+ - Severe skew (|skew| > 2): Recommend non-paranormal transformation or Spearman correlations
+ - Floor/ceiling effects (>20% at min or max): Warn about ordinal treatment
+ - Near-zero variance: Flag variable as potentially unusable
+
+ References:
+ - Epskamp & Fried (2018) cor_auto function. https://doi.org/10.1080/00273171.2018.1454823
+ - Liu et al. (2009) nonparanormal skeptic. https://dl.acm.org/doi/10.5555/1795114.1795192
+
+ ---
+ Feature 2.3 — Redundancy Analysis
+
+ Purpose: Identify variables that are so highly correlated they may cause estimation instability.
+
+ Methods:
+ - Goldbricker algorithm (Christensen et al., 2019) — compares bivariate correlations; flags pairs
+ where r > 0.90 with option to remove one
+ - VIF inspection for collinearity
+ - Partial correlation inspection: near-zero partial correlations may indicate redundancy OR genuine
+ independence
+
+ Warning box:
+
+ ▎ "Redundant variables can inflate centrality estimates and produce spurious network structures.
+ ▎ However, removing variables is a theoretical decision, not just a statistical one."
+
+ References:
+ - Christensen et al. (2019) Exploratory Graph Analysis. https://doi.org/10.1037/met0000215
+
+ ---
+ Feature 2.4 — Correlation Matrix Inspector
+
+ Purpose: Allow researchers to inspect the raw correlation matrix before estimation.
+
+ UI:
+ - Heatmap with diverging color scale (blue–white–red)
+ - Hierarchical clustering reordering option
+ - Hover: exact r value + p-value + CI
+ - Toggle: Pearson / Spearman / Polychoric / Tetrachoric (auto-selected by variable type)
+
+ ---
+ MODULE 3 — Network Estimation
+
+ Feature 3.1 — Estimation Method Selector
+
+ Purpose: Guide researchers to the appropriate estimation approach.
+
+ Decision Tree UI (Guided Wizard):
+ Are all variables continuous?
+ ├─ Yes → Are they normally distributed?
+ │         ├─ Yes → Gaussian Graphical Model (GGM) / EBICglasso
+ │         └─ No  → Non-paranormal GGM / Spearman-based
+ └─ No  → Are all variables binary?
+            ├─ Yes → Ising Model
+            └─ No  → Mixed Graphical Model (MGM)
+
+ Also offered: Manual selection with full explanation of each method.
+
+ ---
+ Feature 3.2 — Gaussian Graphical Model (GGM) / EBICglasso
+
+ Purpose: Estimate a partial correlation network from continuous data using regularized regression.
+
+ What it does: Computes the inverse of the correlation matrix (precision matrix), producing edges
+ that represent partial correlations — the relationship between two variables after controlling for
+ all other variables.
+
+ Parameters exposed to user:
+ - gamma (EBIC hyperparameter): default 0.5; slider 0–0.5; higher = sparser network
+   - Tooltip: "Higher gamma = fewer but more reliable edges. Lower gamma = more edges but risk of
+ false positives."
+ - nlambda: number of regularization paths (default 100)
+ - Correlation type: Pearson / Spearman / polychoric
+
+ When to use: Continuous or ordinal Likert-scale data; no severe non-normality; N ≥ 100.
+
+ When NOT to use: Binary items (use Ising); mixed variable types (use MGM); very small N (< 50).
+
+ Methodological debate — CRITICAL WARNING displayed:
+
+ ▎ "EBICglasso is the most common method in the field, but it has known limitations: (1) it can
+ ▎ produce false positives at low N; (2) the EBIC criterion selects one network from many possible
+ ▎ ones; (3) regularization introduces shrinkage bias that distorts edge weight magnitudes. These
+ ▎ limitations do NOT invalidate the approach but require bootstrap stability analysis."
+
+ References:
+ - Friedman et al. (2008) glasso. https://doi.org/10.1093/biostatistics/kxm045
+ - Foygel & Drton (2010) EBIC for GGM.
+ https://proceedings.neurips.cc/paper/2010/hash/072b030ba126b2f4b2374f342be9ed44-Abstract.html
+ - Epskamp & Fried (2018). https://doi.org/10.1080/00273171.2018.1454823
+ - Williams et al. (2019) limits of EBICglasso. https://doi.org/10.1080/00273171.2019.1575716
+
+ ---
+ Feature 3.3 — Unregularized Partial Correlation Network
+
+ Purpose: Estimate edges without LASSO regularization, for large-N datasets.
+
+ When to use: N > 500; when edge weight accuracy (not sparsity) is primary concern.
+ When NOT to use: Small N — will produce dense, unreliable networks.
+
+ Parameters: Significance threshold (alpha) for edge pruning (default p < .05, FDR-corrected).
+
+ Methodological note: Williams & Rast (2020) argue unregularized GGM may outperform EBICglasso in
+ large samples and with informative priors. This debate is ongoing.
+
+ References:
+ - Williams & Rast (2020). https://doi.org/10.1111/bmsp.12186
+ - Epskamp et al. (2018). https://doi.org/10.1080/00273171.2018.1454823
+
+ ---
+ Feature 3.4 — Ising Model
+
+ Purpose: Estimate networks from binary (0/1) data (e.g., symptom present/absent).
+
+ Method: IsingFit (van Borkulo et al., 2014) — uses nodewise logistic regression with LASSO
+ regularization.
+
+ When to use: Diagnostic interviews; binary symptom checklists; yes/no items.
+
+ Parameters: AND vs OR rule for edge inclusion (AND = conservative; OR = liberal).
+
+ References:
+ - van Borkulo et al. (2014). https://doi.org/10.1371/journal.pone.0112375
+ - Haslbeck & Waldorp (2015). https://doi.org/10.3758/s13428-015-0594-5
+
+ ---
+ Feature 3.5 — Mixed Graphical Model (MGM)
+
+ Purpose: Estimate networks with mixed variable types (continuous + binary + count + categorical).
+
+ When to use: Real-world clinical datasets with mixed measurement levels.
+
+ Parameters: Variable type specification (auto-detected, user-confirmable); k (interaction order,
+ default 2).
+
+ References:
+ - Haslbeck & Waldorp (2015, 2020). https://doi.org/10.3758/s13428-015-0594-5
+
+ ---
+ Feature 3.6 — Correlation-Based Networks (Non-Paranormal / Spearman)
+
+ Purpose: Estimate thresholded correlation networks (not partial correlations) for exploratory use.
+
+ Critical Warning displayed:
+
+ ▎ "Correlation networks are NOT the same as partial correlation networks. Two variables can appear
+ ▎ connected in a correlation network simply because they both correlate with a third variable, not
+ ▎ because they are directly related. Most published network studies use partial correlation
+ ▎ networks. Consider this approach exploratory only."
+
+ References:
+ - Borsboom & Cramer (2013). https://doi.org/10.1146/annurev-clinpsy-050212-185608
+
+ ---
+ Feature 3.7 — Bayesian GGM (Advanced)
+
+ Purpose: Incorporate prior knowledge or obtain posterior distributions over edges.
+
+ Method: BGGM package (Williams et al., 2020).
+
+ When to use: Replication studies; confirmatory analyses; when incorporating prior literature.
+
+ References:
+ - Williams et al. (2020) BGGM. https://doi.org/10.1177/2515245920930289
+
+ ---
+ MODULE 4 — Network Visualization
+
+ Feature 4.1 — Core Network Canvas
+
+ Purpose: Render the estimated network as an interactive, publication-ready graph.
+
+ Rendering Engine: Sigma.js (GPU-accelerated for large networks) with D3 layout algorithms.
+
+ Layout Algorithms (user-selectable):
+ - Fruchterman-Reingold (default — force-directed, aesthetic)
+ - Spring-Electrical
+ - Circle layout (nodes on ring)
+ - Grid layout
+ - Hierarchical (for DAGs)
+ - Fixed coordinates (manual node placement by drag)
+
+ Node Encoding (configurable):
+ - Size: uniform / proportional to centrality measure (user-selectable which)
+ - Color: uniform / by community / by variable group / custom palette picker
+ - Label: variable name / custom label / item text (truncated with hover tooltip)
+ - Shape: circle / square / diamond (for multivariate encoding)
+
+ Edge Encoding (configurable):
+ - Width: proportional to |edge weight| (default)
+ - Color: positive = user-selected color (default: green); negative = user-selected color (default:
+ red); zero = hidden
+ - Opacity: proportional to |edge weight| or uniform
+ - Curvature: straight (default) / curved (useful for bidirectional)
+ - Style: solid / dashed for non-significant edges
+
+ ---
+ Feature 4.2 — Visualization Control Panel (Sliders & Pickers)
+
+ Purpose: Give full aesthetic control so researchers can produce publication-ready figures.
+
+ Node Controls
+
+ ┌────────────────────┬───────────┬─────────┬──────────┬────────────────────────────────────────┐
+ │      Control       │   Type    │  Range  │ Default  │              Description               │
+ ├────────────────────┼───────────┼─────────┼──────────┼────────────────────────────────────────┤
+ │ Node size          │ Slider    │ 5–100px │ 30px     │ Base size of all nodes                 │
+ ├────────────────────┼───────────┼─────────┼──────────┼────────────────────────────────────────┤
+ │ Node size scaling  │ Slider    │ 0.5–5×  │ 1×       │ How much centrality scales size        │
+ ├────────────────────┼───────────┼─────────┼──────────┼────────────────────────────────────────┤
+ │ Node spacing /     │ Slider    │ 50–2000 │ 500      │ Force-layout repulsion constant;       │
+ │ repulsion          │           │         │          │ larger = more spread                   │
+ ├────────────────────┼───────────┼─────────┼──────────┼────────────────────────────────────────┤
+ │ Node border width  │ Slider    │ 0–5px   │ 1px      │ Outline thickness                      │
+ ├────────────────────┼───────────┼─────────┼──────────┼────────────────────────────────────────┤
+ │ Label font size    │ Slider    │ 6–24px  │ 12px     │ Node label text size                   │
+ ├────────────────────┼───────────┼─────────┼──────────┼────────────────────────────────────────┤
+ │ Label distance     │ Slider    │ 0–20px  │ 2px      │ Gap between node edge and label        │
+ ├────────────────────┼───────────┼─────────┼──────────┼────────────────────────────────────────┤
+ │ Node color         │ Color     │ —       │ Blue     │ Per-node or global fill                │
+ │                    │ picker    │         │          │                                        │
+ ├────────────────────┼───────────┼─────────┼──────────┼────────────────────────────────────────┤
+ │ Node border color  │ Color     │ —       │ Dark     │ Outline color                          │
+ │                    │ picker    │         │ grey     │                                        │
+ └────────────────────┴───────────┴─────────┴──────────┴────────────────────────────────────────┘
+
+ Edge Controls
+
+ ┌──────────────────┬────────────┬──────────┬───────────────┬───────────────────────────────────┐
+ │     Control      │    Type    │  Range   │    Default    │            Description            │
+ ├──────────────────┼────────────┼──────────┼───────────────┼───────────────────────────────────┤
+ │ Min edge width   │ Slider     │ 0.5–10px │ 1px           │ Thinnest visible edge             │
+ ├──────────────────┼────────────┼──────────┼───────────────┼───────────────────────────────────┤
+ │ Max edge width   │ Slider     │ 1–30px   │ 8px           │ Widest edge (at weight = 1)       │
+ ├──────────────────┼────────────┼──────────┼───────────────┼───────────────────────────────────┤
+ │ Edge opacity     │ Slider     │ 0–1      │ 0.8           │ Transparency for all edges        │
+ ├──────────────────┼────────────┼──────────┼───────────────┼───────────────────────────────────┤
+ │ Positive edge    │ Color      │ —        │ #2ecc71       │ Color for positive partial        │
+ │ color            │ picker     │          │ (green)       │ correlations                      │
+ ├──────────────────┼────────────┼──────────┼───────────────┼───────────────────────────────────┤
+ │ Negative edge    │ Color      │ —        │ #e74c3c (red) │ Color for negative partial        │
+ │ color            │ picker     │          │               │ correlations                      │
+ ├──────────────────┼────────────┼──────────┼───────────────┼───────────────────────────────────┤
+ │ Edge curvature   │ Slider     │ 0–1      │ 0             │ 0 = straight; 1 = maximum curve   │
+ ├──────────────────┼────────────┼──────────┼───────────────┼───────────────────────────────────┤
+ │ Hide edges below │ Slider     │ 0–0.3    │ 0             │ Threshold below which edges are   │
+ │                  │            │          │               │ hidden                            │
+ └──────────────────┴────────────┴──────────┴───────────────┴───────────────────────────────────┘
+
+ Layout Controls
+
+ ┌─────────────────────────┬────────┬──────────┬─────────┬───────────────────────────────────────┐
+ │         Control         │  Type  │  Range   │ Default │              Description              │
+ ├─────────────────────────┼────────┼──────────┼─────────┼───────────────────────────────────────┤
+ │ Node repulsion strength │ Slider │ 100–5000 │ 800     │ How strongly nodes push apart         │
+ ├─────────────────────────┼────────┼──────────┼─────────┼───────────────────────────────────────┤
+ │ Edge attraction         │ Slider │ 0.1–5    │ 1       │ How strongly edges pull nodes         │
+ │ strength                │        │          │         │ together                              │
+ ├─────────────────────────┼────────┼──────────┼─────────┼───────────────────────────────────────┤
+ │ Gravity                 │ Slider │ 0–2      │ 0.3     │ Pulls nodes toward canvas center      │
+ ├─────────────────────────┼────────┼──────────┼─────────┼───────────────────────────────────────┤
+ │ Iterations              │ Slider │ 50–2000  │ 500     │ More = more settled layout            │
+ ├─────────────────────────┼────────┼──────────┼─────────┼───────────────────────────────────────┤
+ │ Canvas padding          │ Slider │ 0–200px  │ 50px    │ Margin around network                 │
+ └─────────────────────────┴────────┴──────────┴─────────┴───────────────────────────────────────┘
+
+ Global Aesthetic Controls
+
+ ┌─────────────────────────────┬────────────────┬───────────────────────────────┬─────────┐
+ │           Control           │      Type      │            Options            │ Default │
+ ├─────────────────────────────┼────────────────┼───────────────────────────────┼─────────┤
+ │ Background color            │ Color picker   │ —                             │ White   │
+ ├─────────────────────────────┼────────────────┼───────────────────────────────┼─────────┤
+ │ Color palette               │ Palette picker │ Viridis, Set1, Pastel, Custom │ Pastel  │
+ ├─────────────────────────────┼────────────────┼───────────────────────────────┼─────────┤
+ │ High-contrast mode          │ Toggle         │ —                             │ Off     │
+ ├─────────────────────────────┼────────────────┼───────────────────────────────┼─────────┤
+ │ Show edge weights as labels │ Toggle         │ —                             │ Off     │
+ ├─────────────────────────────┼────────────────┼───────────────────────────────┼─────────┤
+ │ Animate layout settling     │ Toggle         │ —                             │ On      │
+ └─────────────────────────────┴────────────────┴───────────────────────────────┴─────────┘
+
+ "Reset to defaults" button and "Save style preset" (named presets, e.g., "APA Publication Style",
+ "Poster Presentation").
+
+ ---
+ Feature 4.3 — Node Placement & Manual Editing
+
+ Purpose: Allow researchers to fine-tune node positions for visual clarity.
+
+ Interactions:
+ - Drag nodes to new positions (locks that node's position)
+ - "Release all" / "Re-run layout"
+ - Snap-to-grid mode
+ - Align selected nodes horizontally/vertically
+ - Distribute nodes evenly
+
+ ---
+ Feature 4.4 — Edge Weight Display Options
+
+ Purpose: Present edge weights in multiple readable formats.
+
+ Options:
+ - Numeric label on edge (small, positioned at midpoint)
+ - Hover tooltip: exact weight, 95% bootstrap CI, p-value
+ - Edge weight legend (auto-generated, shows min/max/zero)
+ - Toggle: show only edges with |w| > threshold (dynamic threshold slider)
+
+ ---
+ Feature 4.5 — Centrality Plots
+
+ Purpose: Bar chart visualization of centrality indices.
+
+ Chart type: Horizontal bar chart (one per centrality measure, or combined panel).
+
+ Controls:
+ - Sort: by value (default) / by variable order
+ - Error bars: bootstrap 95% CI (if stability analysis run)
+ - Color: by centrality rank / uniform / by community
+ - Show node labels on bars
+ - Axis range: auto / fixed (for comparison across groups)
+ - Bar width slider
+ - Font size slider
+ - Color picker for bars (positive / negative for Expected Influence)
+
+ Export: SVG, PNG (300/600 DPI), PDF
+
+ ---
+ Feature 4.6 — Bootstrap Confidence Interval Plots
+
+ Purpose: Visualize edge weight uncertainty.
+
+ Chart types:
+ - Interval plot: each edge as a row; horizontal CI bar
+ - Sorted by edge weight
+ - Color: green if CI excludes 0; grey if CI includes 0
+ - Highlight specific edges on click
+
+ ---
+ Feature 4.7 — Heatmap View
+
+ Purpose: Alternative view of the weight matrix as a color-coded grid.
+
+ Controls:
+ - Color scale: diverging (blue–white–red) / sequential
+ - Color scale limits: auto / manual (sliders)
+ - Show values in cells: toggle
+ - Reorder by: variable order / hierarchical cluster / community
+ - Cell size slider
+ - Border between cells: toggle
+
+ ---
+ Feature 4.8 — Predictability (R²) Overlay
+
+ Purpose: Overlay node predictability (R²) as node size or ring.
+
+ Options:
+ - Size nodes by R²
+ - Outer ring on each node colored by R² (pie-slice)
+ - Separate R² bar chart
+
+ ---
+ Feature 4.9 — 3D Network View (Advanced)
+
+ Purpose: 3D force-directed layout for exploration (not for publication).
+
+ Controls: Rotate (drag), zoom (scroll), node size, edge opacity.
+
+ Warning: "3D views are useful for exploration but are not recommended for publication because
+ perspective distortion makes visual comparison unreliable."
+
+ ---
+ MODULE 5 — Centrality Analysis
+
+ Feature 5.1 — Centrality Measure Selector with Critical Guidance
+
+ Purpose: Present centrality indices with explicit guidance on which to use and which to avoid.
+
+ Strength (Node Degree / Weighted Degree)
+
+ - Show by default: YES
+ - Plain: "How strongly a symptom/node is connected to all other symptoms. A high-strength node is
+ directly connected to many other nodes with strong connections."
+ - Technical: Sum of absolute edge weights adjacent to a node: Σ|w_ij|.
+ - Debate: Strength is the most stable centrality measure in bootstrapping (Epskamp et al., 2018) and
+ is generally recommended as the primary centrality index. Less debate-prone than
+ betweenness/closeness.
+ - References: Opsahl et al. (2010). https://doi.org/10.1016/j.socnet.2010.03.006
+
+ Expected Influence (EI)
+
+ - Show by default: YES
+ - Plain: "Like strength, but accounts for the direction (positive or negative) of connections. A
+ node that is strongly negatively connected to others will have low or negative Expected Influence."
+ - Technical: Sum of signed edge weights: Σw_ij. Distinguished from strength by preserving sign.
+ - Critical note: Robinaugh et al. (2016) proposed EI as more clinically meaningful because
+ inhibitory relationships matter for intervention targeting.
+ - References: Robinaugh et al. (2016). https://doi.org/10.1017/S0033291715002974
+
+ One-Step Expected Influence (1-EI)
+
+ - Show by default: YES
+ - Plain: "The same as Expected Influence — shows how much a node influences its immediate
+ neighbors."
+ - Technical: Sum of signed first-order edge weights. Identical to EI; the naming distinguishes from
+ 2-step EI.
+
+ Two-Step Expected Influence (2-EI)
+
+ - Show by default: YES (with caution warning)
+ - Plain: "How much a node influences not just its immediate neighbors, but also the neighbors of
+ those neighbors."
+ - Technical: Σ w_ij × Σ w_jk for all j and k ≠ i. Captures indirect influence.
+ - Caution: "Two-step EI makes assumptions about how activation propagates through the network that
+ may not hold for all constructs. Interpret carefully."
+ - References: Robinaugh et al. (2016). https://doi.org/10.1017/S0033291715002974
+
+ Betweenness
+
+ - Show by default: NO (hidden behind "Advanced" toggle)
+ - Critical Warning:
+ ▎ "Betweenness centrality has been widely used in early psychological network papers, but simulation
+ studies show it is highly unstable and poorly recovered from data typical in psychology. We
+ strongly recommend NOT basing clinical or theoretical conclusions on betweenness without very large
+ samples and extensive bootstrap analysis."
+ - Technical: Number of shortest paths passing through a node.
+ - References:
+   - Bringmann et al. (2019) problems with betweenness. https://doi.org/10.1177/0956797619867226
+   - Epskamp et al. (2018). https://doi.org/10.1080/00273171.2018.1454823
+
+ Closeness
+
+ - Show by default: NO (hidden behind "Advanced" toggle)
+ - Critical Warning:
+ ▎ "Closeness centrality is also poorly stable in psychological network data and has limited
+ interpretability when the network is not fully connected (i.e., contains zero-weighted edges, which
+ is common after regularization). Use with extreme caution."
+ - Technical: Inverse sum of shortest-path distances.
+ - References: Bringmann et al. (2019). https://doi.org/10.1177/0956797619867226
+
+ ---
+ Feature 5.2 — Centrality Stability Warning Panel
+
+ Purpose: Force researchers to confront stability before interpreting centrality.
+
+ Displayed before any centrality result:
+
+ ▎ "Centrality indices — especially betweenness and closeness — can change dramatically with small
+ ▎ changes in your sample. Before interpreting centrality rankings, run the Stability Analysis
+ ▎ (Module 6) and check the CS-coefficient. We recommend not interpreting centrality if CS < 0.25."
+
+ ---
+ MODULE 6 — Stability and Accuracy Assessment
+
+ Feature 6.1 — Edge Weight Bootstrap (Accuracy)
+
+ Purpose: Quantify uncertainty around each estimated edge weight.
+
+ Method: Non-parametric bootstrap (Efron, 1979); default B = 1000 iterations (user-adjustable:
+ 500–2000).
+
+ Output:
+ - Each edge: point estimate + 95% bootstrap CI
+ - CI plot (Feature 4.6)
+ - Table: edge | weight | lower CI | upper CI | includes zero (yes/no)
+ - Proportion of bootstrap samples in which edge was non-zero ("edge inclusion probability")
+
+ Plain: "We re-estimate your network 1,000 times on slightly different versions of your data (created
+ by random resampling). This tells us how confident we can be in each connection."
+
+ Technical: Percentile bootstrap CIs; results in qgraph bootnet framework.
+
+ References:
+ - Epskamp et al. (2018) bootnet. https://doi.org/10.3758/s13428-017-0862-1
+ - Efron & Tibshirani (1993) bootstrap.
+
+ ---
+ Feature 6.2 — Edge Difference Testing
+
+ Purpose: Test whether two edges significantly differ from each other.
+
+ Method: Bootstrap difference test; compares distributions of (edge_A − edge_B) across bootstrap
+ samples.
+
+ Output: Difference matrix (heatmap); p-values for all pairwise comparisons; color-coded
+ significance.
+
+ Plain: "Just because one connection looks stronger than another doesn't mean it actually is — this
+ test checks which differences are real and which might just be chance."
+
+ References: Epskamp et al. (2018). https://doi.org/10.3758/s13428-017-0862-1
+
+ ---
+ Feature 6.3 — Case-Dropping Bootstrap (Stability)
+
+ Purpose: Assess how stable centrality estimates are when subsets of participants are removed.
+
+ Method: Iteratively drop increasing percentages of cases (10%, 20%, ... 80%); re-estimate network at
+ each step; compute correlation between original and subsetted centrality ranks.
+
+ Output:
+ - Stability plot: x-axis = % cases dropped; y-axis = mean correlation with original ranks; separate
+ line per centrality measure
+ - CS-coefficient (Correlation Stability coefficient): largest proportion of cases that can be
+ dropped while maintaining mean correlation ≥ 0.70 in 95% of bootstrap samples
+
+ Interpretation thresholds (displayed in UI):
+ - CS ≥ 0.50: Excellent stability — centrality can be interpreted
+ - CS 0.25–0.50: Adequate — interpret with caution
+ - CS < 0.25: Poor — do not interpret centrality rankings
+
+ Warning prominently displayed when CS < 0.25:
+
+ ▎ "Your centrality estimates are not stable enough to interpret reliably. Reporting them may mislead
+ ▎ readers. We recommend reporting this limitation prominently or not reporting centrality at all."
+
+ References: Epskamp et al. (2018). https://doi.org/10.3758/s13428-017-0862-1
+
+ ---
+ Feature 6.4 — Bootstrap Summary Dashboard
+
+ Purpose: Single-screen view of all stability/accuracy results.
+
+ Layout:
+ - Traffic-light indicators: Edge accuracy (Green/Yellow/Red based on mean CI width)
+ - CS-coefficient badges per centrality measure
+ - "Network interpretability score" (composite heuristic; clearly labelled as heuristic)
+ - Downloadable stability report (PDF)
+
+ ---
+ MODULE 7 — Community Detection
+
+ Feature 7.1 — Community Detection Method Selector
+
+ Purpose: Identify clusters of densely connected nodes.
+
+ Walktrap Algorithm
+
+ - Recommended default
+ - Plain: "Finds groups of nodes that are closely connected by simulating random walks through the
+ network."
+ - Technical: Random walk-based community detection; optimizes modularity.
+ - When to use: General purpose; works well with weighted networks.
+ - References: Pons & Latapy (2005). https://doi.org/10.1007/11569596_31
+
+ Louvain Algorithm
+
+ - Good for large networks (p > 30)
+ - Technical: Greedy modularity optimization; fast and scalable.
+ - Limitation: Non-deterministic (run multiple times; report most common solution).
+ - References: Blondel et al. (2008). https://doi.org/10.1088/1742-5468/2008/10/P10008
+
+ Exploratory Graph Analysis (EGA)
+
+ - Strongly recommended for psychological measurement
+ - Plain: "A method specifically designed for psychological questionnaires that identifies which
+ items belong to the same psychological dimension."
+ - Technical: Applies walktrap to GGM; has been validated as a dimensionality assessment tool,
+ equivalent to or outperforming parallel analysis.
+ - Critical note: EGA was designed to recover latent dimensions, not necessarily meaningful symptom
+ clusters. Distinguish these use cases.
+ - References:
+   - Golino & Epskamp (2017). https://doi.org/10.1371/journal.pone.0174035
+   - Christensen & Golino (2021). https://doi.org/10.1037/met0000380
+
+ Spinglass Algorithm
+
+ - Expert only
+ - Limitation: Cannot handle disconnected networks (negative edges create disconnected components in
+ weighted networks).
+ - Warning: "Requires fully connected network. Will fail if network has zero-weight edges after
+ regularization."
+
+ Leiden Algorithm (Advanced)
+
+ - Improvement over Louvain; better modularity guarantees.
+ - References: Traag et al. (2019). https://doi.org/10.1038/s41598-019-41695-z
+
+ ---
+ Feature 7.2 — Community Visualization
+
+ Purpose: Display community membership visually.
+
+ Options:
+ - Node color by community (auto-assigned from palette)
+ - Convex hull overlay (shaded region around community nodes)
+ - Community border (ring/outline)
+ - Community label (text annotation)
+ - Color palette picker for communities
+
+ ---
+ Feature 7.3 — Community Stability (Bootstrap EGA)
+
+ Purpose: Assess how stable community assignments are across bootstrap samples.
+
+ Output: Item stability plot (Christensen et al., 2021) — proportion of bootstrap samples assigning
+ each node to its modal community.
+
+ Threshold: Items with stability < 0.75 are flagged as "dimensionally unstable."
+
+ References: Christensen & Golino (2021). https://doi.org/10.1037/met0000380
+
+ ---
+ MODULE 8 — Bridge Analysis
+
+ Feature 8.1 — Bridge Centrality Module
+
+ Purpose: Identify nodes that connect different communities and may transmit activation between
+ symptom clusters.
+
+ Prerequisites: Communities must be defined (Module 7) before bridge analysis.
+
+ Measures computed:
+
+ Bridge Strength
+
+ - Sum of absolute edge weights connecting a node to nodes in OTHER communities.
+ - Plain: "How strongly is this node connected to nodes in other groups? High bridge strength means
+ this node acts as a connector between different parts of the network."
+
+ Bridge Expected Influence (1-step)
+
+ - Sum of signed edge weights to nodes in other communities.
+ - Plain: "Like bridge strength, but considers whether connections are positive (activating) or
+ negative (inhibitory)."
+
+ Bridge Expected Influence (2-step)
+
+ - Extends 1-step to include neighbors-of-neighbors outside the community.
+
+ Bridge Betweenness (Expert — discouraged)
+
+ - Warning: Same stability issues as standard betweenness; additional warning about between-community
+ path assumptions.
+
+ References:
+ - Jones et al. (2019) bridge centrality. https://doi.org/10.1080/00273171.2019.1614898
+
+ ---
+ Feature 8.2 — Bridge Interpretation Panel
+
+ Purpose: Help researchers interpret bridge centrality clinically and theoretically.
+
+ Displayed guidance:
+
+ ▎ "Bridge nodes have been proposed as intervention targets in transdiagnostic approaches — nodes
+ ▎ that connect depression and anxiety symptoms, for example, might be targeted to reduce
+ ▎ comorbidity. HOWEVER, this clinical interpretation is theoretically motivated, not empirically
+ ▎ established. Bridge centrality does not prove that treating a bridge symptom reduces comorbidity.
+ ▎ Use this interpretation cautiously and as hypothesis-generating."
+
+ References:
+ - Borsboom et al. (2019) network theory of mental disorders.
+ https://doi.org/10.1177/1745691617995264
+ - Fried et al. (2017) moving beyond single disorders. https://doi.org/10.1017/S0033291717002550
+
+ ---
+ MODULE 9 — Predictability
+
+ Feature 9.1 — Node Predictability (R²)
+
+ Purpose: Quantify how well each node is predicted by its neighbors in the network.
+
+ Method: Haslbeck & Fried (2017) mgm predictability; fits nodewise regression, extracts R²
+ (continuous) or McFadden's pseudo-R² (binary).
+
+ Output:
+ - R² value per node (0–1 scale)
+ - Visualization: node size proportional to R²; or colored ring around node
+ - Bar chart: nodes sorted by R²
+ - Overall network predictability (mean R²)
+
+ Plain: "For each symptom, this tells you how well we can predict its level based on the other
+ symptoms in the network. An R² of 0.60 means the other symptoms explain 60% of that symptom's
+ variation."
+
+ Limitations (displayed):
+
+ ▎ "R² reflects in-sample fit of the nodewise models. High R² does not mean the network model is
+ ▎ 'correct' — it means the node has many strong connections. R² values are not comparable across
+ ▎ different estimation methods or samples without caution."
+
+ References:
+ - Haslbeck & Fried (2017). https://doi.org/10.1371/journal.pone.0172915
+
+ ---
+ MODULE 10 — Network Comparison
+
+ Feature 10.1 — Network Comparison Test (NCT)
+
+ Purpose: Formally test whether two networks (from different groups or time points) differ
+ significantly.
+
+ Method: van Borkulo et al. (2022) NCT — permutation-based test.
+
+ Tests performed:
+ 1. Global Strength Invariance: Does one group's network have significantly higher total
+ connectivity?
+ 2. Network Structure Invariance: Do the two networks have significantly different overall structures
+ (omnibus edge test)?
+ 3. Edge-Specific Invariance: Which specific edges differ significantly between groups?
+ (Holm-corrected for multiple comparisons)
+ 4. Centrality Invariance: Do centrality profiles differ? (Post-hoc, exploratory)
+
+ Inputs: Two network objects (from two groups, two time points, or two conditions); number of
+ permutations (default 1000).
+
+ Outputs:
+ - Test statistics and p-values for global tests
+ - Edge-specific difference matrix (heatmap)
+ - Comparison visualization: two networks side-by-side with differing edges highlighted
+
+ Plain: "This test checks whether the differences you see between two groups' networks are bigger
+ than what chance alone would produce."
+
+ References:
+ - van Borkulo et al. (2022). https://doi.org/10.1177/25152459211081396
+
+ ---
+ Feature 10.2 — Visual Network Comparison
+
+ Purpose: Side-by-side network visualization for group comparison.
+
+ Options:
+ - Fixed layout (same node positions in both panels for direct comparison)
+ - Same edge weight scale (so thickness is comparable)
+ - Difference network: third panel showing only edges that significantly differ
+ - Edge weight delta overlay
+
+ ---
+ Feature 10.3 — Longitudinal Network Comparison
+
+ Purpose: Compare networks across multiple time points (2+).
+
+ Options:
+ - Pairwise NCT for each time-point pair (with multiple-comparison correction)
+ - Global strength trajectory plot: line chart of global strength across time points
+ - Edge weight change matrix: edges × time-points heatmap
+
+ Warning:
+
+ ▎ "Longitudinal network comparisons using cross-sectional snapshots assume ergodicity — that the
+ ▎ group-level network reflects individual-level processes over time. This assumption is likely
+ ▎ violated for most psychological constructs. Consider idiographic (N=1) time-series approaches for
+ ▎ within-person dynamics."
+
+ References:
+ - Fisher et al. (2018) lack of group-to-individual generalizability.
+ https://doi.org/10.1037/abn0000348
+ - Molenaar (2004) ergodicity argument. https://doi.org/10.1177/1088868304267587
+
+ ---
+ MODULE 11 — Temporal / Time-Series Networks (Advanced)
+
+ Feature 11.1 — VAR (Vector Autoregressive) Network
+
+ Purpose: Estimate directed networks from intensive longitudinal data (ESM/EMA).
+
+ Method: mlVAR (Epskamp et al., 2018) — estimates contemporaneous, temporal, and between-person
+ networks from panel ESM data.
+
+ Outputs (three networks):
+ 1. Contemporaneous network: Associations within the same time point (after controlling for lagged
+ effects)
+ 2. Temporal network: Directed lagged effects (Granger causality)
+ 3. Between-person network: Individual differences in mean levels
+
+ Requirements: ESM data; minimum ~30 observations per person recommended; multiple participants for
+ multilevel model.
+
+ Critical Warning:
+
+ ▎ "Temporal networks from VAR models are sometimes interpreted as causal. This is misleading.
+ ▎ Granger causality is temporal precedence, not true causation. Do not use this network to claim
+ ▎ that symptom A 'causes' symptom B."
+
+ References:
+ - Epskamp et al. (2018) mlVAR. https://doi.org/10.1080/00273171.2018.1454823
+ - Hamaker et al. (2015) critique of cross-lagged panel models. https://doi.org/10.1037/a0038889
+
+ ---
+ MODULE 12 — Interpretation Support
+
+ Feature 12.1 — Automated Interpretation Report (Draft)
+
+ Purpose: Generate a first-draft interpretation paragraph that researchers can edit.
+
+ What it generates (clearly labelled as AI-assisted draft, not authoritative):
+ - Network description (density, number of edges, strongest edge)
+ - Most central node(s) by strength/EI with bootstrap stability status
+ - Community structure summary
+ - Notable negative edges
+ - Stability summary (CS-coefficients)
+
+ Prominent disclaimer:
+
+ ▎ "This draft is a starting point only. All interpretations must be verified and contextualized by
+ ▎ the researcher. The platform cannot understand the construct validity of your measures, your
+ ▎ clinical context, or your theoretical framework."
+
+ ---
+ Feature 12.2 — Assumption Checklist
+
+ Purpose: Pre-analysis checklist displayed before estimation.
+
+ Checkboxes the user must engage with (not auto-ticked):
+ - [ ] My variables are measured at the appropriate level for the chosen estimation method
+ - [ ] I have checked for and handled missing data appropriately
+ - [ ] I have examined variable distributions and am aware of any violations
+ - [ ] My sample size is sufficient (I have reviewed the sample size guidance)
+ - [ ] I understand that the network model is a statistical model, not a causal model
+ - [ ] I plan to run bootstrap stability analysis before interpreting centrality
+
+ ---
+ Feature 12.3 — Methodological Debate Flags
+
+ Purpose: Surface active methodological controversies at the point of use.
+
+ Debates flagged with "⚠ Active Debate" badges:
+ 1. Replicability of network structures — Borsboom et al. vs. Forbes et al. (2017, 2019) debate on
+ whether networks replicate
+ 2. Causal interpretation — Borsboom (2017) vs. Kendler et al. critique
+ 3. Stability of centrality — Bringmann et al. (2019)
+ 4. Network vs. latent variable — Borsboom & Cramer (2013) vs. Fried & Cramer (2017) vs. Marsman et
+ al. (2018)
+ 5. Idiographic vs. nomothetic — Molenaar (2004); Fisher et al. (2018)
+ 6. EBIC gamma selection — Williams & Rast (2020) criticisms
+
+ ---
+ Feature 12.4 — Contextual Help System
+
+ Purpose: Right-click or hover on any result to get context-sensitive guidance.
+
+ Interaction: Right-click any node, edge, or statistic → pop-up with:
+ - What is this?
+ - Why does it matter?
+ - Potential misinterpretation
+ - See references
+
+ ---
+ MODULE 13 — Research Reporting & Export
+
+ Feature 13.1 — Manuscript Methods Section Generator
+
+ Purpose: Auto-draft the Methods section paragraph for the network analysis.
+
+ Output includes:
+ - Software and package versions used (with version pinning)
+ - Estimation method and parameters (gamma, etc.)
+ - Bootstrap parameters (B, type)
+ - Sample size and variable count
+ - Missing data handling
+
+ Example output:
+
+ ▎ "We estimated a Gaussian Graphical Model using the EBICglasso method (Friedman et al., 2008;
+ ▎ Foygel & Drton, 2010) implemented in the qgraph (v1.9.8; Epskamp et al., 2012) and bootnet
+ ▎ (v1.5.6; Epskamp et al., 2018) packages for R (v4.3.1). The EBIC hyperparameter gamma was set to
+ ▎ 0.5. Edge accuracy was assessed using non-parametric bootstrapping (B = 1000) and centrality
+ ▎ stability was assessed using case-dropping subset bootstrapping (B = 1000). Analyses were
+ ▎ conducted on NetworkAutomationTool v1.0."
+
+ ---
+ Feature 13.2 — Export Options
+
+ ┌───────────────────┬─────────────────────────┬─────────────────────────────────────────────────┐
+ │      Export       │         Format          │                      Notes                      │
+ ├───────────────────┼─────────────────────────┼─────────────────────────────────────────────────┤
+ │ Network figure    │ SVG, PNG (300/600 DPI), │ APA/journal-ready                               │
+ │                   │  PDF                    │                                                 │
+ ├───────────────────┼─────────────────────────┼─────────────────────────────────────────────────┤
+ │ All plots bundle  │ ZIP containing all      │ Batch export                                    │
+ │                   │ figures                 │                                                 │
+ ├───────────────────┼─────────────────────────┼─────────────────────────────────────────────────┤
+ │ Weight matrix     │ CSV, Excel              │ Edge weights table                              │
+ ├───────────────────┼─────────────────────────┼─────────────────────────────────────────────────┤
+ │ Centrality table  │ CSV, Excel, LaTeX       │ Centrality indices                              │
+ ├───────────────────┼─────────────────────────┼─────────────────────────────────────────────────┤
+ │ Bootstrap results │ CSV                     │ CIs per edge                                    │
+ ├───────────────────┼─────────────────────────┼─────────────────────────────────────────────────┤
+ │ Stability plot    │ SVG, PNG                │ CS-coefficients                                 │
+ ├───────────────────┼─────────────────────────┼─────────────────────────────────────────────────┤
+ │ Full analysis     │ PDF                     │ All results + methods                           │
+ │ report            │                         │                                                 │
+ ├───────────────────┼─────────────────────────┼─────────────────────────────────────────────────┤
+ │ R script          │ .R file                 │ Reproducible code that runs the exact same      │
+ │ replication       │                         │ analysis in R                                   │
+ ├───────────────────┼─────────────────────────┼─────────────────────────────────────────────────┤
+ │ Session file      │ .psynet JSON            │ Resume project later                            │
+ └───────────────────┴─────────────────────────┴─────────────────────────────────────────────────┘
+
+ R Script Export — Critical Feature:
+ Every analysis can export the exact R code that replicates it, so:
+ - Reviewers can verify results
+ - Researchers learn R through the generated code
+ - Results are reproducible without the platform
+
+ ---
+ Feature 13.3 — APA Table Generator
+
+ Purpose: Produce publication-ready tables.
+
+ Tables available:
+ - Network edge weight matrix (lower triangle)
+ - Centrality indices (all measures, formatted)
+ - Bootstrap CI table (edges)
+ - Network comparison results table
+ - Community membership table
+
+ Output: Copy as LaTeX / copy as Word-compatible / download as .docx
+
+ ---
+ Feature 13.4 — Reproducibility Package
+
+ Purpose: Bundle everything needed to reproduce the analysis.
+
+ Contents:
+ - Raw data (with consent/anonymization warning)
+ - Session file
+ - R replication script
+ - Software version manifest
+ - All exported figures
+
+ ---
+ MODULE 14 — Educational Layer
+
+ Feature 14.1 — Guided Learning Mode
+
+ Purpose: First-time user experience with step-by-step narration.
+
+ Flow:
+ 1. "Welcome" screen explains what psychological network analysis is and what it is NOT
+ 2. Each module has a "Learn before you analyze" toggle that presents a mini-tutorial
+ 3. Worked example dataset (e.g., PHQ-9 depression items, N=500) pre-loaded for learning
+
+ Pre-loaded Datasets:
+ - PHQ-9 (depression; example from Fried et al., 2016)
+ - GAD-7 (anxiety)
+ - Synthetic data with known structure (for teaching)
+ - ESM example dataset (for temporal networks)
+
+ ---
+ Feature 14.2 — Glossary
+
+ Purpose: In-app reference for all technical terms.
+
+ Accessible from: Any info panel "Technical Details" tab; dedicated Glossary page.
+
+ Entries include:
+ - Edge weight, Partial correlation, Regularization, LASSO, EBIC, Centrality, Bootstrap,
+ CS-coefficient, Modularity, Bridge, Predictability, Ergodicity, Gaussian Graphical Model, Ising
+ Model, MGM, EGA, NCT...
+
+ Each entry: 2-sentence plain definition + technical definition + 1–2 references.
+
+ ---
+ Feature 14.3 — Recommended Reading List
+
+ Purpose: Curated reading list organized by expertise level.
+
+ Structure:
+ - Foundational (no stats background):
+   - Borsboom (2017) network theory. https://doi.org/10.1177/1745691616672054
+   - Fried et al. (2017) symptom networks. https://doi.org/10.1017/S0033291717002550
+ - Methodological (graduate level):
+   - Epskamp et al. (2018) tutorial. https://doi.org/10.1080/00273171.2018.1454823
+   - Epskamp et al. (2018) bootnet. https://doi.org/10.3758/s13428-017-0862-1
+ - Critical perspectives:
+   - Forbes et al. (2017) replication. https://doi.org/10.1080/00273171.2019.1672515
+   - Bringmann et al. (2019) problems with centrality. https://doi.org/10.1177/0956797619867226
+ - Advanced:
+   - Williams et al. (2020) BGGM. https://doi.org/10.1177/2515245920930289
+   - Haslbeck & Waldorp (2020) mgm. https://doi.org/10.3758/s13428-015-0594-5
+
+ ---
+ Feature 14.4 — Common Misconceptions Alert System
+
+ Purpose: Prevent the most common misinterpretations in the field.
+
+ Triggered automatically when results are viewed:
+
+ ┌──────────────────────────────┬────────────────────────────────────────────────────────────────┐
+ │           Trigger            │                         Warning Shown                          │
+ ├──────────────────────────────┼────────────────────────────────────────────────────────────────┤
+ │ User views central node      │ "High centrality does not mean this variable CAUSES the        │
+ │                              │ others. Networks are statistical models."                      │
+ ├──────────────────────────────┼────────────────────────────────────────────────────────────────┤
+ │ User views bridge node       │ "Bridge centrality is a statistical property. It does not      │
+ │                              │ prove this symptom transmits between disorders."               │
+ ├──────────────────────────────┼────────────────────────────────────────────────────────────────┤
+ │ User views community         │ "Communities in a network reflect statistical clustering, not  │
+ │ structure                    │ necessarily psychological dimensions or clinical subtypes."    │
+ ├──────────────────────────────┼────────────────────────────────────────────────────────────────┤
+ │ User views temporal network  │ "Granger causality ≠ true causation. Temporal precedence is    │
+ │                              │ necessary but not sufficient for causality."                   │
+ ├──────────────────────────────┼────────────────────────────────────────────────────────────────┤
+ │ CS-coefficient < 0.25 AND    │ "STABILITY WARNING: These centrality estimates are not stable  │
+ │ centrality is viewed         │ enough to interpret."                                          │
+ ├──────────────────────────────┼────────────────────────────────────────────────────────────────┤
+ │ N < 100                      │ "SAMPLE SIZE WARNING: Your results are likely unreliable."     │
+ └──────────────────────────────┴────────────────────────────────────────────────────────────────┘
+
+ ---
+ FEATURE PRIORITIZATION
+
+ Core Features (MVP — required for basic publishable analysis)
+
+ 1. Data Import (1.1–1.3)
+ 2. Sample Size Evaluator (2.1)
+ 3. Distribution Inspector (2.2)
+ 4. EBICglasso Estimation (3.2)
+ 5. Core Network Visualization + Slider Controls (4.1, 4.2, 4.3, 4.4)
+ 6. Centrality Analysis — Strength, EI, 1-EI, 2-EI (5.1, 5.2)
+ 7. Edge Bootstrap Accuracy (6.1)
+ 8. Case-Dropping Bootstrap Stability (6.3)
+ 9. Community Detection — Walktrap + EGA (7.1)
+ 10. Manuscript Methods Generator (13.1)
+ 11. Export — Figures + Tables + R Script (13.2–13.4)
+ 12. Triple-layer info panels on all features (educational layer embedded)
+ 13. Assumption Checklist (12.2)
+ 14. Misconception Alert System (14.4)
+
+ Advanced Features (V2)
+
+ 15. Ising Model (3.4)
+ 16. Mixed Graphical Model (3.5)
+ 17. Unregularized GGM (3.3)
+ 18. Redundancy Analysis (2.3)
+ 19. Bridge Centrality (8.1, 8.2)
+ 20. Predictability / R² (9.1)
+ 21. Network Comparison Test (10.1, 10.2)
+ 22. Bootstrap Difference Testing (6.2)
+ 23. Bootstrap Summary Dashboard (6.4)
+ 24. Community Stability / Bootstrap EGA (7.3)
+ 25. Heatmap View (4.7)
+ 26. Predictability Overlay on Network (4.8)
+ 27. Style Presets — Save/Load (4.2)
+ 28. Guided Learning Mode (14.1)
+ 29. Methodological Debate Flags (12.3)
+ 30. Contextual Right-Click Help (12.4)
+
+ Expert Features (V3)
+
+ 31. Bayesian GGM / BGGM (3.7)
+ 32. VAR / mlVAR Temporal Networks (11.1)
+ 33. Longitudinal Comparison (10.3)
+ 34. 3D Network View (4.9)
+ 35. Reproducibility Package (13.4)
+ 36. Non-paranormal transformation (preprocessing)
+ 37. Leiden community detection (7.1)
+ 38. Automated Interpretation Report (12.1)
+ 39. Pre-loaded teaching datasets (14.1)
+ 40. APA LaTeX Table Export (13.3)
+
+ ---
+ RECOMMENDED USER WORKFLOW (Start to Publication)
+
+ Step 1: IMPORT
+   Upload data → Assign variable types → Handle missing data
+
+ Step 2: DIAGNOSE
+   Review sample size warning → Inspect distributions → Check redundancy
+   → Inspect correlation heatmap
+
+ Step 3: ESTIMATE
+   Follow wizard → Select method (EBICglasso default) → Set parameters
+   → Run estimation → View weight matrix
+
+ Step 4: VISUALIZE
+   Adjust layout sliders → Set color scheme → Fine-tune node/edge aesthetics
+   → Export network figure
+
+ Step 5: CENTRALITY
+   View strength + EI only → Read stability warning → Proceed to stability
+
+ Step 6: STABILITY
+   Run edge bootstrap (B=1000) → Run case-dropping bootstrap
+   → Check CS-coefficients → Return to centrality only if CS ≥ 0.25
+
+ Step 7: COMMUNITIES (optional)
+   Select walktrap or EGA → View communities → Run bootstrap EGA for stability
+   → Visualize communities on network
+
+ Step 8: BRIDGE (optional — requires communities)
+   Run bridge centrality → Interpret with caution panel
+
+ Step 9: PREDICTABILITY (optional)
+   Run R² analysis → Overlay on network → Note limitations
+
+ Step 10: COMPARE (optional)
+   Define groups/time points → Run NCT → View differences
+
+ Step 11: REPORT
+   Generate methods paragraph → Export figures (SVG/PDF) → Export tables
+   → Download R replication script → Build reproducibility package
+
+ ---
+ ANTI-MISUSE DESIGN PRINCIPLES
+
+ 1. Stability gates: Cannot view centrality plots without a "Have you run stability analysis?" prompt
+ 2. Sample size gates: Red warning banner if N < 100; cannot proceed to interpretation without
+ acknowledging it
+ 3. Betweenness/closeness hidden by default behind an "Advanced — use with caution" toggle
+ 4. Every centrality result paired with its CS-coefficient and color-coded stability indicator
+ 5. Causal language interceptor: If user types causal language in the notes field → gentle correction
+ suggestion
+ 6. Methodological debate badges on all contested features so users know when expert consensus is
+ absent
+ 7. R script export makes the black box transparent — users see exactly what is computed
+
+ ---
+ VERIFICATION
+
+ To test the platform end-to-end:
+
+ 1. Load the pre-packaged PHQ-9 example dataset (N=500, 9 items)
+ 2. Run EBICglasso with gamma=0.5
+ 3. Verify network renders with green/red edges
+ 4. Adjust node repulsion slider → verify layout reflows
+ 5. Pick custom colors → verify nodes update in real time
+ 6. Run bootstrap (B=100 for speed) → verify CI plot renders
+ 7. Check CS-coefficient for Strength → should be ≥ 0.5 for PHQ-9 example
+ 8. Run Walktrap → verify 2 communities detected (somatic / cognitive-affective)
+ 9. Export PNG at 300 DPI → verify figure quality
+ 10. Export R script → run in R → verify identical results
+ 11. Run NCT with two synthetic groups → verify p-values returned
+ 12. Check that betweenness is hidden by default and shows warning when toggled
+
+ ---
+ Key Methodological References Summary
+
+ ┌────────────────────────────────────────┬───────────────────────────────────────────────────────┐
+ │                 Paper                  │                          URL                          │
+ ├────────────────────────────────────────┼───────────────────────────────────────────────────────┤
+ │ Borsboom & Cramer (2013)               │ https://doi.org/10.1146/annurev-clinpsy-050212-185608 │
+ ├────────────────────────────────────────┼───────────────────────────────────────────────────────┤
+ │ Epskamp et al. (2012) qgraph           │ https://doi.org/10.18637/jss.v048.i04                 │
+ ├────────────────────────────────────────┼───────────────────────────────────────────────────────┤
+ │ Friedman et al. (2008) glasso          │ https://doi.org/10.1093/biostatistics/kxm045          │
+ ├────────────────────────────────────────┼───────────────────────────────────────────────────────┤
+ │ Epskamp & Fried (2018) tutorial        │ https://doi.org/10.1080/00273171.2018.1454823         │
+ ├────────────────────────────────────────┼───────────────────────────────────────────────────────┤
+ │ Epskamp et al. (2018) bootnet          │ https://doi.org/10.3758/s13428-017-0862-1             │
+ ├────────────────────────────────────────┼───────────────────────────────────────────────────────┤
+ │ Bringmann et al. (2019) centrality     │ https://doi.org/10.1177/0956797619867226              │
+ │ problems                               │                                                       │
+ ├────────────────────────────────────────┼───────────────────────────────────────────────────────┤
+ │ Robinaugh et al. (2016) expected       │ https://doi.org/10.1017/S0033291715002974             │
+ │ influence                              │                                                       │
+ ├────────────────────────────────────────┼───────────────────────────────────────────────────────┤
+ │ van Borkulo et al. (2014) IsingFit     │ https://doi.org/10.1371/journal.pone.0112375          │
+ ├────────────────────────────────────────┼───────────────────────────────────────────────────────┤
+ │ Haslbeck & Waldorp (2015, 2020) mgm    │ https://doi.org/10.3758/s13428-015-0594-5             │
+ ├────────────────────────────────────────┼───────────────────────────────────────────────────────┤
+ │ Jones et al. (2019) bridge centrality  │ https://doi.org/10.1080/00273171.2019.1614898         │
+ ├────────────────────────────────────────┼───────────────────────────────────────────────────────┤
+ │ Golino & Epskamp (2017) EGA            │ https://doi.org/10.1371/journal.pone.0174035          │
+ ├────────────────────────────────────────┼───────────────────────────────────────────────────────┤
+ │ Haslbeck & Fried (2017) predictability │ https://doi.org/10.1371/journal.pone.0172915          │
+ ├─────────────────────────────────────────────┼───────────────────────────────────────────────────────┤
+ ├─────────────────────────────────────────────┼───────────────────────────────────────────────────────┤
+ │ Haslbeck & Waldorp (2015, 2020) mgm         │ https://doi.org/10.3758/s13428-015-0594-5             │
+ ├─────────────────────────────────────────────┼───────────────────────────────────────────────────────┤
+ │ Jones et al. (2019) bridge centrality       │ https://doi.org/10.1080/00273171.2019.1614898         │
+ ├─────────────────────────────────────────────┼───────────────────────────────────────────────────────┤
+ │ Golino & Epskamp (2017) EGA                 │ https://doi.org/10.1371/journal.pone.0174035          │
+ ├─────────────────────────────────────────────┼───────────────────────────────────────────────────────┤
+ │ Haslbeck & Fried (2017) predictability      │ https://doi.org/10.1371/journal.pone.0172915          │
+ ├─────────────────────────────────────────────┼───────────────────────────────────────────────────────┤
+ │ Epskamp et al. (2018) bootnet               │ https://doi.org/10.3758/s13428-017-0862-1             │
+ ├─────────────────────────────────────────────┼───────────────────────────────────────────────────────┤
+ │ Bringmann et al. (2019) centrality problems │ https://doi.org/10.1177/0956797619867226              │
+ ├─────────────────────────────────────────────┼───────────────────────────────────────────────────────┤
+ │ Robinaugh et al. (2016) expected influence  │ https://doi.org/10.1017/S0033291715002974             │
+ ├─────────────────────────────────────────────┼───────────────────────────────────────────────────────┤
+ │ van Borkulo et al. (2014) IsingFit          │ https://doi.org/10.1371/journal.pone.0112375          │
+ ├─────────────────────────────────────────────┼───────────────────────────────────────────────────────┤
+ │ Haslbeck & Waldorp (2015, 2020) mgm         │ https://doi.org/10.3758/s13428-015-0594-5             │
+ ├─────────────────────────────────────────────┼───────────────────────────────────────────────────────┤
+ │ Jones et al. (2019) bridge centrality       │ https://doi.org/10.1080/00273171.2019.1614898         │
+ ├─────────────────────────────────────────────┼───────────────────────────────────────────────────────┤
+ │ Golino & Epskamp (2017) EGA                 │ https://doi.org/10.1371/journal.pone.0174035          │
+ ├─────────────────────────────────────────────┼───────────────────────────────────────────────────────┤
+ │ Haslbeck & Fried (2017) predictability      │ https://doi.org/10.1371/journal.pone.0172915          │
+ ├─────────────────────────────────────────────┼───────────────────────────────────────────────────────┤
+ │ van Borkulo et al. (2022) NCT               │ https://doi.org/10.1177/25152459211081396             │
+ ├─────────────────────────────────────────────┼───────────────────────────────────────────────────────┤
+ │ Williams et al. (2020) BGGM                 │ https://doi.org/10.1177/2515245920930289              │
+ ├─────────────────────────────────────────────┼───────────────────────────────────────────────────────┤
+ │ Williams & Rast (2020) sample size          │ https://doi.org/10.1111/bmsp.12186                    │
+ ├─────────────────────────────────────────────┼───────────────────────────────────────────────────────┤
+ │ Forbes et al. (2017, 2019) replication      │ https://doi.org/10.1080/00273171.2019.1672515         │
+ ├─────────────────────────────────────────────┼───────────────────────────────────────────────────────┤
+ │ Fisher et al. (2018) idiographic            │ https://doi.org/10.1037/abn0000348                    │
+ ├─────────────────────────────────────────────┼───────────────────────────────────────────────────────┤
+ │ Christensen & Golino (2021) EGA stability   │ https://doi.org/10.1037/met0000380                    │
+ ├─────────────────────────────────────────────┼───────────────────────────────────────────────────────┤
+ │ Fried & Cramer (2017) perspectives          │ https://doi.org/10.1177/1745691617729050              │
+ ├─────────────────────────────────────────────┼───────────────────────────────────────────────────────┤
+ │ Borsboom (2017) network theory              │ https://doi.org/10.1177/1745691616672054              │
