@@ -1,0 +1,53 @@
+Package: NetworkAutomationTool
+Title: Psychological Network Analysis Platform
+Version: 0.1.0
+Description: A web-based Shiny application for psychological network analysis.
+    Provides a complete workflow from data import through network estimation,
+    visualisation, centrality analysis, bootstrap stability assessment,
+    community detection, bridge analysis, predictability, network comparison,
+    and publication-ready export — with embedded educational content at every step.
+Authors@R: person("NetworkAutomationTool", role = c("aut", "cre"))
+License: MIT
+Encoding: UTF-8
+Imports:
+    shiny (>= 1.8.0),
+    bslib (>= 0.7.0),
+    bsicons,
+    shinyWidgets,
+    shinyjs,
+    shinyFeedback,
+    DT,
+    ggplot2,
+    patchwork,
+    visNetwork,
+    colourpicker,
+    corrplot,
+    heatmaply,
+    qgraph,
+    bootnet,
+    EGAnet,
+    igraph,
+    networktools,
+    mgm,
+    IsingFit,
+    mice,
+    rio,
+    readxl,
+    haven,
+    MASS,
+    openxlsx,
+    officer,
+    rmarkdown,
+    knitr,
+    glue,
+    svglite,
+    Cairo,
+    zip,
+    RColorBrewer,
+    tools
+Suggests:
+    NetworkComparisonTest,
+    BGGM,
+    leiden,
+    threejs,
+    plotly
