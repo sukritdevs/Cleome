@@ -1,0 +1,509 @@
+/* NetworkAutomationTool — Custom Styles */
+
+/* ── Global scale: 1rem = 14px instead of Bootstrap's 16px default ─────── */
+html {
+  font-size: 14px;
+}
+
+/* ── Typography ─────────────────────────────────────────────────────────── */
+body {
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 0.9rem;
+  color: #2c3e50;
+}
+
+h4 {
+  font-weight: 700;
+  color: #1a252f;
+  border-bottom: 2px solid #3498db;
+  padding-bottom: 0.4rem;
+  margin-bottom: 1.2rem;
+}
+
+/* ── Global compact form controls ───────────────────────────────────────── */
+.form-control, .form-select {
+  font-size: 0.84rem;
+}
+.form-control-sm, .form-select-sm {
+  font-size: 0.78rem;
+}
+/* Shiny selectInput/textInput wrappers */
+.shiny-input-container .form-control,
+.shiny-input-container .form-select,
+.shiny-input-container select {
+  font-size: 0.84rem;
+}
+/* Compact navbar items */
+.navbar .nav-link {
+  font-size: 0.85rem;
+  padding-top: 0.4rem !important;
+  padding-bottom: 0.4rem !important;
+}
+.navbar .dropdown-item {
+  font-size: 0.84rem;
+  padding-top: 0.3rem;
+  padding-bottom: 0.3rem;
+}
+
+/* ── Sidebar nav ────────────────────────────────────────────────────────── */
+.sidebar-menu .nav-link {
+  border-radius: 6px;
+  margin: 2px 0;
+  font-size: 0.88rem;
+  transition: background 0.15s ease;
+}
+.sidebar-menu .nav-link.active {
+  background-color: #3498db !important;
+  color: #fff !important;
+  font-weight: 600;
+}
+.sidebar-menu .nav-link:hover:not(.active) {
+  background-color: #ebf5fb;
+}
+
+/* ── Info panels ────────────────────────────────────────────────────────── */
+.info-panel {
+  border-top: 1px solid #e8e8e8;
+  margin-top: 1.5rem;
+}
+.info-panel .accordion-button {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #555;
+  background: #f8f9fa;
+  padding: 0.5rem 0.8rem;
+}
+.info-panel .accordion-button:not(.collapsed) {
+  color: #2980b9;
+  background: #eaf4fb;
+}
+.info-panel .accordion-body {
+  padding: 0.6rem 1rem;
+  font-size: 0.88rem;
+}
+
+/* ── Alert banners ──────────────────────────────────────────────────────── */
+.alert {
+  border-radius: 8px;
+  font-size: 0.88rem;
+}
+.alert-danger {
+  border-left: 4px solid #c0392b;
+}
+.alert-warning {
+  border-left: 4px solid #e67e22;
+}
+.alert-success {
+  border-left: 4px solid #27ae60;
+}
+.alert-info {
+  border-left: 4px solid #2980b9;
+}
+
+/* ── Value boxes ────────────────────────────────────────────────────────── */
+.bslib-value-box .value-box-value {
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+/* ── Cards ──────────────────────────────────────────────────────────────── */
+.card {
+  border-radius: 10px;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.07);
+  border: 1px solid #e9ecef;
+}
+.card-header {
+  border-radius: 10px 10px 0 0 !important;
+  background-color: #f8f9fa;
+  border-bottom: 1px solid #dee2e6;
+  padding: 0.6rem 1rem;
+}
+
+/* ── Plot areas ─────────────────────────────────────────────────────────── */
+.shiny-plot-output {
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+/* ── File input ─────────────────────────────────────────────────────────── */
+.form-control[type="file"] {
+  border: 2px dashed #adb5bd;
+  border-radius: 8px;
+  padding: 12px;
+  cursor: pointer;
+  transition: border-color 0.2s;
+}
+.form-control[type="file"]:hover {
+  border-color: #3498db;
+}
+
+/* ── Var-table grid rows ─────────────────────────────────────────────────── */
+/* Remove default margin/padding from inputs inside grid cells so they sit flush */
+.var-row .form-group,
+.var-row .shiny-input-container {
+  margin-bottom: 0 !important;
+}
+.var-row select,
+.var-row select.form-control,
+.var-row select.form-select,
+.var-row input.form-control,
+.var-row input[type="text"] {
+  font-size: 0.76rem !important;
+  padding: 2px 6px !important;
+  height: 28px !important;
+}
+
+/* ── Var-Checklist widget (vcl) ─────────────────────────────────────────── */
+/*
+ * Visual state (selected/unselected) is driven by JavaScript inline styles,
+ * NOT by CSS classes. This guarantees Bootstrap can't override the state.
+ * CSS here handles only structural layout.
+ */
+
+.vcl-wrap {
+  border: 1px solid #dee2e6;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.07);
+}
+
+/* ── Toolbar ──────────────────────────────────────────────────────────── */
+.vcl-header {
+  background: #f8f9fa;
+  border-bottom: 1px solid #dee2e6;
+  padding: 7px 10px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.vcl-header .form-control-sm {
+  font-size: 0.8rem;
+  flex: 1 1 140px;
+  max-width: 220px;
+}
+.vcl-footer-hint {
+  font-size: 0.73rem;
+  color: #94a3b8;
+  padding: 4px 10px 5px;
+  border-top: 1px solid #f1f5f9;
+  background: #fafbfc;
+  letter-spacing: 0.01em;
+}
+
+/* ── Scrollable body ──────────────────────────────────────────────────── */
+.vcl-body {
+  max-height: 300px;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.vcl-body::-webkit-scrollbar { width: 5px; }
+.vcl-body::-webkit-scrollbar-track { background: #f8f9fa; }
+.vcl-body::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+
+/* ── Variable items — structural layout only; colours set by JS ─────── */
+.vcl-item {
+  display: flex;
+  align-items: center;
+  padding: 7px 9px 7px 9px;
+  gap: 8px;
+  cursor: pointer;
+  user-select: none;
+  font-size: 0.84rem;
+  line-height: 1.3;
+  /* Initial paint (JS overwrites immediately after render) */
+  background: #fff;
+  color: #64748b;
+  border-left: 3px solid transparent;
+  border-bottom: 1px solid #f1f5f9;
+}
+.vcl-item:last-child { border-bottom: none; }
+
+/* Checkmark icon span — JS sets textContent and color */
+.vcl-icon {
+  font-size: 11px;
+  font-weight: 900;
+  width: 14px;
+  min-width: 14px;
+  text-align: center;
+  flex-shrink: 0;
+  line-height: 1;
+}
+
+/* Variable name span */
+.vcl-item > .vcl-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Indented items (belong to a group) */
+.vcl-indented { padding-left: 24px; }
+
+/* ── Group headers — sticky ────────────────────────────────────────────── */
+.vcl-group-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  background: #f1f5f9;
+  border-top: 1px solid #e2e8f0;
+  border-bottom: 1px solid #e2e8f0;
+  font-size: 0.78rem;
+  color: #475569;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  cursor: default;
+}
+.vcl-group-header:first-child { border-top: none; }
+.vcl-group-header-other { background: #f8f9fa; }
+.vcl-group-header input[type="checkbox"] {
+  accent-color: #22c55e;
+  width: 14px;
+  height: 14px;
+  cursor: pointer;
+  flex-shrink: 0;
+  margin: 0;
+}
+.vcl-group-header .flex-fill { pointer-events: none; }
+
+.vcl-empty {
+  padding: 14px 12px;
+  font-size: 0.82rem;
+  color: #94a3b8;
+  text-align: center;
+}
+
+/* ── Stability badges ───────────────────────────────────────────────────── */
+.badge.bg-success { background-color: #27ae60 !important; }
+.badge.bg-warning { background-color: #f39c12 !important; }
+.badge.bg-danger  { background-color: #c0392b !important; }
+
+/* ── Scrollable DT tables ───────────────────────────────────────────────── */
+.dataTables_scrollBody {
+  overflow-x: auto !important;
+}
+
+/* ── App header ─────────────────────────────────────────────────────────── */
+.navbar-brand {
+  font-weight: 800;
+  font-size: 1.2rem;
+  letter-spacing: -0.5px;
+}
+.navbar-brand span.text-primary { color: #3498db !important; }
+.navbar-brand span.text-secondary { color: #95a5a6 !important; font-size: 0.75rem; }
+
+/* ── Assumption checklist ───────────────────────────────────────────────── */
+.shiny-input-checkboxgroup label {
+  font-size: 0.88rem;
+}
+
+/* ── Assumption list (new per-item design) ─────────────────────────────── */
+.assumption-item .shiny-input-container {
+  margin-bottom: 0 !important;
+  padding: 0 !important;
+  min-height: unset !important;
+}
+.assumption-item .form-check {
+  min-height: unset !important;
+  margin-bottom: 0 !important;
+  padding-bottom: 0 !important;
+}
+.assumption-item .form-check-input {
+  margin-top: 0.15rem !important;
+  flex-shrink: 0;
+}
+.assumption-item .form-check-label {
+  display: none; /* label=NULL but still renders empty label */
+}
+
+/* ── Variable table ─────────────────────────────────────────────────────── */
+.var-table .row {
+  border-bottom: 1px solid #f0f0f0;
+  transition: background 0.1s;
+}
+.var-table .row:hover {
+  background: #f8f9fa;
+}
+.var-table select,
+.var-table input[type="text"] {
+  font-size: 0.82rem;
+  padding: 0.2rem 0.4rem;
+  height: auto;
+}
+.var-table .form-group { margin-bottom: 0; }
+.var-table label { display: none; }
+
+/* ── Group badge pill ───────────────────────────────────────────────────── */
+.group-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 12px;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+/* ── Stat pills (diagnostics) ───────────────────────────────────────────── */
+.stat-pill {
+  min-width: 70px;
+}
+
+/* ── Variable table scrolling ───────────────────────────────────────────── */
+.var-table {
+  overflow-y: auto !important;
+}
+.dataTables_scrollBody {
+  overflow-x: auto !important;
+}
+
+/* ── Accordion open state ───────────────────────────────────────────────── */
+.accordion-item {
+  border: 1px solid #e9ecef;
+  margin-bottom: 2px;
+  border-radius: 6px !important;
+  overflow: hidden;
+}
+
+/* ── Step progress indicator ────────────────────────────────────────────── */
+.step-indicator {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8rem;
+  color: #6c757d;
+  margin-bottom: 0.5rem;
+}
+.step-indicator .step-dot {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #dee2e6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #6c757d;
+}
+.step-indicator .step-dot.active {
+  background: #3498db;
+  color: #fff;
+}
+.step-indicator .step-dot.done {
+  background: #27ae60;
+  color: #fff;
+}
+
+/* ── Responsive sidebar collapse ────────────────────────────────────────── */
+@media (max-width: 768px) {
+  .layout-sidebar .sidebar {
+    width: 100% !important;
+  }
+}
+
+/* ── Navbar horizontal scroll (Miller 1956: 7±2 items; prevent overflow) ── */
+.navbar-nav {
+  flex-wrap: nowrap !important;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+}
+.navbar-nav::-webkit-scrollbar { height: 3px; }
+.navbar-nav::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.25); border-radius: 2px; }
+
+/* ── Progress strip ──────────────────────────────────────────────────────── */
+.pn-progress-strip {
+  background: #f8f9fa;
+  border-bottom: 1px solid #e9ecef;
+  padding: 4px 16px;
+}
+.step-pill {
+  font-size: 0.78rem;
+  text-decoration: none;
+  transition: color 0.15s;
+}
+.step-pill .step-dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.7rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.step-pill .step-dot.done    { background: #27ae60; color: #fff; }
+.step-pill .step-dot.pending { background: #dee2e6; color: #6c757d; }
+.step-label { font-size: 0.72rem; white-space: nowrap; }
+
+/* ── Skeleton loading (Wroblewski 2012; perceived performance) ──────────── */
+@keyframes skeleton-shimmer {
+  0%   { background-position: -400px 0; }
+  100% { background-position: 400px 0; }
+}
+.skeleton-line {
+  border-radius: 4px;
+  background: linear-gradient(90deg, #e9ecef 25%, #f1f3f4 50%, #e9ecef 75%);
+  background-size: 800px 100%;
+  animation: skeleton-shimmer 1.4s infinite linear;
+}
+
+/* ── Inline tooltip icon ─────────────────────────────────────────────────── */
+.pn-tip { cursor: help; }
+.pn-tip svg { vertical-align: middle; }
+
+/* ── Copy button (xs size) ───────────────────────────────────────────────── */
+.btn-xs {
+  padding: 0.1rem 0.35rem;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  border-radius: 3px;
+}
+
+/* ── Dark mode (Shieh & Ko 2005: reduces eye strain in low-light contexts) ─ */
+body.pn-dark {
+  background-color: #1a1a2e;
+  color: #e0e0e0;
+}
+body.pn-dark .card          { background: #16213e; border-color: #0f3460; color: #e0e0e0; }
+body.pn-dark .card-header   { background: #0f3460; border-color: #16213e; }
+body.pn-dark .accordion-item { background: #16213e; border-color: #0f3460; }
+body.pn-dark .accordion-button { background: #16213e; color: #e0e0e0; }
+body.pn-dark .accordion-button:not(.collapsed) { background: #0f3460; color: #74b9ff; }
+body.pn-dark .form-control,
+body.pn-dark .form-select   { background: #0f3460; color: #e0e0e0; border-color: #16213e; }
+body.pn-dark .alert-secondary { background: #16213e; border-color: #0f3460; color: #e0e0e0; }
+body.pn-dark .bg-light       { background: #16213e !important; }
+body.pn-dark .text-muted     { color: #94a3b8 !important; }
+body.pn-dark .border-bottom,
+body.pn-dark .border-top     { border-color: #0f3460 !important; }
+body.pn-dark .pn-progress-strip { background: #0f3460; border-bottom-color: #1a1a2e; }
+body.pn-dark .step-dot.pending  { background: #0f3460; color: #94a3b8; }
+body.pn-dark .skeleton-line {
+  background: linear-gradient(90deg, #16213e 25%, #0f3460 50%, #16213e 75%);
+  background-size: 800px 100%;
+}
+
+/* ── Auto-save indicator ─────────────────────────────────────────────────── */
+.pn-autosave-indicator {
+  font-size: 0.72rem;
+  color: rgba(255,255,255,0.5);
+  padding: 0 8px;
+  align-self: center;
+  transition: opacity 0.5s;
+}
+
+/* ── Methods paragraph prose formatting ─────────────────────────────────── */
+.methods-prose {
+  line-height: 1.7;
+  font-size: 0.93rem;
+  color: #2c3e50;
+}
+.methods-prose p { margin-bottom: 0.8em; }
+body.pn-dark .methods-prose { color: #e0e0e0; }
