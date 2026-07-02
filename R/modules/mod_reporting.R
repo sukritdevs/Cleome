@@ -490,6 +490,256 @@ reportingServer <- function(id, rv) {
         write.csv(round(rv$centrality_df, 4), file, row.names = FALSE)
       }
     )
-  }
-  )
+    output$dl_cen_xlsx <- downloadHandler(
+      filename = function() paste0("centrality_", Sys.Date(), ".xlsx"),
+      content  = function(file) {
+        req(rv$centrality_df)
+        openxlsx::write.xlsx(round(rv$centrality_df, 4), file)
+      }
+    )
+    output$dl_cen_latex <- downloadHandler(
+      filename = function() paste0("centrality_", Sys.Date(), ".tex"),
+      content  = function(file) {
+        req(rv$centrality_df)
+        tbl <- knitr::kable(round(rv$centrality_df, 3), format = "latex", booktabs = TRUE)
+        writeLines(as.character(tbl), file)
+      }
+    )
+    output$dl_boot_csv <- downloadHandler(
+      filename = function() paste0("bootstrap_CI_", Sys.Date(), ".csv"),
+      content  = function(file) {
+        req(rv$boot_accuracy)
+        write.csv(summary(rv$boot_accuracy), file, row.names = FALSE)
+      }
+    )
+
+    # ── Full report (HTML — reliable, no LaTeX needed) ───────────────────────
+    output$dl_full_report <- downloadHandler(
+      filename = function() paste0("nat_report_", Sys.Date(), ".html"),
+      content  = function(file) {
+        sections <- input$report_sections %||% c("methods", "summary", "centrality")
+        p <- rv$estimation_params %||% list()
+
+        # Build HTML report without LaTeX dependencies
+        html_parts <- c(
+          '<!DOCTYPE html><html><head>',
+          '<meta charset="UTF-8">',
+          '<title>NetworkAutomationTool — Analysis Report</title>',
+          '<style>body{font-family:Arial,sans-serif;max-width:900px;margin:40px auto;padding:0 20px;line-height:1.6;}',
+          'h1{color:#2c3e50;border-bottom:2px solid #3498db;padding-bottom:8px;}',
+          'h2{color:#34495e;margin-top:2em;}',
+          'table{border-collapse:collapse;width:100%;}',
+          'th,td{border:1px solid #ddd;padding:8px;text-align:left;}',
+          'th{background:#f2f2f2;}tr:nth-child(even){background:#f9f9f9;}',
+          '.footer{color:#999;font-size:0.85em;margin-top:3em;border-top:1px solid #eee;padding-top:1em;}',
+          '</style></head><body>',
+          '<h1>NetworkAutomationTool — Analysis Report</h1>',
+          paste0('<p><strong>Date:</strong> ', Sys.Date(), '</p>')
+        )
+
+        if ("methods" %in% sections) {
+          html_parts <- c(html_parts,
+            '<h2>Methods</h2>',
+            paste0('<p>', gsub("\n", " ", methods_text_plain()), '</p>'))
+        }
+        if ("summary" %in% sections) {
+          n_edges <- if (!is.null(rv$weight_matrix))
+            sum(rv$weight_matrix[upper.tri(rv$weight_matrix)] != 0, na.rm = TRUE) else "?"
+          html_parts <- c(html_parts,
+            '<h2>Network Summary</h2><ul>',
+            paste0('<li>Estimation method: ', p$method %||% "Unknown", '</li>'),
+            paste0('<li>N = ', p$n %||% "?", ', p = ', p$p %||% "?", '</li>'),
+            paste0('<li>Non-zero edges: ', n_edges, '</li>'),
+            '</ul>')
+        }
+        if ("centrality" %in% sections && !is.null(rv$centrality_df)) {
+          df_r  <- round(rv$centrality_df, 3)
+          thead <- paste0('<th>', colnames(df_r), '</th>', collapse = "")
+          tbody <- paste(apply(df_r, 1, function(row)
+            paste0('<tr><td>', paste(row, collapse = '</td><td>'), '</td></tr>')), collapse = "")
+          html_parts <- c(html_parts,
+            '<h2>Centrality Indices</h2>',
+            paste0('<table><thead><tr>', thead, '</tr></thead><tbody>', tbody, '</tbody></table>'))
+        }
+        if ("stability" %in% sections && !is.null(rv$cs_coefficients)) {
+          cs_rows <- paste(sapply(names(rv$cs_coefficients), function(m)
+            paste0('<li>', m, ': CS = ', round(rv$cs_coefficients[[m]], 3), '</li>')),
+            collapse = "")
+          html_parts <- c(html_parts,
+            '<h2>Centrality Stability (CS-Coefficients)</h2>',
+            paste0('<ul>', cs_rows, '</ul>'),
+            '<p><em>CS ≥ 0.50: Excellent | CS 0.25–0.50: Adequate | CS < 0.25: Do not interpret</em></p>')
+        }
+        if ("communities" %in% sections && !is.null(rv$community_membership)) {
+          nodes <- rv$node_names %||% paste0("V", seq_along(rv$community_membership))
+          comms <- rv$community_labels[rv$community_membership]
+          tbody <- paste(mapply(function(v, c)
+            paste0('<tr><td>', v, '</td><td>', c, '</td></tr>'), nodes, comms),
+            collapse = "")
+          html_parts <- c(html_parts,
+            '<h2>Community Membership</h2>',
+            paste0('<table><thead><tr><th>Variable</th><th>Community</th></tr></thead><tbody>',
+                   tbody, '</tbody></table>'))
+        }
+
+        # Software versions
+        v <- function(pkg) tryCatch(as.character(packageVersion(pkg)), error = function(e) "?")
+        html_parts <- c(html_parts,
+          '<h2>Software Versions</h2><ul>',
+          paste0('<li>R: ', paste(R.version$major, R.version$minor, sep = "."), '</li>'),
+          paste0('<li>qgraph: ', v("qgraph"), '</li>'),
+          paste0('<li>bootnet: ', v("bootnet"), '</li>'),
+          paste0('<li>EGAnet: ', v("EGAnet"), '</li>'),
+          '</ul>',
+          '<div class="footer">Generated by NetworkAutomationTool</div>',
+          '</body></html>')
+
+        writeLines(html_parts, file)
+      }
+    )
+
+    # ── Reproducibility bundle ────────────────────────────────────────────────
+    # ── All-results ZIP summary ───────────────────────────────────────────────
+    output$all_zip_summary <- renderUI({
+      items <- list(
+        list(label = "Methods paragraph (.txt)",   available = !is.null(rv$estimation_params)),
+        list(label = "R replication script (.R)",  available = !is.null(rv$weight_matrix)),
+        list(label = "Edge weight matrix (.csv)",  available = !is.null(rv$weight_matrix)),
+        list(label = "Centrality indices (.csv)",  available = !is.null(rv$centrality_df)),
+        list(label = "Community membership (.csv)", available = !is.null(rv$community_membership)),
+        list(label = "Bridge centrality (.csv)",   available = !is.null(rv$bridge_result)),
+        list(label = "Predictability R² (.csv)",   available = !is.null(rv$r2_values)),
+        list(label = "Session info (.txt)",        available = TRUE)
+      )
+      n_ready <- sum(sapply(items, `[[`, "available"))
+      tagList(
+        tags$p(class = "small text-muted mb-2",
+               paste0(n_ready, " of ", length(items), " result files ready:")),
+        tags$ul(class = "small mb-0",
+                lapply(items, function(it)
+                  tags$li(
+                    if (it$available)
+                      tags$span(class = "text-success", bsicons::bs_icon("check-circle"), " ", it$label)
+                    else
+                      tags$span(class = "text-muted",   bsicons::bs_icon("circle"), " ", it$label,
+                                tags$em(" (not yet computed)"))
+                  )
+                ))
+      )
+    })
+
+    output$dl_all_zip <- downloadHandler(
+      filename = function() paste0("psychonet_results_", Sys.Date(), ".zip"),
+      content  = function(file) {
+        tmp_dir <- file.path(tempdir(), paste0("nat_all_", format(Sys.time(), "%H%M%S")))
+        dir.create(tmp_dir, showWarnings = FALSE)
+        files <- c()
+
+        # Methods text
+        if (!is.null(rv$estimation_params)) {
+          p_file <- file.path(tmp_dir, "methods_paragraph.txt")
+          writeLines(methods_text_plain(), p_file)
+          files <- c(files, p_file)
+        }
+        # R script
+        if (!is.null(rv$weight_matrix)) {
+          r_file <- file.path(tmp_dir, "replication_script.R")
+          writeLines(r_script(), r_file)
+          files <- c(files, r_file)
+        }
+        # Weight matrix
+        if (!is.null(rv$weight_matrix)) {
+          wm <- as.data.frame(round(rv$weight_matrix, 4))
+          rownames(wm) <- colnames(wm) <- rv$node_names %||% colnames(wm)
+          wm_file <- file.path(tmp_dir, "edge_weight_matrix.csv")
+          write.csv(wm, wm_file)
+          files <- c(files, wm_file)
+        }
+        # Centrality
+        if (!is.null(rv$centrality_df)) {
+          cen_file <- file.path(tmp_dir, "centrality_indices.csv")
+          write.csv(round(rv$centrality_df, 4), cen_file, row.names = FALSE)
+          files <- c(files, cen_file)
+        }
+        # Communities
+        if (!is.null(rv$community_membership)) {
+          m     <- rv$community_membership
+          nodes <- rv$node_names %||% paste0("V", seq_along(m))
+          comm_file <- file.path(tmp_dir, "community_membership.csv")
+          write.csv(data.frame(Variable = nodes, Community = rv$community_labels[m]),
+                    comm_file, row.names = FALSE)
+          files <- c(files, comm_file)
+        }
+        # Bridge
+        if (!is.null(rv$bridge_result)) {
+          br   <- rv$bridge_result
+          nodes <- rv$node_names %||% names(br[[1]])
+          br_df <- data.frame(Node = nodes,
+                              Bridge_Strength = br[["Bridge Strength"]] %||% NA,
+                              Bridge_EI_1step = br[["Bridge Expected Influence (1-step)"]] %||% NA)
+          br_file <- file.path(tmp_dir, "bridge_centrality.csv")
+          write.csv(round(br_df, 4), br_file, row.names = FALSE)
+          files <- c(files, br_file)
+        }
+        # Predictability R²
+        if (!is.null(rv$r2_values)) {
+          r2 <- rv$r2_values
+          r2_file <- file.path(tmp_dir, "predictability_r2.csv")
+          write.csv(data.frame(Node = names(r2), R2 = round(r2, 4)), r2_file, row.names = FALSE)
+          files <- c(files, r2_file)
+        }
+        # Session info
+        si_file <- file.path(tmp_dir, "session_info.txt")
+        writeLines(capture.output(sessionInfo()), si_file)
+        files <- c(files, si_file)
+
+        zip::zip(file, files = basename(files), root = tmp_dir)
+        unlink(tmp_dir, recursive = TRUE)
+      }
+    )
+
+    output$dl_bundle <- downloadHandler(
+      filename = function() paste0("nat_reproducibility_", Sys.Date(), ".zip"),
+      content  = function(file) {
+        tmp_dir <- tempdir()
+        files   <- c()
+
+        if ("rscript" %in% input$bundle_contents) {
+          rscript_path <- file.path(tmp_dir, "replication_script.R")
+          writeLines(r_script(), rscript_path)
+          files <- c(files, rscript_path)
+        }
+        if ("session" %in% input$bundle_contents) {
+          session_path <- file.path(tmp_dir, "analysis_session.rds")
+          saveRDS(list(
+            weight_matrix      = rv$weight_matrix,
+            node_names         = rv$node_names,
+            centrality_df      = rv$centrality_df,
+            community_membership = rv$community_membership,
+            cs_coefficients    = rv$cs_coefficients,
+            estimation_params  = rv$estimation_params
+          ), session_path)
+          files <- c(files, session_path)
+        }
+        if ("versions" %in% input$bundle_contents) {
+          vers_path <- file.path(tmp_dir, "session_info.txt")
+          writeLines(capture.output(sessionInfo()), vers_path)
+          files <- c(files, vers_path)
+        }
+        if (isTRUE(input$include_data) && !is.null(rv$data)) {
+          data_path <- file.path(tmp_dir, "data.csv")
+          write.csv(rv$data, data_path, row.names = FALSE)
+          files <- c(files, data_path)
+        }
+
+        if (length(files) > 0) {
+          zip::zip(file, files = basename(files), root = tmp_dir)
+        } else {
+          writeLines("No files selected.", file)
+        }
+      }
+    )
+
+  })
 }
+
