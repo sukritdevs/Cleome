@@ -225,7 +225,266 @@ bridgeServer <- function(id, rv) {
           paste0(" Computed — ", length(br[["Bridge Strength"]]), " nodes"))
     })
 
+    # ── Info card ──────────────────────────────────────────────────────────────
+    output$bridge_info <- renderUI({
+      if (is.null(rv$network_object) || is.null(rv$community_membership))
+        return(NULL)
+      tagList(
+        card(
+          class = "mt-3 border-0 bg-light",
+          card_body(
+            class = "small p-3",
+            tags$p(tags$b("What these measures capture: "),
+                   "Each node is scored on its cross-community connectivity."),
+            tags$dl(
+              tags$dt("Bridge Strength"),
+              tags$dd("Sum of absolute edge weights to nodes in other communities.
+                       Always ≥ 0. Symmetric measure of cross-community connection."),
+              tags$dt("Bridge Expected Influence (1-step)"),
+              tags$dd("Signed sum — negative edges reduce the score. Most clinically
+                       informative for intervention targeting."),
+              tags$dt("Bridge Expected Influence (2-step)"),
+              tags$dd("Extends to neighbours-of-neighbours outside the community.")
+            ),
+            tags$p("Reference: ",
+                   tags$a("Jones et al. (2019)",
+                          href = "https://doi.org/10.1080/00273171.2019.1614898",
+                          target = "_blank"), ".")
+          )
+        ),
+        next_step_card("Predictability Analysis", "predictability",
+                       "Quantify how well each node is predicted by its neighbours using R².")
+      )
+    })
+
+    # ── Compute bridge ─────────────────────────────────────────────────────────
+    # ignoreInit = TRUE: prevents auto-fire when button first appears (value = 0)
+    observeEvent(input$run_bridge, ignoreInit = TRUE, ignoreNULL = TRUE, {
+      req(rv$weight_matrix, rv$community_membership)
+
+      wm   <- rv$weight_matrix
+      comm <- unname(as.character(rv$community_membership))
+
+      if (length(comm) != ncol(wm)) {
+        showNotification(
+          paste0("Community vector length (", length(comm),
+                 ") != network size (", ncol(wm), ")."),
+          type = "error", duration = 10
+        ); return()
+      }
+      if (length(unique(comm)) < 2) {
+        showNotification("Bridge analysis needs at least 2 communities.",
+                         type = "error", duration = 8
+        ); return()
+      }
+
+      withProgress(message = "Computing bridge centrality…", value = 0.5, {
+        result <- tryCatch(
+          networktools::bridge(wm, communities = comm),
+          error = function(e) {
+            showNotification(paste("Bridge error:", e$message),
+                             type = "error", duration = NULL)
+            NULL
+          }
+        )
+        if (!is.null(result)) {
+          bridge_result(result)
+          rv$bridge_result   <- result
+          rv$bridge_est_id   <- rv$estimation_id %||% 0L
+          incProgress(0.5)
+          showNotification(
+            paste0("Bridge centrality computed (",
+                   length(unique(comm)), " communities, ", ncol(wm), " nodes)"),
+            type = "message", duration = 5
+          )
+        }
+      })
+    })
+
+    # ── Plot builder ───────────────────────────────────────────────────────────
+    # Ladder plot via patchwork: one ggplot per measure, combined side-by-side.
+    # Each panel has its own y-axis (node labels on EVERY panel).
+    build_bridge_ladder <- function(br, measures, nodes,
+                                    sort_by, sort_dir, normalize,
+                                    text_size, point_size, line_width) {
+      node_order <- bridge_node_order(
+        nodes                = nodes,
+        br                   = br,
+        sort_by              = sort_by,
+        sort_dir             = sort_dir,
+        community_membership = rv$community_membership,
+        community_labels     = rv$community_labels
+      )
+
+      panels <- lapply(measures, function(m) {
+        slot_name <- BRIDGE_SLOTS[[m]]
+        vals      <- br[[slot_name]]
+        if (is.null(vals) || !is.numeric(vals) || length(vals) == 0) return(NULL)
+
+        node_labels <- if (length(nodes) == length(vals)) nodes
+                       else if (!is.null(names(vals))) names(vals)
+                       else paste0("V", seq_along(vals))
+
+        v <- as.numeric(vals)
+        if (normalize) {
+          s <- sd(v, na.rm = TRUE)
+          v <- if (!is.na(s) && s > 0) (v - mean(v, na.rm = TRUE)) / s
+               else v - mean(v, na.rm = TRUE)
+        }
+
+        panel_df <- data.frame(Node = node_labels, Value = v,
+                               stringsAsFactors = FALSE)
+        panel_df$Node <- factor(panel_df$Node, levels = node_order)
+        panel_df <- panel_df[order(as.integer(panel_df$Node)), ]
+
+        ggplot(panel_df, aes(x = Value, y = Node, group = 1)) +
+          geom_path(colour = "black", linewidth = line_width) +
+          geom_point(colour = "black", size = point_size) +
+          geom_vline(xintercept = 0, colour = "grey55",
+                     linewidth = 0.35, linetype = "dashed") +
+          labs(x = NULL, y = NULL,
+               title = BRIDGE_STRIP_LABELS[[m]] %||% m) +
+          theme_bw(base_size = text_size) +
+          theme(
+            panel.grid.major = element_line(colour = "grey85", linewidth = 0.3),
+            panel.grid.minor = element_blank(),
+            plot.title       = element_text(face = "bold", size = text_size,
+                                            hjust = 0.5, lineheight = 0.9),
+            axis.text.y      = element_text(size = text_size - 1),
+            axis.text.x      = element_text(size = text_size - 1),
+            plot.margin      = margin(4, 8, 4, 4)
+          )
+      })
+
+      panels <- Filter(Negate(is.null), panels)
+      if (length(panels) == 0) return(NULL)
+
+      x_lab <- if (normalize) "Standardised Bridge Centrality (z-score)"
+               else "Bridge Centrality"
+
+      combined <- if (length(panels) == 1) panels[[1]]
+                  else patchwork::wrap_plots(panels, nrow = 1)
+
+      combined +
+        patchwork::plot_annotation(
+          caption = x_lab,
+          theme   = theme(
+            plot.caption = element_text(hjust = 0.5, size = text_size - 1,
+                                        colour = "grey40", margin = margin(t = 4))
+          )
+        )
+    }
+
+    # ── renderPlot ─────────────────────────────────────────────────────────────
+    output$bridge_plot <- renderPlot({
+      br <- bridge_result()
+
+      if (is.null(br)) {
+        par(mar = c(0, 0, 0, 0), bg = "white")
+        plot.new()
+        text(0.5, 0.55, "Click  'Compute Bridge Centrality'",
+             cex = 1.1, col = "grey50")
+        text(0.5, 0.45, "to generate the plot.",
+             cex = 0.95, col = "grey60")
+        return(invisible())
+      }
+
+      measures <- c(
+        input$bridge_measures %||%
+          c("bridge.strength", "bridge.expected.influence.1step"),
+        if (isTRUE(input$show_bridge_between)) "bridge.betweenness"
+      )
+      measures <- measures[measures %in% names(BRIDGE_SLOTS)]
+
+      if (length(measures) == 0) {
+        plot.new()
+        text(0.5, 0.5, "Select at least one measure in the sidebar.",
+             cex = 1, col = "grey40")
+        return(invisible())
+      }
+
+      bs_slot <- BRIDGE_SLOTS[["bridge.strength"]]
+      nodes   <- rv$node_names %||% names(br[[bs_slot]]) %||%
+                 paste0("V", seq_along(br[[bs_slot]]))
+
+      p <- tryCatch(
+        build_bridge_ladder(
+          br         = br,
+          measures   = measures,
+          nodes      = nodes,
+          sort_by    = input$bridge_sort      %||% "bridge.expected.influence.1step",
+          sort_dir   = input$bridge_sort_dir  %||% "asc",
+          normalize  = isTRUE(input$bridge_normalize %||% TRUE),
+          text_size  = input$bridge_text_size  %||% 11,
+          point_size = input$bridge_point_size %||% 2,
+          line_width = input$bridge_line_width %||% 0.7
+        ),
+        error = function(e) {
+          plot.new()
+          text(0.5, 0.5, paste("Plot error:", e$message),
+               cex = 0.9, col = "red")
+          NULL
+        }
+      )
+
+      if (!is.null(p)) print(p)
+    },
+    res    = 96,
+    height = function() {
+      n <- length(rv$node_names %||% colnames(rv$weight_matrix %||% matrix()))
+      max(420, n * 22 + 100)
+    })
+
     outputOptions(output, "bridge_plot", suspendWhenHidden = FALSE)
+
+    # ── Table ──────────────────────────────────────────────────────────────────
+    output$bridge_table <- renderDT({
+      br <- bridge_result()
+
+      if (is.null(br)) {
+        return(datatable(
+          data.frame(Status = "Click 'Compute Bridge Centrality' to populate."),
+          rownames = FALSE, options = list(dom = "t")
+        ))
+      }
+
+      bs_slot <- BRIDGE_SLOTS[["bridge.strength"]]
+      bs_vals <- br[[bs_slot]]
+      nodes   <- rv$node_names %||% names(bs_vals) %||%
+                 paste0("V", seq_along(bs_vals))
+
+      df <- data.frame(Node = nodes, stringsAsFactors = FALSE)
+
+      col_labels <- c(
+        "bridge.strength"                  = "Bridge Strength",
+        "bridge.expected.influence.1step"  = "Bridge EI (1-step)",
+        "bridge.expected.influence.2step"  = "Bridge EI (2-step)",
+        "bridge.betweenness"               = "Bridge Betweenness",
+        "bridge.closeness"                 = "Bridge Closeness"
+      )
+
+      for (canonical in names(BRIDGE_SLOTS)) {
+        slot_name <- BRIDGE_SLOTS[[canonical]]
+        vals      <- br[[slot_name]]
+        if (!is.null(vals) && is.numeric(vals) && length(vals) == length(nodes))
+          df[[ col_labels[[canonical]] ]] <- round(as.numeric(vals), 4)
+      }
+
+      if (!is.null(rv$community_labels) && !is.null(rv$community_membership) &&
+          length(rv$community_membership) == length(nodes))
+        df$Community <- rv$community_labels[rv$community_membership]
+
+      datatable(
+        df,
+        rownames = FALSE,
+        class    = "compact stripe hover",
+        options  = list(
+          pageLength = 30,
+          dom        = "ft",
+          order      = list(list(1L, "desc"))
+        )
+      )
+    })
 
     outputOptions(output, "bridge_table", suspendWhenHidden = FALSE)
 
