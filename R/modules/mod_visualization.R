@@ -452,10 +452,214 @@ visualizationServer <- function(id, rv) {
       draw_qgraph()
     })
 
+    # ── Downloads ─────────────────────────────────────────────────────────────
+    dl_network_handler <- function(dpi, fmt) {
+      downloadHandler(
+        filename = function() paste0("network_", Sys.Date(), ".", fmt),
+        content  = function(file) {
+          req(rv$weight_matrix)
+          if (fmt == "svg") {
+            svglite::svglite(file, width = 10, height = 8)
+          } else if (fmt == "pdf") {
+            grDevices::pdf(file, width = 10, height = 8)
+          } else {
+            grDevices::png(file, width = 10, height = 8, units = "in", res = dpi)
+          }
+          draw_qgraph()
+          grDevices::dev.off()
+        }
+      )
+    }
+
     output$dl_png_300 <- dl_network_handler(300, "png")
     output$dl_png_600 <- dl_network_handler(600, "png")
     output$dl_svg     <- dl_network_handler(NA,  "svg")
     output$dl_pdf     <- dl_network_handler(NA,  "pdf")
-  }
-  )
+
+    # ── Heatmap ───────────────────────────────────────────────────────────────
+    output$heatmap_controls <- renderUI({
+      layout_columns(
+        col_widths = c(4, 4, 4),
+        selectInput(ns("hm_order"), "Variable ordering:",
+                    choices = c("Original" = "original", "Hierarchical" = "hclust",
+                                "Community" = "community")),
+        checkboxInput(ns("hm_values"), "Show values in cells", FALSE),
+        checkboxInput(ns("hm_borders"), "Cell borders", TRUE)
+      )
+    })
+
+    output$heatmap_plot <- renderPlot({
+      req(rv$weight_matrix)
+      wm    <- rv$weight_matrix
+      nodes <- rv$node_names %||% colnames(wm)
+      rownames(wm) <- colnames(wm) <- nodes
+
+      order_arg <- switch(input$hm_order %||% "original",
+        hclust    = "hclust",
+        community = if (!is.null(rv$community_membership)) "original" else "original",
+        "original"
+      )
+
+      corrplot::corrplot(
+        wm,
+        is.corr     = FALSE,
+        method      = "color",
+        type        = "full",
+        order       = order_arg,
+        tl.cex      = 0.85,
+        tl.col      = "black",
+        addCoef.col = if (isTRUE(input$hm_values)) "black" else NULL,
+        number.cex  = 0.65,
+        col         = corrplot::COL2("RdBu", 200),
+        addgrid.col = if (isTRUE(input$hm_borders)) "grey80" else NA,
+        mar         = c(0, 0, 1, 0),
+        title       = "Network Weight Matrix"
+      )
+    })
+
+    output$dl_heatmap <- downloadHandler(
+      filename = function() paste0("weight_matrix_", Sys.Date(), ".png"),
+      content  = function(file) {
+        req(rv$weight_matrix)
+        grDevices::png(file, width = 10, height = 9, units = "in", res = 300)
+        wm    <- rv$weight_matrix
+        nodes <- rv$node_names %||% colnames(wm)
+        rownames(wm) <- colnames(wm) <- nodes
+        corrplot::corrplot(wm, is.corr = FALSE, method = "color", type = "full",
+                           tl.cex = 0.85, col = corrplot::COL2("RdBu", 200))
+        grDevices::dev.off()
+      }
+    )
+
+    # ── Edge legend ───────────────────────────────────────────────────────────
+    output$edge_legend_ui <- renderUI({
+      req(rv$weight_matrix)
+      wm       <- rv$weight_matrix
+      non_zero <- wm[upper.tri(wm)][abs(wm[upper.tri(wm)]) > (input$edge_threshold %||% 0)]
+      if (length(non_zero) == 0) return(div("No visible edges."))
+
+      sorted    <- sort(non_zero)
+      n_pos     <- sum(sorted > 0)
+      n_neg     <- sum(sorted < 0)
+      max_abs   <- max(abs(sorted))
+
+      tagList(
+        div(class = "p-3",
+          layout_columns(
+            col_widths = c(4, 4, 4),
+            div(class = "text-center border rounded p-2",
+                div(class = "text-muted small", "Non-zero edges"),
+                div(class = "fw-bold fs-4", length(non_zero))),
+            div(class = "text-center border rounded p-2",
+                div(class = "text-muted small", "Positive edges"),
+                div(class = "fw-bold fs-4 text-success", n_pos)),
+            div(class = "text-center border rounded p-2",
+                div(class = "text-muted small", "Negative edges"),
+                div(class = "fw-bold fs-4 text-danger", n_neg))
+          ),
+          tags$hr(),
+          div(class = "small text-muted mb-1", "Edge weight distribution:"),
+          plotOutput(ns("edge_dist_plot"), height = "200px"),
+          div(class = "d-flex justify-content-between small text-muted mt-1",
+              paste("Min:", round(min(sorted), 3)),
+              paste("Max:", round(max(sorted), 3))),
+          tags$hr(),
+          div(class = "small p-2",
+            tags$p(tags$b("How to read edge weights: "),
+                   "In an EBICglasso network, edges are ", tags$b("partial correlations"),
+                   " — the association between two variables after controlling for all other
+                    variables. Values range roughly −1 to +1."),
+            tags$ul(
+              tags$li(tags$b("Positive edge (green): "), "two symptoms tend to co-occur
+                after removing shared variance with all other symptoms."),
+              tags$li(tags$b("Negative edge (red): "), "one symptom's presence is associated
+                with absence of the other, controlling for everything else. Rare in
+                psychopathology networks but theoretically meaningful."),
+              tags$li(tags$b("No edge (zero): "), "the two symptoms are conditionally independent
+                given all others — the LASSO regularisation set this connection to exactly zero.")
+            ),
+            tags$p("Edge width is proportional to |weight|. Thicker edges = stronger associations.
+                    See ", tags$a("Epskamp & Fried (2018)", target = "_blank",
+                    href = "https://doi.org/10.1080/00273171.2018.1454823"),
+                   " for full interpretation guidance.")
+          )
+        )
+      )
+    })
+
+    output$edge_dist_plot <- renderPlot({
+      req(rv$weight_matrix)
+      wm       <- rv$weight_matrix
+      non_zero <- wm[upper.tri(wm)][abs(wm[upper.tri(wm)]) > (input$edge_threshold %||% 0)]
+      if (length(non_zero) == 0) return(invisible())
+      df_plot <- data.frame(w = non_zero)
+      ggplot(df_plot, aes(x = w, fill = w > 0)) +
+        geom_histogram(bins = 20, colour = "white", alpha = 0.85) +
+        scale_fill_manual(values = c("TRUE" = "#2ecc71", "FALSE" = "#e74c3c"),
+                          guide = "none") +
+        geom_vline(xintercept = 0, linetype = "dashed", colour = "grey40") +
+        labs(x = "Edge weight", y = "Count") +
+        theme_minimal(base_size = 12)
+    })
+
+    # ── Preset handler ────────────────────────────────────────────────────────
+    observeEvent(input$apply_preset, {
+      req(input$preset)
+      preset <- input$preset
+      if (preset == "apa") {
+        # APA publication style: light nodes, dark grey positive edges, light grey negative
+        # vsize in qgraph terms will be 24*0.28 ≈ 6.7 — standard publication node size
+        updateColourInput(session, "node_color",   value = "#E8E8E8")
+        updateColourInput(session, "node_border",  value = "#333333")
+        updateColourInput(session, "pos_color",    value = "#2C3E50")
+        updateColourInput(session, "neg_color",    value = "#AAAAAA")
+        updateColourInput(session, "bg_color",     value = "#FFFFFF")
+        updateSliderInput(session, "node_size",    value = 24)
+        updateSliderInput(session, "edge_max_width", value = 6)
+        updateSliderInput(session, "edge_min_width", value = 1)
+        updateSliderInput(session, "label_size",   value = 11)
+        updateSliderInput(session, "border_width", value = 2)
+        updateSliderInput(session, "edge_opacity", value = 0.9)
+        showNotification("APA Publication preset applied.", type = "message")
+      } else if (preset == "dark") {
+        updateColourInput(session, "bg_color",    value = "#1a1a2e")
+        updateColourInput(session, "node_color",  value = "#e94560")
+        updateColourInput(session, "node_border", value = "#ffffff")
+        updateColourInput(session, "pos_color",   value = "#00b4d8")
+        updateColourInput(session, "neg_color",   value = "#ff6b6b")
+        showNotification("Dark Poster preset applied.", type = "message")
+      } else if (preset == "hc") {
+        updateCheckboxInput(session, "high_contrast", value = TRUE)
+        updateColourInput(session, "pos_color",   value = "#0000FF")
+        updateColourInput(session, "neg_color",   value = "#FF0000")
+        updateColourInput(session, "bg_color",    value = "#FFFFFF")
+        showNotification("High-contrast preset applied.", type = "message")
+      }
+    })
+
+    observeEvent(input$reset_defaults, {
+      updateSliderInput(session, "node_size",      value = 30)
+      updateSliderInput(session, "node_scale",     value = 1)
+      updateSliderInput(session, "border_width",   value = 1)
+      updateSliderInput(session, "label_size",     value = 12)
+      updateSliderInput(session, "label_dist",     value = 2)
+      updateSliderInput(session, "edge_min_width", value = 1)
+      updateSliderInput(session, "edge_max_width", value = 8)
+      updateSliderInput(session, "edge_opacity",   value = 0.8)
+      updateSliderInput(session, "edge_threshold", value = 0)
+      updateSliderInput(session, "edge_curve",     value = 0)
+      updateSliderInput(session, "repulsion",      value = 800)
+      updateSliderInput(session, "attraction",     value = 1)
+      updateSliderInput(session, "gravity",        value = 0.3)
+      updateSliderInput(session, "iterations",     value = 500)
+      updateColourInput(session, "node_color",     value = "#5B9BD5")
+      updateColourInput(session, "node_border",    value = "#2E4057")
+      updateColourInput(session, "pos_color",      value = "#2ecc71")
+      updateColourInput(session, "neg_color",      value = "#e74c3c")
+      updateColourInput(session, "bg_color",       value = "#FFFFFF")
+      showNotification("Reset to default settings.", type = "message")
+    })
+
+  })
 }
+
