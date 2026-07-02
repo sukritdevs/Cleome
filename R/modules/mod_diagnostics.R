@@ -222,6 +222,235 @@ diagnosticsServer <- function(id, rv) {
         labs(x = "Theoretical Quantiles", y = "Sample Quantiles") +
         theme_minimal(base_size = 12)
     })
-  }
-  )
+
+    # ── Redundancy ────────────────────────────────────────────────────────────
+    output$redundancy_ui <- renderUI({
+      req(rv$data)
+      tagList(
+        div(
+          class = "alert alert-info small mb-3",
+          tags$b("What this does: "),
+          "Identifies variable pairs with very similar correlation profiles (r > 0.90).
+           Including near-identical items can distort edge weights and inflate centrality.
+           Removal is a ",
+          tags$em("theoretical"), " decision — check your measurement model before excluding any item."
+        ),
+        actionButton(ns("run_redundancy"), "Run Redundancy Analysis",
+                     class = "btn-outline-primary mb-3", icon = icon("search")),
+        uiOutput(ns("redundancy_results"))
+      )
+    })
+
+    observeEvent(input$run_redundancy, {
+      df <- active_data()
+      withProgress(message = "Running redundancy analysis…", {
+        tryCatch({
+          # Try EGAnet::UVA (v1.0+), fall back to correlation-based detection
+          result <- redundancy_detect(df)
+          rv$goldbricker <- result
+        }, error = function(e) {
+          showNotification(paste("Redundancy error:", e$message), type = "error", duration = NULL)
+        })
+      })
+    })
+
+    output$redundancy_results <- renderUI({
+      req(rv$goldbricker)
+      gb <- rv$goldbricker
+      has_pairs <- length(gb$pairs) > 0
+
+      tagList(
+        if (!has_pairs)
+          div(class = "alert alert-success small",
+              bsicons::bs_icon("check-circle"), " ",
+              "No pairs with r > 0.90 detected — no redundancy concerns found. ",
+              tags$a("Christensen et al. (2019)",
+                     href = "https://doi.org/10.1037/met0000215", target = "_blank"),
+              " recommend the r > 0.90 threshold as the point at which partial correlations
+               become unreliable due to near-collinearity.")
+        else
+          div(class = "alert alert-warning small",
+              bsicons::bs_icon("exclamation-triangle"), " ",
+              length(gb$pairs), " pair(s) with r > 0.90 flagged. See ",
+              tags$a("Christensen et al. (2019)",
+                     href = "https://doi.org/10.1037/met0000215", target = "_blank"),
+              " (Goldbricker). Highlighted pairs may share so much variance that
+               their network edges are unstable. Removing one variable is a ",
+              tags$em("theoretical"), " decision — check measurement model first."),
+
+        div(class = "small text-muted mb-2",
+            "Detection method: ",
+            if (gb$method == "UVA")
+              tagList("EGAnet Unique Variable Analysis — ",
+                      tags$a("Christensen et al. (2019)",
+                             href = "https://doi.org/10.1037/met0000215", target = "_blank"))
+            else
+              tagList("Pairwise Pearson correlation (r > 0.90 threshold) — ",
+                      tags$a("Christensen et al. (2019)",
+                             href = "https://doi.org/10.1037/met0000215", target = "_blank"))),
+
+        tags$h6(class = "mt-3", "Pairwise Correlation Matrix"),
+        DTOutput(ns("redundancy_cormat")),
+
+        if (has_pairs) tagList(
+          tags$hr(),
+          tags$h6("Flagged High-Correlation Pairs"),
+          DTOutput(ns("redundancy_table"))
+        )
+      )
+    })
+
+    output$redundancy_cormat <- renderDT({
+      req(rv$goldbricker)
+      df   <- active_data()
+      cmat <- round(cor(df, use = "pairwise.complete.obs"), 3)
+      df_out <- as.data.frame(cmat)
+      datatable(df_out,
+                options = list(scrollX = TRUE, pageLength = 30, dom = "t"),
+                class   = "compact stripe") |>
+        formatStyle(
+          columns    = colnames(df_out),
+          background = styleInterval(
+            c(-0.91, -0.75, 0.75, 0.91),
+            c("#f8b4b4", "#fce8e8", "#ffffff", "#fce8e8", "#f8b4b4")
+          )
+        )
+    })
+
+    output$redundancy_table <- renderDT({
+      req(rv$goldbricker)
+      pairs <- rv$goldbricker$pairs
+      if (is.null(pairs) || length(pairs) == 0) return(NULL)
+      df_out <- data.frame(
+        Pair        = names(pairs),
+        Correlation = round(as.numeric(pairs), 3)
+      )
+      datatable(df_out, rownames = FALSE, options = list(dom = "t", pageLength = 30),
+                class = "compact stripe")
+    })
+
+    # ── Correlation Matrix ────────────────────────────────────────────────────
+    output$cormat_ui <- renderUI({
+      req(rv$data)
+      tagList(
+        div(
+          class = "alert alert-info small mb-3",
+          tags$b("Why look at this? "),
+          "The correlation matrix shows how all your variables relate to each other ",
+          tags$em("before"), " network estimation. It helps you spot highly correlated clusters, ",
+          "potential issues with floor/ceiling effects, and decide which correlation type to use in Step 3. ",
+          "Note: high raw correlations do ", tags$em("not"), " mean you will see strong network edges — ",
+          "EBICglasso controls for all other variables."
+        ),
+        layout_columns(
+          col_widths = c(3, 3, 3, 3),
+          selectInput(ns("cor_method"), "Correlation type:",
+                      choices  = c("Auto (recommended)" = "auto",
+                                   "Pearson"             = "pearson",
+                                   "Spearman"            = "spearman"),
+                      selected = "auto"),
+          selectInput(ns("cor_order"), "Variable order:",
+                      choices = c("Original" = "original", "Clustered" = "hclust")),
+          selectInput(ns("cormat_view"), "Display:",
+                      choices = c("Heatmap" = "plot", "Table" = "table")),
+          checkboxInput(ns("cor_show_values"), "Show values", value = FALSE)
+        ),
+        conditionalPanel(
+          condition = paste0("input['", ns("cormat_view"), "'] == 'plot'"),
+          card(card_body(class = "p-2", plotOutput(ns("cormat_plot"), height = "500px")))
+        ),
+        conditionalPanel(
+          condition = paste0("input['", ns("cormat_view"), "'] == 'table'"),
+          card(card_body(DTOutput(ns("cormat_table"))))
+        )
+      )
+    })
+
+    cormat_data <- reactive({
+      df <- active_data()
+      req(ncol(df) >= 2)
+      tryCatch({
+        if (input$cor_method == "auto") {
+          qgraph::cor_auto(df)
+        } else {
+          cor(df, use = "pairwise.complete.obs", method = input$cor_method)
+        }
+      }, error = function(e) {
+        cor(df, use = "pairwise.complete.obs", method = "pearson")
+      })
+    })
+
+    output$cormat_plot <- renderPlot({
+      req(input$cor_method)
+      cor_mat   <- cormat_data()
+      order_arg <- if (input$cor_order == "hclust") "hclust" else "original"
+      corrplot::corrplot(
+        cor_mat,
+        method     = "color",
+        type       = "lower",
+        order      = order_arg,
+        tl.cex     = 0.85,
+        tl.col     = "black",
+        addCoef.col = if (isTRUE(input$cor_show_values)) "black" else NULL,
+        number.cex  = 0.65,
+        col         = corrplot::COL2("RdBu", 200),
+        mar         = c(0, 0, 1, 0)
+      )
+    })
+
+    output$cormat_table <- renderDT({
+      req(input$cor_method)
+      cor_mat <- cormat_data()
+      df_out  <- round(as.data.frame(cor_mat), 3)
+      datatable(
+        df_out,
+        options = list(scrollX = TRUE, pageLength = 30, dom = "t"),
+        class   = "compact stripe hover"
+      ) |>
+        formatStyle(
+          columns    = colnames(df_out),
+          background = styleInterval(
+            c(-0.5, -0.2, 0.2, 0.5),
+            c("#f8b4b4", "#fce8e8", "#ffffff", "#d4edda", "#a8d5a2")
+          )
+        )
+    })
+
+  })
+}
+
+# ── Helpers ───────────────────────────────────────────────────────────────────
+
+redundancy_detect <- function(df) {
+  # Try EGAnet::UVA first (v1.0+), then fall back to simple correlation method
+  result <- tryCatch({
+    res <- EGAnet::UVA(data = df, reduce = FALSE, verbose = FALSE)
+    # Extract pairs from UVA result
+    pairs <- list()
+    if (!is.null(res$redundant)) {
+      rmat <- res$redundant
+      for (i in seq_len(nrow(rmat))) {
+        key <- paste(rmat[i, 1], "-", rmat[i, 2])
+        pairs[[key]] <- if (!is.null(res$wto)) res$wto[rmat[i,1], rmat[i,2]] else NA
+      }
+    }
+    list(pairs = pairs, method = "UVA")
+  }, error = function(e) {
+    # Fallback: simple high-correlation detection
+    cor_mat <- cor(df, use = "pairwise.complete.obs")
+    diag(cor_mat) <- 0
+    idx <- which(abs(cor_mat) > 0.90, arr.ind = TRUE)
+    idx <- idx[idx[,1] < idx[,2], , drop = FALSE]
+    pairs <- list()
+    if (nrow(idx) > 0) {
+      for (k in seq_len(nrow(idx))) {
+        v1 <- colnames(df)[idx[k,1]]
+        v2 <- colnames(df)[idx[k,2]]
+        key <- paste(v1, "-", v2)
+        pairs[[key]] <- cor_mat[idx[k,1], idx[k,2]]
+      }
+    }
+    list(pairs = pairs, method = "correlation")
+  })
+  result
 }
