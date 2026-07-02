@@ -459,6 +459,131 @@ communitiesServer <- function(id, rv) {
       )
     })
 
+    output$algo_params <- renderUI({
+      switch(input$algo,
+        walktrap  = numericInput(ns("walktrap_steps"), "Random walk steps:", 4, 2, 10),
+        louvain   = numericInput(ns("louvain_runs"), "Runs (modal solution used):", 100, 10, 500),
+        leiden    = numericInput(ns("leiden_res"), "Resolution parameter:", 1, 0.1, 5),
+        spinglass = div(
+          critical_warning("Spinglass requires a fully connected network. It will fail
+                           if any edges are zero (which is common after EBICglasso
+                           regularisation). Only use with unregularised networks."),
+          numericInput(ns("spinglass_spins"), "Number of spins:", 25, 5, 100)
+        ),
+        NULL
+      )
+    })
+
+    output$algo_info <- renderUI({
+      switch(input$algo,
+        walktrap = div(class = "alert alert-secondary small p-2 mt-2",
+          tags$b("Walktrap: "), "Simulates random walks through the network — nodes visited
+          together frequently are grouped into a community. Recommended default for psychological networks.",
+          " (", tags$a("Pons & Latapy, 2005", href = "https://doi.org/10.1007/11569596_31",
+                       target = "_blank"), ")"
+        ),
+        ega = tagList(
+          div(class = "alert alert-secondary small p-2 mt-2",
+            tags$b("EGA: "), "Exploratory Graph Analysis estimates dimensions of your scale
+            by applying walktrap to a GGM. Best for questionnaire dimensionality — similar to
+            factor analysis but based on network structure. (",
+            tags$a("Golino & Epskamp, 2017", href = "https://doi.org/10.1371/journal.pone.0174035",
+                   target = "_blank"), ")"
+          ),
+          div(class = "alert alert-warning small p-2",
+              bsicons::bs_icon("flag-fill"),
+              " EGA recovers latent psychological dimensions. It is not the same as
+               finding meaningful symptom clusters — be explicit about which goal you are pursuing.")
+        ),
+        louvain = div(class = "alert alert-secondary small p-2 mt-2",
+          tags$b("Louvain: "), "Fast greedy algorithm suited to large networks (p > 30).
+          Non-deterministic — runs ", code(input$louvain_runs %||% 100), " times and returns
+          the modal solution. (",
+          tags$a("Blondel et al., 2008", href = "https://doi.org/10.1088/1742-5468/2008/10/P10008",
+                 target = "_blank"), ")"
+        ),
+        leiden = div(class = "alert alert-secondary small p-2 mt-2",
+          tags$b("Leiden: "), "Improved version of Louvain that guarantees well-connected
+          communities. Recommended when Louvain gives unstable or fragmented results. (",
+          tags$a("Traag et al., 2019", href = "https://doi.org/10.1038/s41598-019-41695-z",
+                 target = "_blank"), ")"
+        ),
+        NULL
+      )
+    })
+
+    observeEvent(input$run_detection, {
+      req(rv$network_object, rv$weight_matrix)
+      wm    <- rv$weight_matrix
+      nodes <- rv$node_names %||% colnames(wm)
+
+      withProgress(message = "Detecting communities…", {
+        tryCatch({
+          result <- switch(input$algo,
+
+            walktrap = {
+              g <- igraph::graph_from_adjacency_matrix(
+                abs(wm), mode = "undirected", weighted = TRUE, diag = FALSE
+              )
+              igraph::cluster_walktrap(g, steps = input$walktrap_steps %||% 4)
+            },
+
+            ega = {
+              ega_res <- EGAnet::EGA(
+                rv$analysis_data %||% as.data.frame(rv$weight_matrix),
+                model  = "glasso",
+                plot.EGA = FALSE,
+                verbose  = FALSE
+              )
+              list(ega = ega_res, membership = ega_res$wc)
+            },
+
+            louvain = {
+              g <- igraph::graph_from_adjacency_matrix(
+                abs(wm), mode = "undirected", weighted = TRUE, diag = FALSE
+              )
+              runs  <- lapply(seq_len(input$louvain_runs %||% 100), function(i)
+                igraph::cluster_louvain(g)$membership)
+              modal <- apply(do.call(rbind, runs), 2, function(x)
+                as.integer(names(sort(table(x), decreasing = TRUE)[1])))
+              list(membership = modal)
+            },
+
+            leiden = {
+              g <- igraph::graph_from_adjacency_matrix(
+                abs(wm), mode = "undirected", weighted = TRUE, diag = FALSE
+              )
+              res <- leiden::leiden(
+                g,
+                resolution_parameter = input$leiden_res %||% 1
+              )
+              list(membership = res)
+            },
+
+            spinglass = {
+              g <- igraph::graph_from_adjacency_matrix(
+                abs(wm), mode = "undirected", weighted = TRUE, diag = FALSE
+              )
+              if (!igraph::is.connected(g)) {
+                showNotification(
+                  "Network is not fully connected. Spinglass cannot run. Use Walktrap instead.",
+                  type = "error"
+                )
+                return()
+              }
+              igraph::cluster_spinglass(g, spins = input$spinglass_spins %||% 25)
+            }
+          )
+
+          # Extract membership vector
+          membership <- if (is.list(result) && "membership" %in% names(result)) {
+            result$membership
+          } else if (inherits(result, "communities")) {
+            igraph::membership(result)
+          } else {
+            result
+          }
+
           n_comms <- max(as.integer(membership), na.rm = TRUE)
           rv$community_membership <- as.integer(membership)
           rv$community_labels     <- paste0("Community ", seq_len(n_comms))
@@ -475,6 +600,158 @@ communitiesServer <- function(id, rv) {
             paste0("Detected ", length(unique(membership)), " communities via ", input$algo, "."),
             type = "message"
           )
-  }
-  )
+        }, error = function(e) {
+          showNotification(paste("Community detection error:", e$message), type = "error", duration = NULL)
+        })
+      })
+    })
+
+    # ── Bootstrap EGA ─────────────────────────────────────────────────────────
+    observeEvent(input$run_boot_ega, {
+      req(rv$analysis_data)
+      withProgress(message = "Running Bootstrap EGA…", {
+        tryCatch({
+          boot_ega <- EGAnet::bootEGA(
+            rv$analysis_data,
+            iter     = input$ega_boots %||% 1000,
+            type     = "resampling",
+            ncores   = rv$n_cores %||% 1L,
+            verbose  = FALSE
+          )
+          rv$boot_ega <- boot_ega
+          showNotification("Bootstrap EGA complete.", type = "message")
+        }, error = function(e) {
+          showNotification(paste("Bootstrap EGA error:", e$message), type = "error")
+        })
+      })
+    })
+
+    output$detection_status <- renderUI({
+      m <- rv$community_membership
+      if (is.null(m)) return(if (!is.null(rv$network_object)) skeleton_card(4, 22) else NULL)
+
+      n_comms <- length(unique(m))
+      sizes   <- table(m)
+
+      tagList(
+        div(
+          class = "alert alert-success",
+          icon("check"), " ",
+          tags$b(n_comms, " communities detected"),
+          " via ", tags$em(rv$community_source %||% "unknown"),
+          tags$br(),
+          tags$small("Sizes: ",
+                     paste(sapply(seq_along(sizes), function(i)
+                       paste0("C", i, "=", sizes[i])), collapse = " | "))
+        ),
+
+        # Bootstrap EGA stability (if run)
+        if (!is.null(rv$boot_ega)) {
+          card(
+            card_header(tags$b("Bootstrap EGA Item Stability")),
+            card_body(
+              plotOutput(ns("boot_ega_plot"), height = "300px"),
+              div(class = "small text-muted mt-2",
+                  "Items with stability < 0.75 (grey) may not belong reliably
+                   to a single community.")
+            )
+          )
+        }
+      )
+    })
+
+    output$boot_ega_plot <- renderPlot({
+      req(rv$boot_ega)
+      tryCatch(
+        EGAnet::itemStability(rv$boot_ega),
+        error = function(e) {
+          plot.new(); text(0.5, 0.5, "Item stability plot failed.", cex = 1.2)
+        }
+      )
+    })
+
+    # ── Community results (shared between manual and algorithmic) ─────────────
+    output$community_results <- renderUI({
+      m <- rv$community_membership
+      if (is.null(m)) return(NULL)
+
+      nodes <- rv$node_names %||% paste0("V", seq_along(m))
+
+      comm_df <- data.frame(
+        Variable  = nodes,
+        Community = rv$community_labels[m],
+        ID        = m,
+        stringsAsFactors = FALSE
+      )
+
+      tagList(
+        card(
+          card_header(tags$b("Community Membership")),
+          card_body(
+            div(
+              class = "alert alert-info small py-2 mb-3",
+              bsicons::bs_icon("info-circle"),
+              " Go to Step 4 Visualise → 'Color nodes by: Community' to see communities on the network."
+            ),
+            layout_columns(
+              col_widths = c(7, 5),
+              DTOutput(ns("community_table")),
+              div(
+                class = "small text-muted",
+                tags$p("Community assignments are now available for:"),
+                tags$ul(
+                  tags$li("Network visualisation (Step 4) — color nodes by community"),
+                  tags$li("Bridge analysis (Step 8) — cross-community connections")
+                ),
+                downloadButton(ns("dl_community_csv"), "Download CSV",
+                               class = "btn-sm btn-outline-secondary"),
+                div(class = "alert alert-warning small p-2 mt-3",
+                    "Communities reflect statistical clustering — not necessarily meaningful
+                     psychological dimensions or clinical subtypes. Validate against theory.")
+              )
+            )
+          )
+        ),
+        next_step_card("Bridge Analysis", "bridge",
+                       "Identify nodes that link different communities — potential cross-disorder bridges.")
+      )
+    })
+
+    output$community_table <- renderDT({
+      m <- rv$community_membership
+      req(m)
+      nodes   <- rv$node_names %||% paste0("V", seq_along(m))
+      comm_df <- data.frame(
+        Variable  = nodes,
+        Community = rv$community_labels[m],
+        stringsAsFactors = FALSE
+      )
+      datatable(comm_df, rownames = FALSE,
+                options = list(dom = "ft", pageLength = 30),
+                class = "compact stripe")
+    })
+
+    output$dl_community_csv <- downloadHandler(
+      filename = function() paste0("communities_", Sys.Date(), ".csv"),
+      content  = function(file) {
+        m     <- rv$community_membership
+        nodes <- rv$node_names %||% paste0("V", seq_along(m))
+        write.csv(
+          data.frame(Variable  = nodes, Community = rv$community_labels[m]),
+          file, row.names = FALSE
+        )
+      }
+    )
+
+  })
+}
+
+
+hex_alpha <- function(hex, alpha = 0.2) {
+  rgb_vals <- grDevices::col2rgb(hex) / 255
+  sprintf("rgba(%d,%d,%d,%.2f)",
+          round(rgb_vals[1] * 255),
+          round(rgb_vals[2] * 255),
+          round(rgb_vals[3] * 255),
+          alpha)
 }
