@@ -228,6 +228,253 @@ communitiesServer <- function(id, rv) {
         )
       }))
     })
+
+    # Add community definition
+    observeEvent(input$add_comm_def, {
+      nm <- trimws(input$new_comm_name %||% "")
+      if (nchar(nm) == 0) {
+        showNotification("Enter a community name.", type = "warning"); return()
+      }
+      defs <- comm_defs()
+      if (any(sapply(defs, function(d) d$name == nm))) {
+        showNotification("Community name already exists.", type = "warning"); return()
+      }
+      defs <- c(defs, list(list(name = nm, color = input$new_comm_color %||% "#3498db")))
+      comm_defs(defs)
+      updateTextInput(session, "new_comm_name", value = "")
+    })
+
+    # Remove community definition (dynamic observers)
+    observe({
+      defs <- comm_defs()
+      lapply(seq_along(defs), function(i) {
+        local({
+          idx <- i
+          btn_id <- paste0("rm_comm_", idx)
+          observeEvent(input[[btn_id]], {
+            d <- comm_defs()
+            comm_defs(d[-idx])
+          }, ignoreInit = TRUE)
+        })
+      })
+    })
+
+    # Import from variable groups defined in Step 1
+    observeEvent(input$import_group_defs, {
+      gd <- rv$group_defs
+      if (is.null(gd) || length(gd) == 0) {
+        showNotification("No variable groups defined in Step 1.", type = "warning"); return()
+      }
+      new_defs <- lapply(gd, function(g) list(name = g$name, color = g$color))
+      comm_defs(new_defs)
+
+      # Auto-assign nodes based on var_manifest group assignments
+      nodes <- rv$node_names %||% (if (!is.null(rv$var_manifest)) names(rv$var_manifest) else NULL)
+      if (!is.null(nodes) && !is.null(rv$var_manifest)) {
+        group_names <- sapply(new_defs, `[[`, "name")
+        auto_assign <- setNames(lapply(nodes, function(v) {
+          grp <- rv$var_manifest[[v]]$group %||% ""
+          if (nchar(grp) > 0 && grp %in% group_names) grp else ""
+        }), nodes)
+        rv$manual_communities <- auto_assign
+        n_assigned <- sum(sapply(auto_assign, nchar) > 0)
+        showNotification(
+          paste0("Imported ", length(new_defs), " communities; auto-assigned ",
+                 n_assigned, "/", length(nodes), " variables."),
+          type = "message"
+        )
+      } else {
+        showNotification("Imported community definitions from variable groups.", type = "message")
+      }
+    })
+
+    observeEvent(input$clear_all_defs, {
+      comm_defs(list())
+    })
+
+    # Batch assignment
+    observeEvent(input$do_batch_assign, {
+      vars <- input$batch_vars
+      comm <- input$batch_target_comm
+      if (is.null(vars) || length(vars) == 0) {
+        showNotification("Select at least one variable.", type = "warning"); return()
+      }
+      if (is.null(comm) || comm == "") {
+        showNotification("Select a community to assign to.", type = "warning"); return()
+      }
+      mc <- rv$manual_communities
+      if (is.null(mc)) mc <- list()
+      for (v in vars) mc[[v]] <- comm
+      rv$manual_communities <- mc
+      showNotification(
+        paste0("Assigned ", length(vars), " variable(s) to '", comm, "'."),
+        type = "message"
+      )
+    })
+
+    # Export configuration
+    output$dl_comm_config <- downloadHandler(
+      filename = function() paste0("community_config_", Sys.Date(), ".json"),
+      content  = function(file) {
+        config <- list(
+          community_definitions = comm_defs(),
+          variable_assignments  = rv$manual_communities,
+          var_manifest_labels   = if (!is.null(rv$var_manifest))
+            lapply(rv$var_manifest, function(v) list(label = v$label, group = v$group, type = v$type))
+          else list()
+        )
+        jsonlite::write_json(config, file, auto_unbox = TRUE, pretty = TRUE)
+      }
+    )
+
+    # Import configuration
+    observeEvent(input$load_comm_config, {
+      req(input$load_comm_config)
+      tryCatch({
+        config <- jsonlite::read_json(input$load_comm_config$datapath, simplifyVector = FALSE)
+        if (!is.null(config$community_definitions)) {
+          comm_defs(lapply(config$community_definitions, function(d)
+            list(name = d$name, color = d$color %||% "#3498db")))
+        }
+        if (!is.null(config$variable_assignments)) {
+          mc <- as.list(config$variable_assignments)
+          rv$manual_communities <- mc
+        }
+        # Restore labels if present and var_manifest exists
+        if (!is.null(config$var_manifest_labels) && !is.null(rv$var_manifest)) {
+          for (v in names(config$var_manifest_labels)) {
+            if (v %in% names(rv$var_manifest)) {
+              lbl <- config$var_manifest_labels[[v]]
+              if (!is.null(lbl$label)) rv$var_manifest[[v]]$label <- lbl$label
+              if (!is.null(lbl$group)) rv$var_manifest[[v]]$group <- lbl$group
+            }
+          }
+        }
+        showNotification("Configuration imported successfully.", type = "message")
+      }, error = function(e) {
+        showNotification(paste("Import failed:", e$message), type = "error", duration = NULL)
+      })
+    })
+
+    # Render per-node selectInput using defined communities
+    output$node_assignment_rows <- renderUI({
+      nodes <- rv$node_names %||% colnames(rv$weight_matrix)
+      defs  <- comm_defs()
+      if (length(defs) == 0)
+        return(div(class = "text-muted small", "Define communities in Step 1 above first."))
+
+      choices <- c("— Unassigned —" = "", setNames(sapply(defs, `[[`, "name"), sapply(defs, `[[`, "name")))
+
+      lapply(nodes, function(v) {
+        cur_val <- rv$manual_communities[[v]] %||% ""
+        # get color for current assignment
+        def_match <- Filter(function(d) d$name == cur_val, defs)
+        bg <- if (length(def_match) > 0) hex_alpha(def_match[[1]]$color, 0.15) else "transparent"
+        div(
+          class = "d-flex align-items-center gap-2 mb-1 p-1 rounded",
+          style = paste0("background:", bg, ";"),
+          div(class = "small fw-semibold", style = "min-width:140px; max-width:200px;", v),
+          selectInput(ns(paste0("assign_", v)), label = NULL,
+                      choices  = choices,
+                      selected = cur_val,
+                      width    = "220px")
+        )
+      })
+    })
+
+    # Apply manual communities
+    observeEvent(input$apply_manual, {
+      nodes <- rv$node_names %||% colnames(rv$weight_matrix)
+      defs  <- comm_defs()
+      if (length(defs) == 0) {
+        showNotification("Define communities first.", type = "warning"); return()
+      }
+
+      labels <- sapply(nodes, function(v) {
+        val <- input[[paste0("assign_", v)]]
+        if (is.null(val) || val == "") "Unassigned" else val
+      })
+
+      if (any(labels == "Unassigned")) {
+        showNotification(paste0(sum(labels == "Unassigned"),
+                                " variable(s) unassigned."), type = "warning")
+        return()
+      }
+
+      unique_comms    <- sapply(defs, `[[`, "name")
+      comm_membership <- match(labels, unique_comms)
+      rv$community_membership <- comm_membership
+      rv$community_labels     <- unique_comms
+      rv$community_colors     <- setNames(sapply(defs, `[[`, "color"), unique_comms)
+      rv$community_source     <- "manual"
+      rv$communities_est_id   <- rv$estimation_id %||% 0L
+      rv$manual_communities   <- as.list(setNames(labels, nodes))
+      showNotification(paste0("Applied ", length(unique_comms), " communities."), type = "message")
+    })
+
+    output$manual_feedback <- renderUI({
+      req(rv$community_source == "manual")
+      div(
+        class = "alert alert-success mt-2 small",
+        icon("check"), " Manual communities applied: ",
+        tags$b(length(rv$community_labels)), " communities."
+      )
+    })
+
+    # ── ALGORITHMIC COMMUNITY DETECTION ──────────────────────────────────────
+    output$algorithmic_ui <- renderUI({
+      tagList(
+        layout_sidebar(
+          sidebar = sidebar(
+            width = 280,
+            selectInput(
+              ns("algo"),
+              "Algorithm:",
+              choices = c(
+                "Walktrap (recommended)"              = "walktrap",
+                "Exploratory Graph Analysis (EGA)"   = "ega",
+                "Louvain (large networks)"            = "louvain",
+                "Leiden (advanced)"                  = "leiden",
+                "Spinglass (expert — fully connected only)" = "spinglass"
+              ),
+              selected = "walktrap"
+            ),
+            uiOutput(ns("algo_params")),
+            actionButton(ns("run_detection"), "Detect Communities",
+                         class = "btn-primary w-100 mt-2", icon = icon("play")),
+            tags$hr(),
+            # Bootstrap EGA option
+            conditionalPanel(
+              condition = paste0("input['", ns("algo"), "'] == 'ega'"),
+              sliderInput(ns("ega_boots"), "Bootstrap EGA iterations:", 500, 2000, 1000, 100),
+              actionButton(ns("run_boot_ega"), "Run Bootstrap EGA (Stability)",
+                           class = "btn-outline-primary w-100 btn-sm mt-1")
+            )
+          ),
+          div(
+            uiOutput(ns("algo_info")),
+            uiOutput(ns("detection_status"))
+          )
+        )
+      )
+    })
+
+          n_comms <- max(as.integer(membership), na.rm = TRUE)
+          rv$community_membership <- as.integer(membership)
+          rv$community_labels     <- paste0("Community ", seq_len(n_comms))
+          pal <- tryCatch(
+            RColorBrewer::brewer.pal(max(3, n_comms), "Pastel1")[seq_len(n_comms)],
+            error = function(e) RColorBrewer::brewer.pal(3, "Pastel1")[seq_len(n_comms)]
+          )
+          rv$community_colors     <- setNames(pal, rv$community_labels)
+          rv$community_source     <- input$algo
+          rv$ega_result           <- if (input$algo == "ega") result$ega else NULL
+          rv$communities_est_id   <- rv$estimation_id %||% 0L
+
+          showNotification(
+            paste0("Detected ", length(unique(membership)), " communities via ", input$algo, "."),
+            type = "message"
+          )
   }
   )
 }
