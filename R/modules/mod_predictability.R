@@ -1,0 +1,196 @@
+# Module 9 — Predictability (Node R²)
+
+predictabilityUI <- function(id) {
+  ns <- NS(id)
+  tagList(
+    h4("Step 9 — Predictability (R²)", class = "mb-3"),
+    uiOutput(ns("gate_msg")),
+    uiOutput(ns("pred_content"))
+  )
+}
+
+predictabilityServer <- function(id, rv) {
+  moduleServer(id, function(input, output, session) {
+    ns <- session$ns
+
+    output$gate_msg <- renderUI({
+      if (is.null(rv$network_object))
+        div(class = "alert alert-info", icon("info-circle"),
+            " Estimate a network in Step 3 first.")
+    })
+
+    output$pred_content <- renderUI({
+      req(rv$network_object)
+
+      stale <- !is.null(rv$r2_values) &&
+               !is.null(rv$predictability_est_id) &&
+               rv$predictability_est_id != (rv$estimation_id %||% 0L)
+
+      tagList(
+        if (stale) stale_banner("Predictability (R²) results") else NULL,
+        layout_sidebar(
+          sidebar = sidebar(
+            width = 260,
+            selectInput(ns("pred_type"), "R² display:",
+                        choices = c("Bar chart"             = "bar",
+                                    "Overlay on network"    = "overlay")),
+            sliderInput(ns("pred_bar_width"),  "Bar width:", 0.3, 1.0, 0.7, 0.05),
+            sliderInput(ns("pred_text_size"),  "Text size:", 6, 18, 11, 1),
+            tags$hr(),
+            actionButton(ns("run_pred"), "Compute Predictability",
+                         class = "btn-primary w-100", icon = icon("play"))
+          ),
+          div(
+            uiOutput(ns("pred_summary")),
+            conditionalPanel(
+              condition = paste0("input['", ns("pred_type"), "'] == 'overlay'"),
+              div(class = "alert alert-info small p-2 mb-2",
+                  bsicons::bs_icon("info-circle"),
+                  " ", tags$b("Overlay on network:"),
+                  " R² values are stored and used in Step 4 to size nodes
+                    proportionally (select ‘Size nodes by: Predictability R²’).
+                    High R² nodes are strongly predicted by their neighbours.")
+            ),
+            plotOutput(ns("pred_plot"), height = "400px"),
+            div(
+              class = "mt-2 d-flex gap-2",
+              downloadButton(ns("dl_pred_png"), "PNG", class = "btn-sm btn-outline-secondary"),
+              downloadButton(ns("dl_pred_csv"), "CSV", class = "btn-sm btn-outline-secondary")
+            ),
+            card(
+              class = "mt-3 border-0 bg-light",
+              card_body(
+                class = "small p-3",
+                tags$p(
+                  tags$b("What R² means here: "),
+                  "For each variable, R² tells you how well its value can be
+                   predicted from all other variables in the network. R² = 0.60 means
+                   the other variables explain 60% of this variable's variation."
+                ),
+                tags$p(
+                  "Introduced by ",
+                  tags$a("Haslbeck & Fried (2017)",
+                         href = "https://doi.org/10.1371/journal.pone.0172915", target = "_blank"),
+                  ": mean network R² > 0.30 indicates a well-connected network where symptoms
+                   are mutually predictive; < 0.10 suggests sparse connections or measurement issues."
+                ),
+                div(class = "alert alert-warning py-2 mb-0",
+                    bsicons::bs_icon("exclamation-triangle"),
+                    " High R² ≠ correct model. It means the node is strongly connected
+                      to others. R² is in-sample and not comparable across studies.")
+              )
+            )
+          )
+        ),
+        next_step_card("Network Comparison", "comparison",
+                       "Compare two network structures using the Network Comparison Test.")
+      )
+    })
+
+    pred_result <- reactiveVal(NULL)
+
+    observeEvent(input$run_pred, {
+      req(rv$analysis_data %||% rv$data)
+      df <- rv$analysis_data %||% rv$data
+      df <- df[, sapply(df, is.numeric), drop = FALSE]
+
+      # mgm rejects Inf, -Inf, and NaN.
+      # is.infinite() does NOT catch NaN — use !is.finite() which catches all three.
+      df[] <- lapply(df, function(x) { x[!is.finite(x)] <- NA_real_; x })
+      # Drop rows that are entirely NA
+      df <- df[rowSums(!is.na(df)) > 0, , drop = FALSE]
+      # Remove zero-variance columns (SD = 0 triggers Inf in mgm's internal standardisation)
+      sd_ok <- sapply(df, function(x) { s <- sd(x, na.rm = TRUE); !is.na(s) && s > 0 })
+      if (!all(sd_ok)) {
+        dropped <- paste(names(df)[!sd_ok], collapse = ", ")
+        showNotification(paste("Removed zero-variance column(s):", dropped), type = "warning")
+        df <- df[, sd_ok, drop = FALSE]
+      }
+
+      withProgress(message = "Computing predictability…", {
+        tryCatch({
+          vm     <- rv$var_manifest
+          types  <- if (!is.null(vm)) {
+            sapply(colnames(df), function(v)
+              switch(vm[[v]]$type %||% "continuous",
+                     continuous = "g", ordinal = "g", binary = "b", categorical = "c", "g"))
+          } else rep("g", ncol(df))
+
+          levels <- sapply(seq_along(types), function(i) {
+            if (types[i] %in% c("b", "c")) length(unique(na.omit(df[[i]]))) else 1
+          })
+
+          fit  <- mgm::mgm(data = as.matrix(df), type = types, level = levels,
+                           k = 2, verbatim = FALSE)
+
+          # mgm::predict is not exported in newer mgm versions — use base predict dispatch
+          pred <- tryCatch(
+            predict(fit, data = as.matrix(df)),
+            error = function(e) mgm:::predict.mgm(fit, data = as.matrix(df))
+          )
+
+          # Extract R2 robustly (column name varies across mgm versions)
+          err <- pred$errors
+          r2_col <- intersect(c("R2", "R2.1", "Accuracy", "accuracy"), colnames(err))[1]
+          r2 <- if (!is.na(r2_col)) err[, r2_col] else rep(NA_real_, ncol(df))
+          # For binary nodes, Accuracy is returned instead of R2
+          acc_col <- intersect(c("Accuracy", "accuracy"), colnames(err))[1]
+          if (!is.na(acc_col) && all(is.na(r2))) r2 <- err[, acc_col]
+          names(r2) <- colnames(df)
+
+          rv$r2_values             <- r2
+          rv$predictability_est_id <- rv$estimation_id %||% 0L
+          pred_result(r2)
+          showNotification("Predictability computed.", type = "message")
+        }, error = function(e) {
+          showNotification(paste("Predictability error:", e$message), type = "error", duration = NULL)
+        })
+      })
+    })
+
+    output$pred_summary <- renderUI({
+      r2 <- pred_result()
+      if (is.null(r2)) return(if (!is.null(rv$network_object)) skeleton_card(3, 28) else NULL)
+      layout_columns(
+        col_widths = c(4, 4, 4),
+        value_box("Mean R²",    round(mean(r2, na.rm = TRUE), 3), theme = "info"),
+        value_box("Highest R²", paste0(names(which.max(r2)), ": ", round(max(r2, na.rm = TRUE), 3)), theme = "success"),
+        value_box("Lowest R²",  paste0(names(which.min(r2)), ": ", round(min(r2, na.rm = TRUE), 3)), theme = "secondary")
+      )
+    })
+
+    draw_pred_plot <- function() {
+      r2 <- pred_result()
+      req(r2)
+      df <- data.frame(Node = names(r2), R2 = as.numeric(r2), stringsAsFactors = FALSE)
+      df <- df[order(df$R2, decreasing = FALSE), ]
+      df$Node <- factor(df$Node, levels = df$Node)
+      ggplot(df, aes(x = R2, y = Node)) +
+        geom_col(fill = "#3498DB", width = input$pred_bar_width %||% 0.7, alpha = 0.88) +
+        geom_text(aes(label = round(R2, 2)), hjust = -0.1, size = 3.2) +
+        scale_x_continuous(limits = c(0, max(df$R2, na.rm = TRUE) * 1.15)) +
+        labs(x = "R² (Predictability)", y = NULL) +
+        theme_minimal(base_size = input$pred_text_size %||% 11) +
+        theme(panel.grid.major.y = element_blank())
+    }
+
+    output$pred_plot <- renderPlot(draw_pred_plot())
+
+    output$dl_pred_png <- downloadHandler(
+      filename = function() paste0("predictability_", Sys.Date(), ".png"),
+      content  = function(file) {
+        grDevices::png(file, width = 8, height = 6, units = "in", res = 300)
+        print(draw_pred_plot())
+        grDevices::dev.off()
+      }
+    )
+    output$dl_pred_csv <- downloadHandler(
+      filename = function() paste0("predictability_", Sys.Date(), ".csv"),
+      content  = function(file) {
+        r2 <- pred_result()
+        write.csv(data.frame(Node = names(r2), R2 = round(r2, 4)), file, row.names = FALSE)
+      }
+    )
+  })
+}
+
