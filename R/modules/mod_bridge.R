@@ -488,7 +488,110 @@ bridgeServer <- function(id, rv) {
 
     outputOptions(output, "bridge_table", suspendWhenHidden = FALSE)
 
+    # ── Debug ──────────────────────────────────────────────────────────────────
+    output$bridge_debug <- renderText({
+      br  <- bridge_result()
+      wm  <- rv$weight_matrix
+      cm  <- rv$community_membership
+      paste0(
+        "=== BRIDGE DEBUG ===\n",
+        "rv$network_object:       ", if (is.null(rv$network_object)) "NULL"
+                                     else class(rv$network_object), "\n",
+        "rv$weight_matrix:        ", if (is.null(wm)) "NULL"
+                                     else paste0(nrow(wm), "x", ncol(wm),
+                                                 " matrix, class=", class(wm)[1]), "\n",
+        "rv$community_membership: ", if (is.null(cm)) "NULL"
+                                     else paste0("length=", length(cm),
+                                                 " values=[", paste(cm, collapse=","),
+                                                 "] class=", class(cm)), "\n",
+        "rv$node_names:           ", if (is.null(rv$node_names)) "NULL"
+                                     else paste0("length=", length(rv$node_names),
+                                                 " [", paste(head(rv$node_names, 4),
+                                                             collapse=","), "...]"), "\n\n",
+        "bridge_result():         ", if (is.null(br)) "NULL — not yet computed"
+                                     else paste0("SET — class=", class(br)), "\n",
+        if (!is.null(br)) paste0(
+          "  slot names: ", paste(names(br), collapse=" | "), "\n",
+          "  Bridge Strength:    ", paste(round(br[["Bridge Strength"]], 3),     collapse=" "), "\n",
+          "  Bridge EI (1-step): ", paste(round(br[["Bridge Expected Influence (1-step)"]], 3), collapse=" "), "\n"
+        ) else "",
+        "\n",
+        "input$run_bridge:      ", input$run_bridge %||% "NULL (button not rendered yet)", "\n",
+        "input$bridge_measures: ", paste(input$bridge_measures %||% "NULL", collapse=","), "\n",
+        "input$bridge_normalize:", isTRUE(input$bridge_normalize %||% TRUE), "\n"
+      )
+    })
+
     outputOptions(output, "bridge_debug", suspendWhenHidden = FALSE)
-  }
-  )
+
+    # ── Downloads ──────────────────────────────────────────────────────────────
+    make_dl_plot <- function() {
+      br <- bridge_result()
+      if (is.null(br)) return(NULL)
+      measures <- c(
+        input$bridge_measures %||%
+          c("bridge.strength", "bridge.expected.influence.1step"),
+        if (isTRUE(input$show_bridge_between)) "bridge.betweenness"
+      )
+      measures <- measures[measures %in% names(BRIDGE_SLOTS)]
+      if (length(measures) == 0) return(NULL)
+      bs_slot <- BRIDGE_SLOTS[["bridge.strength"]]
+      nodes   <- rv$node_names %||% names(br[[bs_slot]]) %||%
+                 paste0("V", seq_along(br[[bs_slot]]))
+      build_bridge_ladder(
+        br = br, measures = measures, nodes = nodes,
+        sort_by    = input$bridge_sort      %||% "bridge.expected.influence.1step",
+        sort_dir   = input$bridge_sort_dir  %||% "asc",
+        normalize  = isTRUE(input$bridge_normalize %||% TRUE),
+        text_size  = input$bridge_text_size  %||% 11,
+        point_size = input$bridge_point_size %||% 2,
+        line_width = input$bridge_line_width %||% 0.7
+      )
+    }
+
+    output$dl_bridge_png <- downloadHandler(
+      filename = function() paste0("bridge_centrality_", Sys.Date(), ".png"),
+      content  = function(file) {
+        p <- make_dl_plot(); req(p)
+        n  <- length(rv$node_names %||% colnames(rv$weight_matrix))
+        nm <- length(input$bridge_measures %||% 2)
+        grDevices::png(file,
+                       width  = 3.5 * nm + 2,
+                       height = max(5, n * 0.25 + 1.5),
+                       units  = "in", res = 300)
+        print(p); grDevices::dev.off()
+      }
+    )
+
+    output$dl_bridge_svg <- downloadHandler(
+      filename = function() paste0("bridge_centrality_", Sys.Date(), ".svg"),
+      content  = function(file) {
+        p <- make_dl_plot(); req(p)
+        n  <- length(rv$node_names %||% colnames(rv$weight_matrix))
+        nm <- length(input$bridge_measures %||% 2)
+        svglite::svglite(file,
+                         width  = 3.5 * nm + 2,
+                         height = max(5, n * 0.25 + 1.5))
+        print(p); grDevices::dev.off()
+      }
+    )
+
+    output$dl_bridge_csv <- downloadHandler(
+      filename = function() paste0("bridge_centrality_", Sys.Date(), ".csv"),
+      content  = function(file) {
+        br <- bridge_result(); req(br)
+        bs_vals <- br[[ BRIDGE_SLOTS[["bridge.strength"]] ]]
+        nodes   <- rv$node_names %||% names(bs_vals) %||%
+                   paste0("V", seq_along(bs_vals))
+        df <- data.frame(Node = nodes, stringsAsFactors = FALSE)
+        for (canonical in names(BRIDGE_SLOTS)) {
+          vals <- br[[ BRIDGE_SLOTS[[canonical]] ]]
+          if (!is.null(vals) && is.numeric(vals))
+            df[[ BRIDGE_SLOTS[[canonical]] ]] <- round(as.numeric(vals), 4)
+        }
+        write.csv(df, file, row.names = FALSE)
+      }
+    )
+
+  })
 }
