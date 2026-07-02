@@ -454,3 +454,123 @@ redundancy_detect <- function(df) {
   })
   result
 }
+
+compute_dist_stats <- function(col) {
+  col <- na.omit(col)
+  n   <- length(col)
+  m   <- mean(col)
+  s   <- sd(col)
+  skw <- if (s > 0) (sum((col - m)^3) / n) / (s^3) else NA_real_
+  krt <- if (s > 0) (sum((col - m)^4) / n) / (s^4) - 3 else NA_real_
+  floor_pct   <- 100 * mean(col == min(col))
+  ceiling_pct <- 100 * mean(col == max(col))
+
+  # Shapiro-Wilk: valid 3 ≤ N ≤ 5000; unreliable with very large N (trivial departures become significant)
+  sw_p <- if (n >= 3 && n <= 5000)
+    tryCatch(shapiro.test(col)$p.value, error = function(e) NA_real_)
+  else NA_real_
+
+  # Kolmogorov-Smirnov (Lilliefors): better for N > 5000 (uses estimated mean/sd, not fixed)
+  ks_p <- tryCatch({
+    if (requireNamespace("nortest", quietly = TRUE) && n >= 5) {
+      nortest::lillie.test(col)$p.value
+    } else {
+      ks.test(col, "pnorm", mean = m, sd = s)$p.value
+    }
+  }, error = function(e) NA_real_)
+
+  # Anderson-Darling: more sensitive to tails; preferred for Likert/skewed distributions
+  ad_p <- tryCatch({
+    if (requireNamespace("nortest", quietly = TRUE) && n >= 8)
+      nortest::ad.test(col)$p.value
+    else NA_real_
+  }, error = function(e) NA_real_)
+
+  list(mean = m, sd = s, skew = skw, kurt = krt,
+       floor_pct = floor_pct, ceiling_pct = ceiling_pct,
+       sw_p = sw_p, ks_p = ks_p, ad_p = ad_p, n = n)
+}
+
+dist_warnings <- function(s) {
+  # text fields may be plain strings OR tagList — div() handles both
+  w <- list()
+
+  if (!is.na(s$skew) && abs(s$skew) > 2)
+    w <- c(w, list(list(class = "warning", icon = "exclamation-triangle",
+      text = paste0("Severe skewness (", round(s$skew, 2),
+        ") — |skew| > 2 departs substantially from normality. Consider Spearman correlations ",
+        "or the non-paranormal transformation (Liu et al., 2009). EBICglasso with cor_auto ",
+        "handles ordinal items via polychoric correlations, which is the recommended approach ",
+        "for Likert-scale data."),
+      text_short = paste0("Skew: ", round(s$skew, 2)))))
+
+  # Floor/ceiling: 15–20% cutoff per standard psychometric guidance
+  if (s$floor_pct > 15)
+    w <- c(w, list(list(class = "warning", icon = "exclamation-triangle",
+      text = tagList(
+        paste0("Floor effect: ", round(s$floor_pct, 1),
+          "% of responses at the minimum scale value. Standard psychometric cutoff is 15–20% ("),
+        tags$a("Bowling, 2005", href = "https://www.worldcat.org/isbn/0335214819",
+               target = "_blank"), "; ",
+        tags$a("Terwee et al., 2007", target = "_blank",
+               href = "https://doi.org/10.1016/j.jclinepi.2006.03.012"),
+        "). Floor effects compress distributions and attenuate correlations, leading to underestimated ",
+        "edge weights. Consider: (1) treating the variable as ordinal with polychoric correlations, ",
+        "(2) collapsing scale categories, or (3) excluding the variable if > 50% at floor."
+      ),
+      text_short = paste0("Floor: ", round(s$floor_pct, 1), "%"))))
+
+  if (s$ceiling_pct > 15)
+    w <- c(w, list(list(class = "warning", icon = "exclamation-triangle",
+      text = tagList(
+        paste0("Ceiling effect: ", round(s$ceiling_pct, 1),
+          "% of responses at the maximum scale value. Same concern as floor effects — attenuates ",
+          "correlations and distorts network edges. Common in low-distress samples using symptom scales. ",
+          "Cutoff: > 15% is flagged; > 50% is severe ("),
+        tags$a("Terwee et al., 2007", target = "_blank",
+               href = "https://doi.org/10.1016/j.jclinepi.2006.03.012"), ")."
+      ),
+      text_short = paste0("Ceiling: ", round(s$ceiling_pct, 1), "%"))))
+
+  # Normality tests — method chosen by sample size
+  if (!is.na(s$sw_p) && s$n <= 50 && s$sw_p < 0.05)
+    w <- c(w, list(list(class = "info", icon = "info-circle",
+      text = tagList(
+        paste0("Shapiro-Wilk (N ≤ 50): p = ", round(s$sw_p, 4),
+          " — significant departure from normality. SW has optimal power for small samples ("),
+        tags$a("Razali & Wah, 2011", target = "_blank",
+               href = "https://doi.org/10.1080/10629360600870576"),
+        "). At N > 2000, SW detects trivially small departures — interpret Q-Q plot shape instead."
+      ),
+      text_short = paste0("SW p=", round(s$sw_p, 3)))))
+
+  if (!is.na(s$ad_p) && s$n > 50 && s$ad_p < 0.05)
+    w <- c(w, list(list(class = "info", icon = "info-circle",
+      text = tagList(
+        paste0("Anderson-Darling (N > 50): p = ", round(s$ad_p, 4),
+          " — departure from normality. AD weights tail departures more heavily than SW, making it ",
+          "appropriate for Likert-type and symptom data (Stephens, 1974; "),
+        tags$a("Razali & Wah, 2011", target = "_blank",
+               href = "https://doi.org/10.1080/10629360600870576"),
+        paste0("). At N > 200 even trivially small departures become significant — assess practical ",
+          "significance via Q-Q plot and skewness magnitude.")
+      ),
+      text_short = paste0("AD p=", round(s$ad_p, 3)))))
+
+  if (!is.na(s$ks_p) && s$n > 2000 && s$ks_p < 0.05)
+    w <- c(w, list(list(class = "info", icon = "info-circle",
+      text = paste0("Kolmogorov-Smirnov/Lilliefors (N = ", s$n, "): p = ", round(s$ks_p, 4),
+        " — at large N, virtually all distributions differ significantly from normality. ",
+        "Focus on skewness magnitude and Q-Q plot shape for substantive decisions."),
+      text_short = paste0("KS p=", round(s$ks_p, 3)))))
+  w
+}
+
+stat_pill <- function(label, value) {
+  div(
+    class = "text-center px-3 py-1 border rounded bg-light",
+    div(class = "text-muted", style = "font-size:0.7rem;", label),
+    div(class = "fw-bold", style = "font-size:0.95rem;", value)
+  )
+}
+
