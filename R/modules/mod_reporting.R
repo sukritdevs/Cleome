@@ -244,6 +244,104 @@ reportingServer <- function(id, rv) {
 
       ref <- function(txt, url) tags$a(txt, href = url, target = "_blank")
 
+      est_html <- switch(method,
+        ebicglasso = tagList(
+          "Networks were estimated using the Extended Bayesian Information Criterion graphical LASSO (EBICglasso; ",
+          ref("Friedman et al., 2008", "https://doi.org/10.1093/biostatistics/kxm045"), "; ",
+          ref("Foygel & Drton, 2010", "https://proceedings.neurips.cc/paper/2010/hash/072b030ba126b2f4b2374f342be9ed44-Abstract.html"),
+          paste0(") with EBIC hyperparameter γ = ", gamma, ", the value recommended by "),
+          ref("Epskamp and Fried (2018)", "https://doi.org/10.1080/00273171.2018.1454823"),
+          " for psychological network analysis. EBICglasso applies L₁ regularisation to partial correlations, ",
+          "enforcing sparsity by shrinking weak connections to exactly zero, thus retaining only edges that survive ",
+          "penalisation when all other variables are controlled for."
+        ),
+        pcor = tagList(
+          "Networks were estimated as unregularized partial correlation networks. Non-significant edges were pruned using Holm-corrected p-values (",
+          ref("Holm, 1979", "https://doi.org/10.2307/4615733"), "), controlling the family-wise error rate across all tested edges (",
+          ref("Williams & Rast, 2020", "https://doi.org/10.1111/bmsp.12186"), ")."
+        ),
+        ising = tagList(
+          "Networks were estimated using the Ising model (",
+          ref("van Borkulo et al., 2014", "https://doi.org/10.1371/journal.pone.0112375"),
+          ") via nodewise logistic regression with LASSO regularisation (IsingFit), appropriate for binary symptom-present/absent data. The AND rule was applied such that an edge was retained only when both nodewise regressions agreed on its presence."
+        ),
+        mgm = tagList(
+          "Networks were estimated using a mixed graphical model (",
+          ref("Haslbeck & Waldorp, 2020", "https://doi.org/10.3758/s13428-015-0594-5"),
+          ") to accommodate variables of mixed measurement levels within a unified framework."
+        ),
+        bggm = tagList(
+          "Networks were estimated using a Bayesian Gaussian Graphical Model (",
+          ref("Williams et al., 2020", "https://doi.org/10.1177/2515245920930289"),
+          ") implemented in the BGGM package, yielding posterior inclusion probabilities for each edge."
+        ),
+        tags$span("Psychological network analysis was conducted.")
+      )
+
+      boot_html <- if (!is.null(rv$boot_accuracy)) {
+        tagList(
+          "Edge weight accuracy was assessed via non-parametric case bootstrapping (B = 1,000) and centrality stability via case-dropping subset bootstrapping (",
+          ref("Epskamp et al., 2018", "https://doi.org/10.3758/s13428-017-0862-1"),
+          "). The case-stability (CS) coefficient was computed to indicate the proportion of data removable while maintaining a Spearman correlation of ≥ 0.70 with the full-sample centrality order."
+        )
+      } else NULL
+
+      pkg_html <- tagList(
+        "All analyses were conducted in R (v", r_ver, "; R Core Team, 2024) using the ",
+        ref(paste0("qgraph (v", qg_ver, "; Epskamp et al., 2012)"),
+            "https://doi.org/10.18637/jss.v048.i04"),
+        " and ",
+        ref(paste0("bootnet (v", bn_ver, "; Epskamp et al., 2018)"),
+            "https://doi.org/10.3758/s13428-017-0862-1"),
+        " packages, implemented via the PsychoNet Studio platform."
+      )
+
+      refs_list <- tags$ul(
+        tags$li(ref("Epskamp et al. (2018) — bootnet", "https://doi.org/10.3758/s13428-017-0862-1")),
+        tags$li(ref("Epskamp et al. (2012) — qgraph", "https://doi.org/10.18637/jss.v048.i04")),
+        tags$li(ref("Epskamp & Fried (2018) — EBICglasso tutorial", "https://doi.org/10.1080/00273171.2018.1454823")),
+        tags$li(ref("Foygel & Drton (2010) — Extended BIC for GGMs", "https://proceedings.neurips.cc/paper/2010/hash/072b030ba126b2f4b2374f342be9ed44-Abstract.html")),
+        tags$li(ref("Friedman et al. (2008) — graphical LASSO", "https://doi.org/10.1093/biostatistics/kxm045"))
+      )
+
+      tagList(
+        div(
+          class = "card border-0 bg-light p-3 mb-2",
+          div(
+            class = "d-flex justify-content-between align-items-start mb-2",
+            tags$b("Draft Methods Paragraph — edit before submission:"),
+            copy_button("pn-methods-prose-text", "methods text", "Copy")
+          ),
+          div(
+            id    = "pn-methods-prose-text",
+            class = "methods-prose",
+            tags$p(
+              paste0("Psychological network analysis was employed to examine the structure of associations among ",
+                     pvar, " variables (N = ", n, "). "),
+              est_html
+            ),
+            if (!is.null(boot_html)) tags$p(boot_html),
+            tags$p(pkg_html)
+          )
+        ),
+        card(
+          class = "mt-3",
+          card_header(tags$b("References")),
+          card_body(refs_list)
+        ),
+        div(
+          class = "alert alert-warning small mt-2",
+          icon("exclamation-triangle"),
+          " Machine-generated draft. Verify all package versions, confirm parameter values, and add your own theoretical framing before submission."
+        )
+      )
+    })
+
+    output$dl_methods_txt <- downloadHandler(
+      filename = function() paste0("methods_paragraph_", Sys.Date(), ".txt"),
+      content  = function(file) writeLines(methods_text_plain(), file)
+    )
+
     # ── R replication script ──────────────────────────────────────────────────
     r_script <- reactive({
       p      <- rv$estimation_params %||% list()
@@ -255,6 +353,90 @@ reportingServer <- function(id, rv) {
       raw_vars  <- if (!is.null(rv$weight_matrix)) colnames(rv$weight_matrix) else character(0)
       node_lbls <- if (!is.null(rv$node_names) && length(rv$node_names) == length(raw_vars))
         rv$node_names else raw_vars
+
+      # Build var selection block
+      if (length(raw_vars) > 0) {
+        vars_str  <- paste0('"', raw_vars, '"', collapse = ", ")
+        label_comments <- paste(
+          mapply(function(v, l) sprintf('  # %s = "%s"', v, l), raw_vars, node_lbls),
+          collapse = "\n"
+        )
+        var_block <- paste0(
+          "vars <- c(", vars_str, ")\n",
+          "# Variable labels used in analysis:\n",
+          label_comments, "\n",
+          "df <- data[, vars]\n",
+          "colnames(df) <- c(", paste0('"', node_lbls, '"', collapse = ", "), ")  # apply labels\n"
+        )
+      } else {
+        var_block <- '# vars <- c("var1", "var2", ...)  # No network estimated yet\n# df <- data[, vars]\n'
+      }
+
+      # Build method-specific estimation chunk
+      estimation_chunk <- switch(method,
+        ebicglasso = paste0(
+          'network <- bootnet::estimateNetwork(df,\n',
+          '                default   = "EBICglasso",\n',
+          '                corMethod = "cor_auto",\n',
+          '                tuning    = ', gamma, ',\n',
+          '                nlambda   = ', p$nlambda %||% 100, ',\n',
+          '                missing   = "pairwise")\n',
+          'qgraph::qgraph(network$graph, layout = "spring", labels = colnames(df))'
+        ),
+        pcor = paste0(
+          'network <- bootnet::estimateNetwork(df, default = "pcor", threshold = "sig")\n',
+          'qgraph::qgraph(network$graph, layout = "spring", labels = colnames(df))'
+        ),
+        ising = paste0(
+          'fit <- IsingFit::IsingFit(as.matrix(df), AND = TRUE, plot = FALSE)\n',
+          'qgraph::qgraph(fit$weiadj, layout = "spring", labels = colnames(df))'
+        ),
+        paste0(
+          'network <- bootnet::estimateNetwork(df, default = "EBICglasso", tuning = 0.5)\n',
+          'qgraph::qgraph(network$graph, layout = "spring", labels = colnames(df))'
+        )
+      )
+
+      paste0(
+        "# NetworkAutomationTool — R Replication Script\n",
+        "# Generated: ", Sys.Date(), "\n",
+        "# Analysis: ", method, " network | N = ", p$n %||% "?",
+        " | p = ", p$p %||% "?", " variables\n\n",
+        "# --- 1. Install & load packages ---\n",
+        'required_packages <- c("qgraph", "bootnet", "NetworkComparisonTest",\n',
+        '                       "IsingFit", "mgm", "EGAnet", "networktools",\n',
+        '                       "corrplot", "ggplot2", "igraph")\n',
+        "install_if_missing <- function(pkg) if (!requireNamespace(pkg, quietly=TRUE)) install.packages(pkg)\n",
+        "invisible(lapply(required_packages, install_if_missing))\n",
+        "lapply(required_packages, library, character.only = TRUE)\n\n",
+        "# --- 2. Load your data ---\n",
+        '# Replace with your actual file path:\n',
+        '# data <- rio::import("your_data_file.csv")\n\n',
+        "# --- 3. Select variables ---\n",
+        var_block, "\n",
+        "# --- 4. Estimate network ---\n",
+        estimation_chunk, "\n\n",
+        "# --- 5. Centrality ---\n",
+        'qgraph::centralityPlot(network, include = c("Strength", "ExpectedInfluence"))\n\n',
+        "# --- 6. Bootstrap accuracy (edge CIs) ---\n",
+        "boot_acc <- bootnet::bootnet(network, nBoots = ", n_boot, ', type = "nonparametric",\n',
+        '                             statistics = c("edge", "strength", "expectedInfluence"))\n',
+        'plot(boot_acc, labels = TRUE, order = "sample")\n\n',
+        "# --- 7. Case-dropping bootstrap (centrality stability) ---\n",
+        "boot_stab <- bootnet::bootnet(network, nBoots = ", n_boot, ', type = "case",\n',
+        '                              statistics = c("strength", "expectedInfluence"))\n',
+        'plot(boot_stab, statistics = c("strength", "expectedInfluence"))\n',
+        "bootnet::corStability(boot_stab)\n\n",
+        "# --- 8. Community detection ---\n",
+        "g     <- igraph::graph_from_adjacency_matrix(abs(network$graph),\n",
+        '          mode = "undirected", weighted = TRUE, diag = FALSE)\n',
+        "comms  <- igraph::cluster_walktrap(g)\n",
+        "groups <- igraph::membership(comms)\n",
+        'qgraph::qgraph(network$graph, layout = "spring",\n',
+        "               groups = as.factor(groups), labels = colnames(df))\n\n",
+        "# --- 9. Session info ---\n",
+        "sessionInfo()\n"
+      )
     })
 
     output$r_script_preview <- renderText({
@@ -265,7 +447,48 @@ reportingServer <- function(id, rv) {
       filename = function() paste0("network_analysis_replication_", Sys.Date(), ".R"),
       content  = function(file) writeLines(r_script(), file)
     )
-    }
+
+    # ── Table exports ─────────────────────────────────────────────────────────
+    output$weight_matrix_preview <- renderUI({
+      req(rv$weight_matrix)
+      wm <- round(rv$weight_matrix, 3)
+      n  <- ncol(wm)
+      div(class = "small text-muted",
+          paste0(n, " × ", n, " weight matrix ready for export."))
+    })
+
+    output$dl_wm_csv <- downloadHandler(
+      filename = function() paste0("weight_matrix_", Sys.Date(), ".csv"),
+      content  = function(file) {
+        req(rv$weight_matrix)
+        wm <- as.data.frame(round(rv$weight_matrix, 4))
+        rownames(wm) <- colnames(wm) <- rv$node_names %||% colnames(wm)
+        write.csv(wm, file)
+      }
+    )
+    output$dl_wm_xlsx <- downloadHandler(
+      filename = function() paste0("weight_matrix_", Sys.Date(), ".xlsx"),
+      content  = function(file) {
+        req(rv$weight_matrix)
+        wm <- as.data.frame(round(rv$weight_matrix, 4))
+        rownames(wm) <- colnames(wm) <- rv$node_names %||% colnames(wm)
+        openxlsx::write.xlsx(cbind(Node = rownames(wm), wm), file)
+      }
+    )
+
+    output$centrality_preview <- renderUI({
+      req(rv$centrality_df)
+      div(class = "small text-muted",
+          paste0(nrow(rv$centrality_df), " nodes × ",
+                 ncol(rv$centrality_df) - 1, " centrality measures ready."))
+    })
+
+    output$dl_cen_csv <- downloadHandler(
+      filename = function() paste0("centrality_", Sys.Date(), ".csv"),
+      content  = function(file) {
+        req(rv$centrality_df)
+        write.csv(round(rv$centrality_df, 4), file, row.names = FALSE)
+      }
     )
   }
   )
