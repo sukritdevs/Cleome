@@ -193,16 +193,100 @@ visualizationServer <- function(id, rv) {
       )
     })
 
+    # ── visNetworkProxy: apply appearance-only changes without full re-render ──
+    # Empirical basis: avoiding full re-renders preserves scroll position and user
+    # state (Nielsen H#3: User Control and Freedom); partial updates are faster
+    # and reduce perceived latency (Lenz et al., 2014 — progressive rendering).
+    observe({
+      req(rv$network_object, input$node_size)
+      base <- input$node_size %||% 30
+      scl  <- input$node_scale %||% 1
+      sz   <- base
+
+      if (!is.null(rv$centrality_df) && (input$node_size_by %||% "none") != "none") {
+        cen_col <- switch(input$node_size_by %||% "none",
+          strength = "Strength", ei = "ExpectedInfluence", r2 = "R2", NULL)
+        if (!is.null(cen_col) && cen_col %in% colnames(rv$centrality_df)) {
+          vals <- rv$centrality_df[[cen_col]]
+          vals <- (vals - min(vals)) / (max(vals) - min(vals) + 1e-8)
+          sz   <- base + scl * vals * base
+        }
+      }
+      visNetworkProxy(ns("vis_network")) %>%
+        visNodes(size = if (length(sz) == 1) sz else NULL,
+                 font  = list(size = input$label_size %||% 12),
+                 borderWidth = input$border_width %||% 1)
+    }) %>% bindEvent(input$node_size, input$node_scale, input$label_size,
+                     input$border_width, ignoreInit = TRUE)
+
+    observe({
+      req(rv$network_object)
+      visNetworkProxy(ns("vis_network")) %>%
+        visEdges(smooth = list(enabled = (input$edge_curve %||% 0) > 0,
+                               roundness = input$edge_curve %||% 0))
+    }) %>% bindEvent(input$edge_curve, ignoreInit = TRUE)
+
+    observe({
+      req(rv$network_object)
+      visNetworkProxy(ns("vis_network")) %>%
+        visPhysics(
+          repulsion  = list(nodeDistance = input$repulsion %||% 800),
+          timestep   = input$attraction %||% 1,
+          stabilization = list(iterations = input$iterations %||% 500)
+        )
+    }) %>% bindEvent(input$repulsion, input$attraction, input$gravity,
+                     input$iterations, ignoreInit = TRUE)
+
     # ── Interactive network (visNetwork) ──────────────────────────────────────
     output$vis_network <- renderVisNetwork({
       req(rv$weight_matrix)
       wm    <- rv$weight_matrix
       nodes <- rv$node_names %||% colnames(wm)
       threshold <- input$edge_threshold %||% 0
+
+      # Build nodes df
+      node_df <- data.frame(
+        id    = seq_along(nodes),
+        label = nodes,
+        title = nodes,
+        stringsAsFactors = FALSE
+      )
+
+      # Node color by community or uniform
+      if (!is.null(rv$community_membership) && input$node_color_by == "community") {
+        if (!is.null(rv$community_colors) && !is.null(rv$community_labels)) {
+          # Use user-defined colors (manual communities)
+          node_df$color.background <- rv$community_colors[rv$community_labels[rv$community_membership]]
+        } else {
+          pal <- RColorBrewer::brewer.pal(
+            max(3, length(unique(rv$community_membership))), input$palette %||% "Pastel1"
+          )
+          node_df$color.background <- pal[rv$community_membership]
+        }
+      } else {
+        node_df$color.background <- input$node_color %||% "#5B9BD5"
+      }
       node_df$color.border    <- input$node_border %||% "#2E4057"
       node_df$borderWidth     <- input$border_width %||% 1
       node_df$font.size       <- input$label_size %||% 12
       node_df$size            <- input$node_size %||% 30
+
+      # Size by centrality
+      if (!is.null(rv$centrality_df) && input$node_size_by != "none") {
+        cen_col <- switch(input$node_size_by,
+          strength = "Strength",
+          ei       = "ExpectedInfluence",
+          r2       = "R2",
+          NULL
+        )
+        if (!is.null(cen_col) && cen_col %in% colnames(rv$centrality_df)) {
+          vals <- rv$centrality_df[[cen_col]]
+          vals <- (vals - min(vals)) / (max(vals) - min(vals) + 1e-8)
+          base <- input$node_size %||% 30
+          scl  <- input$node_scale %||% 1
+          node_df$size <- base + scl * vals * base
+        }
+      }
 
       # Shape — use "circle" for label-inside, otherwise mapped from selectInput
       layout_algo <- input$layout_algo %||% "spring"
@@ -210,15 +294,158 @@ visualizationServer <- function(id, rv) {
       use_grid    <- (layout_algo == "grid")
       label_inside <- isTRUE(input$label_inside)
 
+      node_df$shape <- if (label_inside) {
+        "circle"
+      } else {
+        switch(input$node_shape %||% "circle",
+          circle  = "dot",
+          square  = "square",
+          diamond = "diamond",
+          "dot"
+        )
+      }
+
       # Precompute positions for circle / grid layouts
       n_nodes <- nrow(node_df)
+      if (use_circle) {
+        angles <- seq(0, 2 * pi, length.out = n_nodes + 1)[-1]
+        node_df$x     <- sin(angles) * 300
+        node_df$y     <- cos(angles) * 300
+        node_df$fixed <- TRUE
+      } else if (use_grid) {
+        cols <- ceiling(sqrt(n_nodes))
+        node_df$x     <- ((seq_len(n_nodes) - 1) %% cols) * 120
+        node_df$y     <- ((seq_len(n_nodes) - 1) %/% cols) * 120
+        node_df$fixed <- TRUE
+      }
 
       # Build edges df
       edges_list <- list()
+      for (i in 1:(nrow(wm) - 1)) {
+        for (j in (i + 1):ncol(wm)) {
+          w <- wm[i, j]
+          if (is.na(w) || abs(w) <= threshold) next
+          base_col <- if (w > 0) input$pos_color %||% "#2ecc71" else input$neg_color %||% "#e74c3c"
+          opacity  <- input$edge_opacity %||% 0.8
+          col <- grDevices::adjustcolor(base_col, alpha.f = opacity)
+          max_w <- max(abs(wm), na.rm = TRUE)
+          width_range <- c(input$edge_min_width %||% 1, input$edge_max_width %||% 8)
+          width <- width_range[1] + (abs(w) / max_w) * diff(width_range)
+          edges_list[[length(edges_list) + 1]] <- data.frame(
+            from   = i, to = j,
+            width  = width,
+            color  = col,
+            title  = paste0(nodes[i], " — ", nodes[j], ": ", round(w, 3)),
+            label  = if (isTRUE(input$show_edge_labels)) as.character(round(w, 2)) else NA,
+            smooth = list(type = if ((input$edge_curve %||% 0) > 0) "curvedCW" else "discrete",
+                          roundness = input$edge_curve %||% 0),
+            stringsAsFactors = FALSE
+          )
+        }
+      }
       edge_df <- if (length(edges_list) > 0) do.call(rbind, edges_list) else
         data.frame(from = integer(0), to = integer(0))
 
       use_physics <- !(use_circle || use_grid)
+
+      visNetwork(node_df, edge_df) |>
+        visOptions(highlightNearest = TRUE, nodesIdSelection = TRUE) |>
+        visPhysics(
+          solver = "forceAtlas2Based",
+          forceAtlas2Based = list(
+            gravitationalConstant = -(input$repulsion %||% 800),
+            centralGravity        = input$gravity %||% 0.3,
+            springLength          = 150,
+            springConstant        = input$attraction %||% 1
+          ),
+          stabilization = list(iterations = input$iterations %||% 500),
+          enabled = use_physics && isTRUE(input$animate)
+        ) |>
+        visLayout(randomSeed = 42) |>
+        visInteraction(dragNodes = TRUE, dragView = TRUE, zoomView = TRUE) |>
+        visEvents(stabilizationIterationsDone = "function() { this.setOptions({physics: {enabled: false}}); }")
+    })
+
+    # ── Static network (qgraph) ───────────────────────────────────────────────
+    qgraph_plot <- reactive({
+      req(rv$weight_matrix)
+      wm      <- rv$weight_matrix
+      nodes   <- rv$node_names %||% colnames(wm)
+      wm_plot <- wm
+      wm_plot[abs(wm_plot) <= (input$edge_threshold %||% 0)] <- 0
+
+      # Build groups factor with actual community names as levels
+      groups <- if (!is.null(rv$community_membership) && input$node_color_by == "community") {
+        comm_labels <- rv$community_labels %||%
+          paste0("Community ", seq_len(max(rv$community_membership, na.rm = TRUE)))
+        factor(comm_labels[rv$community_membership], levels = comm_labels)
+      } else NULL
+
+      # Compute group colors: user-defined first, then RColorBrewer fallback
+      group_colors <- if (!is.null(groups)) {
+        if (!is.null(rv$community_colors) && !is.null(rv$community_labels)) {
+          rv$community_colors[levels(groups)]
+        } else {
+          n_grps <- length(levels(groups))
+          pal_name <- input$palette %||% "Pastel1"
+          tryCatch(
+            RColorBrewer::brewer.pal(max(3, n_grps), pal_name)[seq_len(n_grps)],
+            error = function(e) RColorBrewer::brewer.pal(max(3, n_grps), "Pastel1")[seq_len(n_grps)]
+          )
+        }
+      } else NULL
+
+      layout_arg <- switch(input$layout_algo %||% "spring",
+        spring  = "spring",
+        circle  = "circle",
+        grid    = "grid2",
+        "spring"
+      )
+
+      list(wm = wm_plot, nodes = nodes, groups = groups,
+           group_colors = group_colors, layout = layout_arg)
+    })
+
+    draw_qgraph <- function() {
+      p <- qgraph_plot()
+      color_arg      <- if (!is.null(p$groups) && !is.null(p$group_colors)) {
+        p$group_colors
+      } else {
+        input$node_color %||% "#5B9BD5"
+      }
+      label_prop_arg <- if (isTRUE(input$label_inside)) 0.9 else 0
+
+      # qgraph uses its own unit system for vsize (% of plot area, default ~8) and
+      # esize (max edge width, default ~5). The sliders are calibrated for the
+      # interactive visNetwork view (pixel-based), so we scale down for publication output.
+      vsize_scaled  <- max(2, (input$node_size     %||% 30) * 0.28)
+      esize_scaled  <- max(1, (input$edge_max_width %||% 8)  * 0.60)
+      lcex_scaled   <- max(0.4, (input$label_size   %||% 12) / 15)
+
+      qgraph::qgraph(
+        p$wm,
+        layout        = p$layout,
+        labels        = p$nodes,
+        groups        = p$groups,
+        color         = color_arg,
+        vsize         = vsize_scaled,
+        border.width  = max(0.5, (input$border_width %||% 1) * 0.5),
+        label.cex     = lcex_scaled,
+        label.scale   = FALSE,
+        label.prop    = label_prop_arg,
+        posCol        = input$pos_color %||% "#2ecc71",
+        negCol        = input$neg_color %||% "#e74c3c",
+        esize         = esize_scaled,
+        edge.labels   = isTRUE(input$show_edge_labels),
+        curveAll      = input$edge_curve %||% 0 > 0,
+        curve         = input$edge_curve %||% 0,
+        trans         = TRUE,
+        node.width    = 1,
+        node.height   = 1,
+        bg            = input$bg_color %||% "white",
+        mar           = c(3, 3, 3, 3)
+      )
+    }
 
     output$static_network <- renderPlot({
       req(rv$weight_matrix)
@@ -229,8 +456,6 @@ visualizationServer <- function(id, rv) {
     output$dl_png_600 <- dl_network_handler(600, "png")
     output$dl_svg     <- dl_network_handler(NA,  "svg")
     output$dl_pdf     <- dl_network_handler(NA,  "pdf")
-    }
-    )
   }
   )
 }
