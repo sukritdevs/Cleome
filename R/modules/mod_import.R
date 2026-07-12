@@ -986,6 +986,232 @@ importServer <- function(id, rv) {
       )
     })
 
+    # Small header above the static DT — updates when selection changes
+    output$miss_table_label <- renderUI({
+      df <- miss_df_filtered()
+      tags$b(
+        paste0("Missing per variable (", ncol(df), " variable(s) selected):"),
+        class = "small d-block mb-1"
+      )
+    })
+
+    # ── Missing table ─────────────────────────────────────────────────────────
+    output$missing_table <- renderDT({
+      df     <- miss_df_filtered()
+      req(nrow(df) > 0)
+      n_miss <- colSums(is.na(df))
+      miss_df <- data.frame(
+        Variable    = names(n_miss),
+        N_Missing   = as.integer(n_miss),
+        Pct_Missing = round(100 * n_miss / nrow(df), 1)
+      )
+      miss_df <- miss_df[miss_df$N_Missing > 0, ]
+      datatable(miss_df, rownames = FALSE,
+                options = list(dom = "t", pageLength = 30, scrollY = FALSE),
+                class   = "compact stripe")
+    })
+
+    # ── MCAR test result ──────────────────────────────────────────────────────
+    output$mcar_test_result <- renderUI({
+      df <- miss_df_filtered()
+      req(nrow(df) > 0)
+
+      # ── Formal Little's MCAR test via naniar (if installed) ────────────────
+      if (requireNamespace("naniar", quietly = TRUE)) {
+        res <- tryCatch(naniar::mcar_test(df[, sapply(df, is.numeric), drop = FALSE]), error = function(e) NULL)
+        if (!is.null(res)) {
+          p_val  <- round(res$p.value, 4)
+          reject <- p_val <= 0.05
+          return(div(
+            class = paste0("alert alert-", if (!reject) "success" else "warning"),
+            style = "font-size:0.85rem;",
+            tags$b("Little's MCAR Test: "),
+            sprintf("χ²(%d) = %.2f, p = %s", res$df, res$statistic, p_val),
+            tags$br(),
+            if (!reject)
+              "p > .05 — MCAR cannot be rejected. Pairwise or listwise deletion may give unbiased estimates."
+            else
+              "p ≤ .05 — MCAR rejected. Data are likely MAR or MNAR. Multiple imputation is recommended.",
+            tags$br(),
+            tags$small(tags$a("Little (1988)", href = REFS$little_mcar[2], target = "_blank"))
+          ))
+        }
+      }
+
+      # ── Proxy analysis: correlate missingness indicators with observed values ─
+      miss_vars <- names(which(colSums(is.na(df)) > 0))
+      num_vars  <- names(which(sapply(df, is.numeric)))
+
+      if (length(miss_vars) == 0 || length(num_vars) < 2) {
+        return(div(class = "alert alert-light border small",
+                   "Not enough numeric variables to compute a proxy MCAR check."))
+      }
+
+      max_cors <- vapply(miss_vars, function(mv) {
+        miss_ind  <- as.numeric(is.na(df[[mv]]))
+        other_num <- setdiff(num_vars, mv)
+        if (length(other_num) == 0) return(0)
+        cors <- vapply(other_num, function(ov) {
+          ok <- !is.na(df[[ov]])
+          if (sum(ok) < 10 || var(miss_ind[ok]) == 0) return(0)
+          tryCatch(abs(cor(miss_ind[ok], df[[ov]][ok])), error = function(e) 0)
+        }, numeric(1))
+        max(cors, na.rm = TRUE)
+      }, numeric(1))
+
+      max_r   <- round(max(max_cors, na.rm = TRUE), 3)
+      top_var <- miss_vars[which.max(max_cors)]
+
+      cls  <- if (max_r < 0.20) "success" else if (max_r < 0.40) "warning" else "danger"
+      msg  <- if (max_r < 0.20)
+        "Low correlations (max |r| < 0.20) — missingness pattern is consistent with MCAR. Pairwise or listwise deletion is unlikely to introduce substantial bias."
+      else if (max_r < 0.40)
+        paste0("Moderate correlations (max |r| = ", max_r, " for '", top_var, "') — some structure in the missingness pattern. MCAR is less plausible; consider multiple imputation.")
+      else
+        paste0("High correlations (max |r| = ", max_r, " for '", top_var, "') — strong structure in missingness pattern, MCAR is unlikely. MAR or MNAR is probable. Multiple imputation is strongly recommended.")
+
+      div(
+        class = paste0("alert alert-", cls),
+        style = "font-size:0.85rem;",
+        tags$b("MCAR proxy check (missingness-value correlations): "),
+        tags$br(),
+        msg,
+        tags$br(),
+        tags$small(
+          class = "text-muted",
+          "Method: point-biserial correlations between each missingness indicator and all other observed numeric variables. Max |r| across all pairs reported. For a formal chi-square test, install ",
+          tags$code("naniar"),
+          " (", tags$a("Little, 1988", href = REFS$little_mcar[2], target = "_blank"), ")."
+        )
+      )
+    })
+
+    # ── Shared plot render functions (used by renderPlot, downloadHandler, modal)
+    draw_miss_pattern <- function(df, base_size = 10) {
+      miss_cols <- names(which(colSums(is.na(df)) > 0))
+      if (length(miss_cols) == 0) {
+        plot.new(); text(0.5, 0.5, "No missing data.", cex = 1.1)
+        return(invisible())
+      }
+      n_show   <- min(300, nrow(df))
+      miss_sub <- is.na(df[seq_len(n_show), miss_cols, drop = FALSE])
+      df_long  <- data.frame(
+        row      = rep(seq_len(n_show), length(miss_cols)),
+        Variable = rep(miss_cols, each = n_show),
+        Missing  = as.vector(miss_sub)
+      )
+      ggplot(df_long, aes(x = Variable, y = row, fill = Missing)) +
+        geom_tile(height = 0.95) +
+        scale_fill_manual(
+          values = c("FALSE" = "#e9ecef", "TRUE" = "#e74c3c"),
+          labels = c("Observed", "Missing"), name = NULL
+        ) +
+        labs(x = NULL, y = NULL,
+             title = sprintf("Missingness pattern (first %d rows)", n_show)) +
+        theme_minimal(base_size = base_size) +
+        theme(
+          axis.text.y     = element_blank(), axis.ticks.y = element_blank(),
+          axis.text.x     = element_text(angle = 45, hjust = 1),
+          legend.position = "top", plot.title = element_text(size = base_size - 1)
+        )
+    }
+
+    draw_miss_cor <- function(df) {
+      miss_cols <- names(which(colSums(is.na(df)) > 0))
+      if (length(miss_cols) < 2) {
+        plot.new()
+        text(0.5, 0.5, "Correlation requires ≥ 2 variables with missing data.", cex = 0.95)
+        return(invisible())
+      }
+      miss_ind <- as.data.frame(lapply(df[, miss_cols, drop = FALSE], is.na))
+      miss_cor <- cor(miss_ind, use = "pairwise.complete.obs")
+      corrplot::corrplot(
+        miss_cor,
+        method      = "color",
+        type        = "upper",
+        tl.cex      = 0.8,
+        tl.col      = "black",
+        col         = colorRampPalette(c("#ffffff", "#2980b9"))(100),
+        title       = "Missingness correlations (upper triangle)",
+        mar         = c(0, 0, 1.5, 0),
+        addCoef.col = if (length(miss_cols) <= 10) "black" else NULL,
+        number.cex  = 0.7
+      )
+    }
+
+    # ── Missingness pattern plot ───────────────────────────────────────────────
+    output$miss_pattern_plot <- renderPlot({
+      df <- miss_df_filtered()
+      req(nrow(df) > 0)
+      draw_miss_pattern(df)
+    })
+
+    # ── Missingness correlation plot ──────────────────────────────────────────
+    output$miss_cor_plot <- renderPlot({
+      df <- miss_df_filtered()
+      req(nrow(df) > 0)
+      draw_miss_cor(df)
+    })
+
+    # ── Download: missingness pattern ─────────────────────────────────────────
+    output$dl_miss_pattern <- downloadHandler(
+      filename = function() paste0("missingness_pattern_", Sys.Date(), ".png"),
+      content  = function(file) {
+        df   <- miss_df_filtered()
+        cols <- length(names(which(colSums(is.na(df)) > 0)))
+        w    <- max(7, cols * 0.35)
+        h    <- max(5, min(10, nrow(df) * 0.02))
+        p    <- draw_miss_pattern(df, base_size = 12)
+        ggplot2::ggsave(file, plot = p, width = w, height = h, dpi = 300, units = "in")
+      }
+    )
+
+    # ── Download: missingness correlation ─────────────────────────────────────
+    output$dl_miss_cor <- downloadHandler(
+      filename = function() paste0("missingness_correlation_", Sys.Date(), ".png"),
+      content  = function(file) {
+        df   <- miss_df_filtered()
+        cols <- length(names(which(colSums(is.na(df)) > 0)))
+        sz   <- max(5, min(12, cols * 0.5 + 2))
+        png(file, width = sz, height = sz, units = "in", res = 300)
+        draw_miss_cor(df)
+        dev.off()
+      }
+    )
+
+    # ── Expand modals ─────────────────────────────────────────────────────────
+    observeEvent(input$expand_miss_pattern, {
+      showModal(modalDialog(
+        title     = "Missingness Pattern",
+        size      = "xl",
+        easyClose = TRUE,
+        footer    = tagList(
+          downloadButton(ns("dl_miss_pattern_modal"), "Download PNG",
+                         class = "btn-outline-secondary btn-sm"),
+          modalButton("Close")
+        ),
+        plotOutput(ns("miss_pattern_plot_modal"), height = "600px")
+      ))
+    })
+
+    output$miss_pattern_plot_modal <- renderPlot({
+      df <- miss_df_filtered()
+      req(nrow(df) > 0)
+      draw_miss_pattern(df, base_size = 14)
+    })
+
+    output$dl_miss_pattern_modal <- downloadHandler(
+      filename = function() paste0("missingness_pattern_", Sys.Date(), ".png"),
+      content  = function(file) {
+        df   <- miss_df_filtered()
+        cols <- length(names(which(colSums(is.na(df)) > 0)))
+        w    <- max(7, cols * 0.35)
+        h    <- max(5, min(10, nrow(df) * 0.02))
+        p    <- draw_miss_pattern(df, base_size = 14)
+        ggplot2::ggsave(file, plot = p, width = w, height = h, dpi = 300, units = "in")
+      }
+    )
+
     # ── MI pooling mode choice (dataset1 vs pooled Rubin's Rule 1) ────────────
     observeEvent(input$mi_pool_mode, {
       rv$mi_pool_mode <- input$mi_pool_mode
