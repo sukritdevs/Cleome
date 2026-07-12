@@ -1750,10 +1750,138 @@ importServer <- function(id, rv) {
       })
     })
 
+    output$imp_sensitivity_ui <- renderUI({
+      res <- imp_sens_result()
+      if (is.null(res)) return(NULL)
+
+      tagList(
+        div(class = "alert alert-success small py-2 mb-2",
+            bsicons::bs_icon("check-circle"),
+            " Pooled across ", res$n_nets, " imputed datasets. ",
+            tags$b("High SD (> 0.05) edges are sensitive to imputation choices.")),
+        plotOutput(ns("imp_sensitivity_plot"), height = "400px"),
+        downloadButton(ns("dl_sensitivity_csv"), "Download pooled edges CSV",
+                       class = "btn-sm btn-outline-secondary mt-2")
+      )
+    })
+
+    output$imp_sensitivity_plot <- renderPlot({
+      res <- imp_sens_result()
+      req(res)
+      p   <- res$pooled
+      sd  <- res$sd
+      nms <- res$node_names %||% paste0("V", seq_len(nrow(p)))
+
+      # Build edge data frame (upper triangle only)
+      idx <- which(upper.tri(p), arr.ind = TRUE)
+      if (nrow(idx) == 0) { plot.new(); text(0.5, 0.5, "No edges."); return() }
+
+      df <- data.frame(
+        Edge   = paste0(nms[idx[,1]], "—", nms[idx[,2]]),
+        Mean   = as.numeric(p[idx]),
+        SD     = as.numeric(sd[idx]),
+        stringsAsFactors = FALSE
+      )
+      df <- df[df$Mean != 0 | df$SD > 0, ]
+      df <- df[order(abs(df$Mean), decreasing = TRUE), ]
+      df <- head(df, 40)  # show top 40 by magnitude
+      df$Edge     <- factor(df$Edge, levels = rev(df$Edge))
+      df$Unstable <- df$SD > 0.05
+
+      ggplot(df, aes(x = Mean, y = Edge, colour = Unstable)) +
+        geom_vline(xintercept = 0, colour = "grey70") +
+        geom_errorbarh(aes(xmin = Mean - SD, xmax = Mean + SD), height = 0.3, alpha = 0.6) +
+        geom_point(size = 2) +
+        scale_colour_manual(values = c("FALSE" = "#2c3e50", "TRUE" = "#e74c3c"),
+                            labels = c("Stable (SD ≤ 0.05)", "Sensitive (SD > 0.05)"),
+                            name   = NULL) +
+        labs(x = "Pooled edge weight (mean ± SD across imputations)",
+             y = NULL, title = "Imputation sensitivity: top 40 edges by magnitude") +
+        theme_minimal(base_size = 11) +
+        theme(legend.position = "top", panel.grid.major.y = element_blank())
+    })
+
+    output$dl_sensitivity_csv <- downloadHandler(
+      filename = function() paste0("imputation_sensitivity_", Sys.Date(), ".csv"),
+      content  = function(file) {
+        res <- imp_sens_result()
+        req(res)
+        p   <- res$pooled
+        sd  <- res$sd
+        nms <- res$node_names %||% paste0("V", seq_len(nrow(p)))
+        idx <- which(upper.tri(p), arr.ind = TRUE)
+        df  <- data.frame(
+          Var1       = nms[idx[,1]],
+          Var2       = nms[idx[,2]],
+          Mean_edge  = round(as.numeric(p[idx]),  4),
+          SD_edge    = round(as.numeric(sd[idx]), 4),
+          stringsAsFactors = FALSE
+        )
+        write.csv(df[order(abs(df$Mean_edge), decreasing = TRUE), ], file, row.names = FALSE)
+      }
+    )
+
+    output$dl_imputed_data <- downloadHandler(
+      filename = function() {
+        if (!is.null(rv$mice_imp_list) && length(rv$mice_imp_list) > 1)
+          paste0("imputed_datasets_", Sys.Date(), ".xlsx")
+        else
+          paste0("imputed_data_", Sys.Date(), ".csv")
+      },
+      content = function(file) {
+        imp_list <- rv$mice_imp_list
+        if (!is.null(imp_list) && length(imp_list) > 1) {
+          # Write all m datasets as separate sheets in one Excel workbook
+          wb <- openxlsx::createWorkbook()
+          openxlsx::addWorksheet(wb, "Original_with_NA")
+          openxlsx::writeData(wb, "Original_with_NA", rv$data)
+          for (i in seq_along(imp_list)) {
+            sname <- paste0("Imputed_", i)
+            openxlsx::addWorksheet(wb, sname)
+            openxlsx::writeData(wb, sname, imp_list[[i]])
+          }
+          openxlsx::saveWorkbook(wb, file, overwrite = TRUE)
+        } else {
+          # Single imputed dataset (missForest) or original
+          df <- rv$data_processed %||% rv$data
+          write.csv(df, file, row.names = FALSE)
+        }
+      }
+    )
+
+  })
+}
+
+# ── Helpers ───────────────────────────────────────────────────────────────────
+
+auto_detect_types <- function(df) {
+  manifest <- list()
+  for (v in colnames(df)) {
+    col    <- df[[v]]
+    n_uniq <- length(unique(na.omit(col)))
+    type   <- if (is.numeric(col) && n_uniq > 7)  "continuous"
+               else if (is.numeric(col) && n_uniq <= 2) "binary"
+               else if (is.numeric(col))           "ordinal"
+               else                                 "categorical"
+    manifest[[v]] <- list(type = type, label = v, include = FALSE,
+                          n_unique = n_uniq, group = "")
+  }
+  manifest
+}
+
+group_color <- function(group_name, gd) {
+  if (is.null(group_name) || nchar(group_name) == 0 || length(gd) == 0) return("#dee2e6")
+  for (g in gd) if (g$name == group_name) return(g$color)
+  "#dee2e6"
+}
+
+hex_alpha <- function(hex, alpha = 0.15) {
+  r <- strtoi(substr(hex, 2, 3), 16)
+  g <- strtoi(substr(hex, 4, 5), 16)
+  b <- strtoi(substr(hex, 6, 7), 16)
+  paste0("rgba(", r, ",", g, ",", b, ",", alpha, ")")
+}
+
 # NOTE: this file uses the null-or-empty variant (%||ne% in utils.R).
 # Shadowing %||% here keeps downstream code consistent without renaming every call.
 `%||%` <- function(a, b) if (!is.null(a) && !identical(a, "")) a else b
-
-  }
-  )
-}
