@@ -414,10 +414,84 @@ server <- function(input, output, session) {
   # Saves non-transient rv fields every 5 minutes if session has data.
   .autosave_path <- file.path(tempdir(), "psychonet_autosave.rds")
   autosave_timer <- reactiveTimer(300000)
+  observe({
+    autosave_timer()
+    if (is.null(rv$network_object) && is.null(rv$data)) return()
+    snap <- reactiveValuesToList(rv)
+    snap$shown_alerts <- NULL
+    tryCatch(saveRDS(snap, .autosave_path), error = function(e) NULL)
+    shinyjs::runjs("var ind = document.getElementById('pn-autosave-text'); if(ind){ ind.style.opacity='1'; setTimeout(function(){ ind.style.opacity='0'; }, 3000); }")
+  })
+
+  # On startup: offer session restore if a save exists
+  session$onFlushed(function() {
+    if (file.exists(.autosave_path)) {
+      showModal(modalDialog(
+        title = tags$span(bsicons::bs_icon("cloud-arrow-up"), " Restore Previous Session?"),
+        tags$p("A saved session from your last visit was found."),
+        tags$p(class = "text-muted small",
+               "Restoring will reload your data and network. Click 'Start Fresh' to begin a new analysis."),
+        footer = tagList(
+          actionButton("restore_session", "Restore Session", class = "btn-primary"),
+          tags$button(type = "button", class = "btn btn-secondary ms-2",
+                      `data-bs-dismiss` = "modal", "Start Fresh"),
+          tags$button(type = "button", class = "btn btn-sm btn-outline-danger ms-3",
+                      onclick = sprintf("Shiny.setInputValue('delete_autosave', Math.random()); bootstrap.Modal.getInstance(document.getElementById('%s')).hide();",
+                                        "shiny-modal"),
+                      "Delete saved session")
+        ),
+        easyClose = FALSE
+      ))
+    }
+  }, once = TRUE)
+
+  observeEvent(input$restore_session, {
+    removeModal()
+    tryCatch({
+      snap <- readRDS(.autosave_path)
+      for (nm in names(snap)) {
+        tryCatch(rv[[nm]] <- snap[[nm]], error = function(e) NULL)
+      }
+      showNotification("Session restored successfully.", type = "message", duration = 5)
+    }, error = function(e) {
+      showNotification("Could not restore session — starting fresh.", type = "warning", duration = 8)
+    })
+  }, ignoreInit = TRUE)
 
   observeEvent(input$delete_autosave, {
     tryCatch(file.remove(.autosave_path), error = function(e) NULL)
   }, ignoreInit = TRUE)
+
+  output$autosave_indicator <- renderUI({
+    tags$span(
+      class = "pn-autosave-indicator",
+      style = "opacity:0; transition: opacity 0.5s;",
+      id    = "pn-autosave-text",
+      bsicons::bs_icon("cloud-check"), " Saved"
+    )
+  })
+
+  # -- Dark mode toggle ---------------------------------------------------------
+  # Persists preference to localStorage via app_ux.js custom message handler.
+  # Evidence: Shieh & Ko (2005) Ergonomics — dark mode reduces eye strain.
+  observeEvent(input$toggle_dark_mode, {
+    rv$dark_mode <- !isTRUE(rv$dark_mode)
+    session$sendCustomMessage("pn_set_dark_mode", rv$dark_mode)
+  }, ignoreInit = TRUE)
+
+  # On session init: read stored preference from localStorage
+  observeEvent(input$dark_mode_stored, {
+    if (identical(input$dark_mode_stored, "1")) {
+      rv$dark_mode <- TRUE
+      session$sendCustomMessage("pn_set_dark_mode", TRUE)
+    }
+  }, ignoreInit = TRUE, once = TRUE)
+
+
+  # ── Tab navigation (triggered by "Go there" buttons in modules) ──────────
+  observeEvent(input$pn_navigate_to, {
+    nav_select("main_nav", input$pn_navigate_to)
+  }, ignoreInit = TRUE, ignoreNULL = TRUE)
 
   # ── Module servers ────────────────────────────────────────────────────────
   importServer(        "import",  rv)
@@ -432,3 +506,7 @@ server <- function(input, output, session) {
   comparisonServer(    "comp",    rv)
   reportingServer(     "rep",     rv)
 }
+
+shinyApp(ui = ui, server = server)
+
+# End of file
