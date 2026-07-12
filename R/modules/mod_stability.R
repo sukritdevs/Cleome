@@ -220,11 +220,241 @@ stabilityServer <- function(id, rv) {
               )
             )
           )
+        ),
+
+        # ── Tab 4: Summary dashboard ─────────────────────────────────────────
+        nav_panel(
+          "Stability Dashboard",
+          icon = bsicons::bs_icon("speedometer2"),
+          uiOutput(ns("summary_dashboard")),
+          downloadButton(ns("dl_stability_report"), "Download Stability Report (HTML)",
+                         class = "btn-primary mt-3")
         )
+      ),  # end navset_card_tab
+      next_step_card("Centrality Analysis", "centrality",
+                     "Run centrality measures (Strength, Expected Influence) on your network.")
+      )  # end tagList
+    })
+
+    # ── Core count control ────────────────────────────────────────────────────
+    observeEvent(input$n_cores_ui, {
+      nc <- max(1L, min(as.integer(input$n_cores_ui %||% 1L),
+                        parallel::detectCores(logical = TRUE)))
+      rv$n_cores <- nc
+    }, ignoreInit = TRUE)
+
+    output$cores_display <- renderUI({
+      nc <- rv$n_cores %||% 1L
+      div(class = "small text-muted mt-1",
+          bsicons::bs_icon("cpu"), sprintf(" %d cores active", nc))
+    })
+
+    # ── Time estimates ────────────────────────────────────────────────────────
+    est_time <- function(n_boots, type = "edge") {
+      secs_per_boot <- if (type == "edge") 0.35 else 0.30
+      nc      <- isolate(rv$n_cores %||% 1L)
+      est_sec <- round(n_boots * secs_per_boot / nc)
+      if (est_sec < 60) paste0("~", est_sec, " sec")
+      else if (est_sec < 3600) paste0("~", round(est_sec / 60, 1), " min")
+      else paste0("~", round(est_sec / 3600, 1), " hr")
+    }
+
+    output$time_est_acc <- renderUI({
+      n <- nrow(rv$analysis_data %||% rv$data %||% data.frame())
+      if (n == 0) return(NULL)
+      div(class = "small text-muted mt-1",
+          bsicons::bs_icon("clock"), " Est. time: ",
+          est_time(input$n_boots_acc %||% 1000, "edge"),
+          " (B = ", input$n_boots_acc %||% 1000, ", ", rv$n_cores %||% 1L, " cores)")
+    })
+
+    output$time_est_stab <- renderUI({
+      n <- nrow(rv$analysis_data %||% rv$data %||% data.frame())
+      if (n == 0) return(NULL)
+      div(class = "small text-muted mt-1",
+          bsicons::bs_icon("clock"), " Est. time: ",
+          est_time(input$n_boots_stab %||% 1000, "case"),
+          " (B = ", input$n_boots_stab %||% 1000, ", ", rv$n_cores %||% 1L, " cores)")
+    })
+
+    # ── Bootstrap progress timer ──────────────────────────────────────────────
+    # Nielsen Heuristic #1: visibility of system status — users need to know
+    # long-running tasks are progressing (Nielsen, 1994).
+    acc_running    <- reactiveVal(FALSE)
+    acc_start_time <- reactiveVal(NULL)
+    acc_timer      <- reactiveTimer(1500)
+
+    output$acc_progress_ui <- renderUI({
+      acc_timer()
+      if (!acc_running()) return(NULL)
+      t_start <- acc_start_time()
+      if (is.null(t_start)) return(NULL)
+      elapsed <- round(as.numeric(difftime(Sys.time(), t_start, units = "secs")))
+      div(
+        class = "alert alert-info d-flex align-items-center gap-2 py-2 mt-2",
+        tags$span(class = "spinner-border spinner-border-sm flex-shrink-0"),
+        div(
+          tags$b("Edge bootstrap running"),
+          tags$span(class = "ms-2 text-muted small",
+                    sprintf("%ds elapsed", elapsed)),
+          div(class = "progress mt-1", style = "height:3px;",
+              div(class = "progress-bar progress-bar-striped progress-bar-animated bg-info",
+                  role  = "progressbar", style = "width:100%;"))
         )
       )
+    })
+
+    # ── Run edge accuracy bootstrap ───────────────────────────────────────────
+    boot_accuracy   <- reactiveVal(NULL)
+    acc_error_diag  <- reactiveVal(NULL)
+
+    observeEvent(input$run_accuracy, {
+      req(rv$network_object)
+      net_obj  <- rv$network_object
+      n_boots  <- input$n_boots_acc
+      n_cores  <- rv$n_cores %||% 1L
+
+      shinyjs::disable("run_accuracy")
+      acc_running(TRUE)
+      acc_start_time(Sys.time())
+      acc_error_diag(NULL)
+      showNotification("Edge bootstrap running — this may take several minutes.",
+                       id = "boot_acc_msg", duration = NULL, type = "message")
+
+      future({
+        bootnet::bootnet(
+          net_obj,
+          nBoots     = n_boots,
+          nCores     = n_cores,
+          type       = "nonparametric",
+          statistics = c("edge", "strength", "expectedInfluence"),
+          verbose    = FALSE
+        )
+      }, seed = TRUE) %...>% (function(boot) {
+        removeNotification("boot_acc_msg")
+        boot_accuracy(boot)
+        rv$boot_accuracy <- boot
+        rv$stability_est_id <- rv$estimation_id %||% 0L
+        acc_running(FALSE)
+        acc_start_time(NULL)
+        shinyjs::enable("run_accuracy")
+        showNotification("Edge bootstrap complete.", type = "message")
+      }) %...!% (function(e) {
+        removeNotification("boot_acc_msg")
+        acc_running(FALSE)
+        acc_start_time(NULL)
+        shinyjs::enable("run_accuracy")
+        acc_error_diag(diagnose_bootstrap_failure(net_obj, conditionMessage(e)))
+        showNotification(paste("Bootstrap error:", conditionMessage(e)), type = "error", duration = NULL)
+      })
+      NULL
+    })
+
+    output$boot_error_diag_acc  <- renderUI({ acc_error_diag() })
+
+    output$accuracy_status <- renderUI({
+      if (is.null(boot_accuracy())) {
+        div(class = "text-muted small mt-2", "Not run yet.")
+      } else {
+        div(class = "alert alert-success small mt-2 p-2",
+            icon("check"), " Bootstrap complete (B = ", input$n_boots_acc, ")")
+      }
+    })
+
+    # Helper: find CI column names robustly across bootnet versions
+    ci_cols <- function(summ) {
+      lo <- intersect(c("CI.lower", "CIlower", "q2.5%",  "quantile0.025"), colnames(summ))[1]
+      hi <- intersect(c("CI.upper", "CIupper", "q97.5%", "quantile0.975"), colnames(summ))[1]
+      list(lo = lo, hi = hi)
     }
+
+    output$accuracy_summary <- renderUI({
+      b <- boot_accuracy()
+      if (is.null(b)) return(NULL)
+      summ <- tryCatch(summary(b), error = function(e) NULL)
+      if (is.null(summ)) return(NULL)
+      cc <- ci_cols(summ)
+      mean_ci_width <- if (!is.na(cc$lo) && !is.na(cc$hi))
+        mean(abs(summ[[cc$hi]] - summ[[cc$lo]]), na.rm = TRUE) else NA
+      n_nonzero <- if (!is.na(cc$lo) && !is.na(cc$hi))
+        sum(!is.na(summ[[cc$lo]]) & (summ[[cc$lo]] > 0 | summ[[cc$hi]] < 0), na.rm = TRUE) else NA
+      layout_columns(
+        col_widths = c(4, 4, 4),
+        value_box("Mean CI Width",     round(mean_ci_width, 3), theme = if (!is.na(mean_ci_width) && mean_ci_width < 0.3) "success" else "warning"),
+        value_box("Edges excl. zero",  n_nonzero, theme = "info"),
+        value_box("Bootstrap samples", input$n_boots_acc, theme = "secondary")
+      )
+    })
+
+    # ── Shared CI plot function (used by renderPlot and downloadHandler) ─────
+    draw_ci_plot <- function(b, show_only_nonzero = TRUE, text_size = 10,
+                              show_point = TRUE, show_bar = TRUE, show_ci = TRUE) {
+      summ <- tryCatch(summary(b), error = function(e) NULL)
+      if (is.null(summ)) {
+        plot.new(); text(0.5, 0.5, "Bootstrap summary unavailable.", cex = 0.9); return(invisible())
+      }
+      cc       <- ci_cols(summ)
+      type_col <- intersect(c("type", "Type"), colnames(summ))[1]
+      if (!is.na(type_col))
+        summ <- summ[!is.na(summ[[type_col]]) & summ[[type_col]] == "edge", ]
+      if (nrow(summ) == 0) {
+        plot.new(); text(0.5, 0.5, "No edge data in bootstrap result.", cex = 1); return(invisible())
+      }
+      if (isTRUE(show_only_nonzero) && "mean" %in% colnames(summ))
+        summ <- summ[!is.na(summ$mean) & abs(summ$mean) > 1e-6, ]
+      if ("mean" %in% colnames(summ)) summ <- summ[order(summ$mean), ]
+
+      id_col <- intersect(c("id", "node1"), colnames(summ))[1]
+      if (!is.na(id_col)) {
+        summ$edge_label <- if ("node2" %in% colnames(summ))
+          paste(summ[[id_col]], "—", summ$node2)
+        else summ[[id_col]]
+      } else {
+        summ$edge_label <- seq_len(nrow(summ))
+      }
+      summ$edge_label <- factor(summ$edge_label, levels = unique(summ$edge_label))
+
+      p <- ggplot(summ, aes(x = .data[["mean"]], y = edge_label))
+
+      if (isTRUE(show_bar))
+        p <- p + geom_col(fill = "#bdc3c7", alpha = 0.7, width = 0.5)
+
+      p <- p +
+        geom_vline(xintercept = 0, linetype = "dashed", color = "grey30") +
+        labs(x = "Mean bootstrapped edge weight", y = NULL,
+             title = paste0("Edge accuracy — 95% CI (B = ", length(b$boots), ")")) +
+        theme_minimal(base_size = text_size) +
+        theme(axis.text.y = element_text(size = max(6, text_size - 2)),
+              plot.title  = element_text(size = text_size, face = "bold"))
+
+      if (!is.na(cc$lo) && !is.na(cc$hi)) {
+        if (isTRUE(show_ci))
+          p <- p + geom_errorbarh(
+            aes(xmin = .data[[cc$lo]], xmax = .data[[cc$hi]]),
+            height = 0.3, color = "#2c3e50", linewidth = 0.5
+          )
+        if (isTRUE(show_point))
+          p <- p +
+            geom_point(aes(color = .data[[cc$lo]] > 0 | .data[[cc$hi]] < 0), size = 1.5) +
+            scale_color_manual(values = c("TRUE" = "#27ae60", "FALSE" = "#95a5a6"), guide = "none")
+      }
+      print(p)
+    }
+    output$dl_ci_csv <- downloadHandler(
+      filename = function() paste0("edge_accuracy_", Sys.Date(), ".csv"),
+      content  = function(file) write.csv(summary(boot_accuracy()), file, row.names = FALSE)
     )
+
+    # ── Case-dropping progress timer ─────────────────────────────────────────
+    stab_running    <- reactiveVal(FALSE)
+    stab_start_time <- reactiveVal(NULL)
+    stab_timer      <- reactiveTimer(1500)
+
+    # ── Run case-dropping stability ───────────────────────────────────────────
+    boot_stability  <- reactiveVal(NULL)
+    stab_error_diag <- reactiveVal(NULL)
+
+    output$boot_error_diag_stab <- renderUI({ stab_error_diag() })
   }
   )
 }
