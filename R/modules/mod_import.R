@@ -1,0 +1,1003 @@
+# Module 1 — Data Import
+
+# ── UI ────────────────────────────────────────────────────────────────────────
+
+importUI <- function(id) {
+  ns <- NS(id)
+
+  tagList(
+    h4("Step 1 — Import Your Data", class = "mb-3"),
+
+    layout_columns(
+      col_widths = c(5, 7),
+
+      # ── Left column: loading ───────────────────────────────────────────────
+      tagList(
+
+        # Quick start (example datasets)
+        card(
+          style = "overflow: visible;",
+          card_header(tags$b(bsicons::bs_icon("lightning-charge"), " Quick Start — Example Dataset")),
+          card_body(
+            style = "overflow: visible;",
+            selectInput(
+              ns("example_choice"),
+              label   = "Choose an example:",
+              choices = c(
+                "— select an example —"                   = "none",
+                "PHQ-9 (Depression, N=500)"                = "phq9",
+                "GAD-7 (Anxiety, N=500)"                   = "gad7",
+                "PHQ-9 + GAD-7 (Bridge analysis demo)"     = "combined",
+                "Synthetic — known 2-community structure"   = "synthetic"
+              )
+            ),
+            actionButton(ns("load_example"), "Load Example",
+                         class = "btn-primary w-100", icon = icon("play"))
+          )
+        ),
+
+        div(class = "text-center text-muted my-2 small", "— or upload your own —"),
+
+        card(
+          card_header(tags$b(bsicons::bs_icon("upload"), " Upload Your Data")),
+          card_body(
+            fileInput(
+              ns("file"),
+              label       = NULL,
+              multiple    = FALSE,
+              accept      = c(".csv", ".xlsx", ".xls", ".sav", ".dta", ".rds", ".tsv"),
+              buttonLabel = "Browse…",
+              placeholder = "CSV, Excel, SPSS, Stata, R"
+            ),
+            tags$p(class = "text-muted small mb-0",
+                   "Accepted: .csv .xlsx .sav .dta .rds .tsv")
+          )
+        ),
+
+        uiOutput(ns("load_status")),
+        uiOutput(ns("missing_card"))
+      ),
+
+      # ── Right column: preview + variable setup ─────────────────────────────
+      tagList(
+        uiOutput(ns("preview_card")),
+        uiOutput(ns("var_type_card"))
+      )
+    )
+  )
+}
+
+# ── Server ────────────────────────────────────────────────────────────────────
+
+importServer <- function(id, rv) {
+  moduleServer(id, function(input, output, session) {
+    ns <- session$ns
+
+    group_defs   <- reactiveVal(list())
+    miss_vars_sel <- reactiveVal(NULL)  # NULL = all variables; character vector = selection
+
+    # ── Load example ──────────────────────────────────────────────────────────
+    observeEvent(input$load_example, {
+      req(input$example_choice != "none")
+      path <- switch(input$example_choice,
+        phq9      = "R/data/phq9_example.rds",
+        gad7      = "R/data/gad7_example.rds",
+        combined  = "R/data/combined_example.rds",
+        synthetic = "R/data/synthetic_example.rds"
+      )
+      if (!file.exists(path)) {
+        showNotification("Example dataset not found. Run R/data/generate_examples.R first.", type = "error", duration = NULL)
+        return()
+      }
+      df <- readRDS(path)
+      rv$data            <- df
+      rv$data_name       <- attr(df, "scale_name") %||% input$example_choice
+      rv$var_manifest    <- auto_detect_types(df)
+      rv$communities_preset <- attr(df, "communities")
+      rv$data_processed  <- NULL
+      rv$mice_imp_list   <- NULL
+      rv$mice_imp_obj    <- NULL
+      rv$missing_method  <- NULL
+      rv$mi_pool_mode    <- "dataset1"
+      rv$mi_pooled_sd    <- NULL
+      miss_vars_sel(NULL)
+
+      communities <- attr(df, "communities")
+      if (!is.null(communities)) {
+        palette <- APP_PALETTE
+        new_groups <- lapply(seq_along(communities), function(i) {
+          list(name = names(communities)[i],
+               color = palette[((i-1) %% length(palette)) + 1])
+        })
+        group_defs(new_groups)
+        for (grp_name in names(communities)) {
+          for (var in communities[[grp_name]]) {
+            if (!is.null(rv$var_manifest[[var]]))
+              rv$var_manifest[[var]]$group <- grp_name
+          }
+        }
+      } else {
+        group_defs(list())
+      }
+      showNotification(paste("Loaded:", rv$data_name), type = "message")
+    })
+
+    # ── File upload ───────────────────────────────────────────────────────────
+    observeEvent(input$file, {
+      req(input$file)
+      tryCatch({
+        df <- rio::import(input$file$datapath)
+        df <- as.data.frame(df)
+        rv$data            <- df
+        rv$data_name       <- tools::file_path_sans_ext(input$file$name)
+        rv$var_manifest    <- auto_detect_types(df)
+        rv$communities_preset <- NULL
+        rv$data_processed  <- NULL
+        rv$mice_imp_list   <- NULL
+        rv$mice_imp_obj    <- NULL
+        rv$missing_method  <- NULL
+        rv$mi_pool_mode    <- "dataset1"
+        rv$mi_pooled_sd    <- NULL
+        group_defs(list())
+        miss_vars_sel(NULL)
+        showNotification(paste("Loaded:", input$file$name), type = "message")
+      }, error = function(e) {
+        showNotification(paste("Error reading file:", e$message), type = "error", duration = 8)
+      })
+    })
+
+    # ── Load status ───────────────────────────────────────────────────────────
+    output$load_status <- renderUI({
+      req(rv$data)
+      df <- rv$data
+      div(
+        class = "alert alert-success mt-2 py-2",
+        bsicons::bs_icon("check-circle-fill"), " ",
+        tags$b(rv$data_name), " — ",
+        nrow(df), " rows × ", ncol(df), " columns"
+      )
+    })
+
+    # ── Data preview ──────────────────────────────────────────────────────────
+    output$preview_card <- renderUI({
+      req(rv$data)
+      card(
+        card_header(tags$b("Data Preview"), tags$span(class = "text-muted small ms-2", "(first 8 rows)")),
+        card_body(class = "p-0", DTOutput(ns("preview_table")))
+      )
+    })
+
+    output$preview_table <- renderDT({
+      req(rv$data)
+      datatable(
+        head(rv$data, 8),
+        options  = list(scrollX = TRUE, dom = "t", pageLength = 8),
+        rownames = FALSE,
+        class    = "compact stripe hover"
+      )
+    })
+
+    # ── Variable type + group assignment card ─────────────────────────────────
+    output$var_type_card <- renderUI({
+      req(rv$var_manifest)
+
+      # (search filter and shift+click JS are now in www/js/var_search.js
+      #  and www/js/switch_shiftclick.js, loaded globally via app.R header)
+
+      card(
+        class = "mt-3",
+        card_header(
+          div(
+            class = "d-flex align-items-center justify-content-between flex-wrap gap-2",
+            tags$b("Variable Setup"),
+            div(
+              class = "d-flex align-items-center gap-2",
+              uiOutput(ns("include_count_badge")),
+              actionButton(ns("save_manifest"), tags$span(bsicons::bs_icon("floppy"), " Save"),
+                           class = "btn-sm btn-primary")
+            )
+          )
+        ),
+        card_body(
+          class = "p-3",
+
+          # ── Group definitions ───────────────────────────────────────────────
+          div(
+            class = "mb-3",
+            div(
+              class = "d-flex align-items-center gap-2 mb-2",
+              tags$b("Groups", class = "small"),
+              actionButton(ns("add_group"), "＋ Add group",
+                           class = "btn-sm btn-outline-primary py-0")
+            ),
+            uiOutput(ns("group_defs_ui")),
+            uiOutput(ns("add_group_form"))
+          ),
+
+          tags$hr(class = "my-2"),
+
+          # ── VCL: variable include selector ──────────────────────────────────
+          uiOutput(ns("var_vcl_ui")),
+
+          tags$hr(class = "my-2"),
+
+          # ── Column header (matches CSS grid in var rows) ─────────────────────
+          div(
+            class = "text-muted small fw-semibold mb-1 px-2",
+            style = "display:grid;grid-template-columns:1fr 110px 110px 1fr;gap:4px;",
+            div("Variable"),
+            div("Type"),
+            div("Group"),
+            div("Label")
+          ),
+
+          # ── Variable rows ───────────────────────────────────────────────────
+          div(
+            class = "var-table",
+            style = "max-height: 340px; overflow-y: auto;",
+            uiOutput(ns("var_rows"))
+          ),
+
+          div(
+            class = "text-muted small mt-2",
+            bsicons::bs_icon("info-circle"),
+            " Click ",
+            tags$b("Save"),
+            " after making changes to apply them downstream."
+          )
+        )
+      )
+    })
+
+    # ── Include count badge ───────────────────────────────────────────────────
+    output$include_count_badge <- renderUI({
+      req(rv$var_manifest)
+      n_total    <- length(rv$var_manifest)
+      sel        <- input$var_include_picker
+      n_included <- if (is.null(sel)) {
+        sum(sapply(rv$var_manifest, function(v) isTRUE(v$include)))
+      } else {
+        length(sel)
+      }
+      cls <- if (n_included == 0) "bg-secondary" else "bg-primary"
+      span(class = paste0("badge ", cls), paste0(n_included, " / ", n_total, " included"))
+    })
+
+    # ── VCL for variable include/exclude ──────────────────────────────────────
+    output$var_vcl_ui <- renderUI({
+      req(rv$var_manifest)
+      vm  <- rv$var_manifest
+      gd  <- group_defs()
+      pid <- ns("var_include_picker")
+
+      all_cols   <- names(vm)
+      grp_of     <- function(v) vm[[v]]$group %||% ""
+      groups_vec <- sapply(all_cols, grp_of)
+      named_grps <- unique(groups_vec[nchar(groups_vec) > 0])
+      ungrouped  <- all_cols[groups_vec == ""]
+      safe_id    <- function(g) gsub("[^a-zA-Z0-9_-]", "_", g)
+
+      SEL_STYLE   <- "background:#f0fdf4;color:#166534;border-left:3px solid #22c55e;padding-left:9px;font-weight:500;border-bottom:1px solid #dcfce7;"
+      UNSEL_STYLE <- "background:#f8f9fa;color:#6c757d;border-left:3px solid #dee2e6;padding-left:9px;border-bottom:1px solid #f0f0f0;"
+      ICON_SEL    <- "color:#22c55e;font-weight:900;"
+      ICON_UNSEL  <- "color:transparent;"
+
+      make_items <- function(vars, gid = NULL) {
+        lapply(vars, function(v) {
+          incl <- isTRUE(vm[[v]]$include)
+          cls  <- paste0("vcl-item", if (incl) " vcl-selected" else "",
+                         if (!is.null(gid)) " vcl-indented" else "")
+          tags$div(
+            class      = cls,
+            style      = if (incl) SEL_STYLE else UNSEL_STYLE,
+            `data-val` = v,
+            `data-gid` = if (!is.null(gid)) gid else NULL,
+            tags$span(class = "vcl-icon",
+                      style = if (incl) ICON_SEL else ICON_UNSEL, "✓"),
+            tags$span(class = "vcl-name", v, title = v)
+          )
+        })
+      }
+
+      group_blocks <- lapply(named_grps, function(grp) {
+        gid  <- safe_id(grp)
+        vars <- all_cols[groups_vec == grp]
+        tagList(
+          div(
+            class = "vcl-group-header",
+            `data-for-gid` = gid,
+            tags$input(
+              type = "checkbox", checked = NA,
+              onclick = sprintf("vclGroupToggle('%s','%s',this.checked)", pid, gid)
+            ),
+            tags$span(
+              class = "d-flex align-items-center gap-2 flex-fill",
+              tags$b(grp, class = "small"),
+              tags$span(class = "badge bg-secondary fw-normal", length(vars))
+            )
+          ),
+          make_items(vars, gid)
+        )
+      })
+
+      n_incl <- sum(sapply(all_cols, function(v) isTRUE(vm[[v]]$include)))
+
+      tagList(
+        tags$b("Include in analysis:", class = "small d-block mb-2"),
+        div(
+          class = "vcl-wrap",
+          div(
+            class = "vcl-header",
+            tags$input(
+              type = "text", class = "form-control form-control-sm vcl-search",
+              placeholder = "Search variables...", `data-target` = pid
+            ),
+            tags$button("All",  type = "button", class = "btn btn-outline-secondary btn-sm",
+                        onclick = sprintf("vclAll('%s')", pid)),
+            tags$button("None", type = "button", class = "btn btn-outline-secondary btn-sm",
+                        onclick = sprintf("vclNone('%s')", pid)),
+            tags$span(class = "ms-auto small text-muted",
+                      id = paste0(pid, "-count"),
+                      paste0(n_incl, " / ", length(all_cols)))
+          ),
+          div(
+            class = "vcl-body", id = pid,
+            if (length(all_cols) == 0) {
+              div(class = "vcl-empty", "No variables available.")
+            } else {
+              tagList(
+                group_blocks,
+                if (length(ungrouped) > 0) {
+                  tagList(
+                    if (length(named_grps) > 0)
+                      div(
+                        class = "vcl-group-header vcl-group-header-other",
+                        `data-for-gid` = "__ungrouped__",
+                        tags$input(
+                          type = "checkbox", checked = NA,
+                          onclick = sprintf("vclGroupToggle('%s','%s',this.checked)", pid, "__ungrouped__")
+                        ),
+                        tags$span(
+                          class = "d-flex align-items-center gap-2 flex-fill",
+                          tags$b("Other", class = "small"),
+                          tags$span(class = "badge bg-secondary fw-normal", length(ungrouped))
+                        )
+                      ),
+                    make_items(ungrouped, if (length(named_grps) > 0) "__ungrouped__" else NULL)
+                  )
+                }
+              )
+            }
+          ),
+          div(class = "vcl-footer-hint",
+              bsicons::bs_icon("info-circle"), " ",
+              "Click to toggle inclusion · Shift+click for a range")
+        ),
+        tags$script(HTML(sprintf(
+          "(function(){ var id='%s'; function init(){ if(typeof vclSync==='function'){ vclSync(id); vclUpdateCount(id); } } setTimeout(init, 80); })();",
+          pid
+        )))
+      )
+    })
+
+    # ── Group definitions UI ──────────────────────────────────────────────────
+    output$group_defs_ui <- renderUI({
+      gd <- group_defs()
+      if (length(gd) == 0) {
+        return(tags$p(class = "text-muted small",
+                      "No groups defined. Add one to colour-code your variables."))
+      }
+      tagList(
+        div(
+          class = "d-flex flex-wrap gap-2 mb-2",
+          lapply(gd, function(g) {
+            div(
+              class = "d-flex align-items-center gap-1 border rounded px-2 py-1",
+              style = paste0("border-color:", g$color, ";background:", hex_alpha(g$color, 0.12), ";"),
+              span(class = "rounded-circle d-inline-block",
+                   style = paste0("width:9px;height:9px;background:", g$color, ";")),
+              tags$span(class = "small", g$name)
+            )
+          })
+        ),
+        div(
+          class = "d-flex align-items-center gap-2",
+          selectInput(ns("group_to_remove"), label = NULL,
+                      choices = c("— remove a group —" = "",
+                                  setNames(sapply(gd, `[[`, "name"), sapply(gd, `[[`, "name"))),
+                      width = "auto"),
+          actionButton(ns("remove_group"), "Remove", class = "btn-sm btn-outline-danger")
+        )
+      )
+    })
+
+    # ── Add group form ────────────────────────────────────────────────────────
+    show_add_form <- reactiveVal(FALSE)
+
+    observeEvent(input$add_group, { show_add_form(!show_add_form()) })
+
+    output$add_group_form <- renderUI({
+      if (!show_add_form()) return(NULL)
+      # Pastel palette — auto-assign next unused colour
+      pastel_palette <- c("#FFB3BA", "#BAE1FF", "#BAFFC9", "#FFFFBA", "#FFDFBA",
+                          "#E8BAFF", "#FFB3D9", "#C9FFBA", "#FFD4BA", "#B3E5FC")
+      used_colors    <- sapply(group_defs(), `[[`, "color")
+      next_color     <- setdiff(pastel_palette, used_colors)[1]
+      if (is.na(next_color) || is.null(next_color))
+        next_color <- pastel_palette[(length(group_defs()) %% length(pastel_palette)) + 1]
+      div(
+        class = "border rounded p-2 mt-2 bg-light",
+        layout_columns(
+          col_widths = c(5, 4, 3),
+          textInput(ns("new_group_name"), label = NULL, placeholder = "Group name"),
+          colourInput(ns("new_group_color"), label = NULL, value = next_color),
+          actionButton(ns("confirm_add_group"), "Add", class = "btn-primary w-100")
+        )
+      )
+    })
+
+    observeEvent(input$confirm_add_group, {
+      req(nchar(trimws(input$new_group_name %||% "")) > 0)
+      new_name  <- trimws(input$new_group_name)
+      new_color <- input$new_group_color %||% "#3498db"
+      gd <- group_defs()
+      if (!any(sapply(gd, function(g) g$name == new_name))) {
+        gd[[length(gd) + 1]] <- list(name = new_name, color = new_color)
+        group_defs(gd)
+      }
+      show_add_form(FALSE)
+      updateTextInput(session, "new_group_name", value = "")
+    })
+
+    observeEvent(input$remove_group, {
+      req(nchar(input$group_to_remove %||% "") > 0)
+      del_name <- input$group_to_remove
+      gd <- Filter(function(g) g$name != del_name, group_defs())
+      group_defs(gd)
+      if (!is.null(rv$var_manifest)) {
+        for (v in names(rv$var_manifest))
+          if (isTRUE(rv$var_manifest[[v]]$group == del_name))
+            rv$var_manifest[[v]]$group <- ""
+      }
+    })
+
+    # ── Variable rows ─────────────────────────────────────────────────────────
+    output$var_rows <- renderUI({
+      req(rv$var_manifest)
+      gd <- group_defs()
+      group_choices <- c("— none —" = "",
+                         setNames(sapply(gd, `[[`, "name"), sapply(gd, `[[`, "name")))
+
+      # Only show rows for currently included variables
+      vcl_sel      <- input$var_include_picker
+      vars_to_show <- if (!is.null(vcl_sel)) {
+        intersect(names(rv$var_manifest), vcl_sel)
+      } else {
+        names(Filter(function(v) isTRUE(v$include), rv$var_manifest))
+      }
+
+      if (length(vars_to_show) == 0) {
+        return(div(
+          class = "text-muted small p-3 text-center",
+          bsicons::bs_icon("info-circle"),
+          " Select variables above to assign type, group, and label."
+        ))
+      }
+
+      lapply(vars_to_show, function(v) {
+        info  <- rv$var_manifest[[v]]
+        grp   <- info$group %||% ""
+        color <- group_color(grp, gd)
+
+        div(
+          class    = "var-row rounded mb-1 px-2 py-1",
+          `data-varname` = tolower(v),
+          style    = paste0(
+            "display:grid;",
+            "grid-template-columns:1fr 110px 110px 1fr;",
+            "gap:4px; align-items:center;",
+            "border:1px solid ", if (nchar(grp) > 0) color else "#dee2e6", ";",
+            if (nchar(grp) > 0) paste0("border-left:4px solid ", color, ";") else "",
+            "background:#ffffff;",
+            "transition:background 0.15s;"
+          ),
+
+          # ── Variable name + unique count ────────────────────────────────────
+          div(
+            style = "overflow:hidden;",
+            tags$span(
+              class = "fw-semibold small d-block",
+              style = "overflow:hidden; text-overflow:ellipsis; white-space:nowrap;",
+              title = v,
+              v
+            ),
+            if (!is.null(info$n_unique))
+              tags$span(class = "text-muted", style = "font-size:0.70rem;",
+                        paste0(info$n_unique, " unique"))
+          ),
+
+          # ── Type selector ────────────────────────────────────────────────────
+          div(style = "font-size:0.82rem;",
+            selectInput(
+              ns(paste0("type_", v)), label = NULL,
+              choices  = c("continuous", "ordinal", "binary", "categorical"),
+              selected = info$type %||% "continuous",
+              width    = "100%"
+            )
+          ),
+
+          # ── Group selector ───────────────────────────────────────────────────
+          div(style = "font-size:0.82rem;",
+            selectInput(
+              ns(paste0("group_", v)), label = NULL,
+              choices  = group_choices,
+              selected = grp,
+              width    = "100%"
+            )
+          ),
+
+          # ── Custom label ─────────────────────────────────────────────────────
+          div(style = "font-size:0.82rem;",
+            textInput(
+              ns(paste0("label_", v)), label = NULL,
+              value       = info$label %||% v,
+              placeholder = v,
+              width       = "100%"
+            )
+          )
+        )
+      })
+    })
+
+    # ── Save manifest ─────────────────────────────────────────────────────────
+    observeEvent(input$save_manifest, {
+      req(rv$var_manifest)
+      included_vars <- input$var_include_picker %||% character(0)
+      new_manifest  <- rv$var_manifest
+      for (v in names(new_manifest)) {
+        new_manifest[[v]]$type    <- isolate(input[[paste0("type_",  v)]]) %||% new_manifest[[v]]$type
+        new_manifest[[v]]$label   <- isolate(input[[paste0("label_", v)]]) %||% new_manifest[[v]]$label
+        new_manifest[[v]]$group   <- isolate(input[[paste0("group_", v)]]) %||% new_manifest[[v]]$group
+        new_manifest[[v]]$include <- v %in% included_vars
+      }
+      rv$var_manifest <- new_manifest
+      rv$group_defs   <- group_defs()
+      showNotification("Variable settings saved.", type = "message")
+    })
+
+    # ── Reactive: which variables are used in the missing data analysis ──────
+    # NULL = client hasn't synced a selection yet (page just rendered) —
+    # fall back to Step 1's "Include in analysis" state. An explicit empty
+    # selection (user clicked "None") is honoured as zero columns, not reset
+    # back to "all columns".
+    miss_df_filtered <- reactive({
+      req(rv$data)
+      df  <- rv$data
+      sel <- miss_vars_sel()
+      if (is.null(sel)) {
+        included <- if (!is.null(rv$var_manifest))
+          names(Filter(function(v) isTRUE(v$include), rv$var_manifest))
+        else colnames(df)
+        return(df[, intersect(included, colnames(df)), drop = FALSE])
+      }
+      df[, intersect(sel, colnames(df)), drop = FALSE]
+    })
+
+    # Update miss_vars_sel when checklist changes (value pushed by vclSync via Shiny.setInputValue)
+    observeEvent(input$miss_var_picker, {
+      miss_vars_sel(input$miss_var_picker)
+    }, ignoreNULL = FALSE)
+
+    # ── Sync VCL from Variable Setup ──────────────────────────────────────────
+    observeEvent(input$sync_from_setup, {
+      req(rv$data, rv$var_manifest)
+      pid <- ns("miss_var_picker")
+      vm  <- rv$var_manifest
+
+      js_lines <- vapply(names(vm), function(v) {
+        on <- if (isTRUE(vm[[v]]$include)) "true" else "false"
+        sprintf("vclSetItemByVal('%s', '%s', %s);", pid, v, on)
+      }, character(1))
+
+      shinyjs::runjs(paste(c(
+        js_lines,
+        sprintf("vclUpdateAllGroupHeaders('%s');", pid),
+        sprintf("vclUpdateCount('%s');", pid),
+        sprintf("vclSync('%s');", pid)
+      ), collapse = "\n"))
+
+      n_in <- sum(sapply(names(vm), function(v) isTRUE(vm[[v]]$include)))
+      showNotification(
+        sprintf("Synced: %d / %d variables marked as included.", n_in, length(vm)),
+        type = "message", duration = 3
+      )
+    })
+
+    # ── Missing data card ─────────────────────────────────────────────────────
+    output$missing_card <- renderUI({
+      req(rv$data)
+      df        <- rv$data
+      all_cols  <- colnames(df)
+      total_pct <- round(100 * sum(is.na(df)) / prod(dim(df)), 1)
+
+      if (total_pct == 0) {
+        return(div(
+          class = "alert alert-success mt-2 py-2 small",
+          bsicons::bs_icon("check-circle-fill"),
+          " No missing data detected — all variables complete."
+        ))
+      }
+
+      n_vars_with_miss  <- sum(colSums(is.na(df)) > 0)
+      n_rows_with_miss  <- sum(!complete.cases(df))
+      pct_rows_complete <- round(100 * sum(complete.cases(df)) / nrow(df), 1)
+
+      card(
+        class = "mt-2",
+        card_header(
+          div(
+            class = "d-flex align-items-center gap-2",
+            tags$b(bsicons::bs_icon("exclamation-triangle-fill"), " Missing Data"),
+            span(class = "badge bg-warning text-dark", paste0(total_pct, "% overall"))
+          )
+        ),
+        card_body(
+          class = "p-0",
+
+          # ── Variable selector ─────────────────────────────────────────────
+          div(
+            class = "p-3 pb-2 border-bottom",
+            {
+              pid <- ns("miss_var_picker")
+
+              # Derive groups from var_manifest (empty string = ungrouped)
+              vm      <- rv$var_manifest
+              grp_of  <- function(v) {
+                if (!is.null(vm) && !is.null(vm[[v]])) vm[[v]]$group %||% "" else ""
+              }
+              groups_vec  <- sapply(all_cols, grp_of)
+              named_grps  <- unique(groups_vec[nchar(groups_vec) > 0])
+              ungrouped   <- all_cols[groups_vec == ""]
+              safe_id     <- function(g) gsub("[^a-zA-Z0-9_-]", "_", g)
+
+              # Default selection mirrors Step 1's "Include in analysis" state
+              # (rv$var_manifest$include) rather than starting with everything
+              # selected — keeps the missing-data view in sync with Variable Setup.
+              # Inline styles guarantee visibility regardless of Bootstrap CSS overrides.
+              # JS (vclSetItem) maintains these styles on toggle.
+              incl_of    <- function(v) if (!is.null(vm) && !is.null(vm[[v]])) isTRUE(vm[[v]]$include) else FALSE
+              SEL_STYLE   <- "background:#f0fdf4;color:#166534;border-left:3px solid #22c55e;padding-left:9px;font-weight:500;border-bottom:1px solid #dcfce7;"
+              UNSEL_STYLE <- "background:#f8f9fa;color:#6c757d;border-left:3px solid #dee2e6;padding-left:9px;border-bottom:1px solid #f0f0f0;"
+              ICON_SEL    <- "color:#22c55e;font-weight:900;"
+              ICON_UNSEL  <- "color:transparent;"
+
+              make_items <- function(vars, gid = NULL) {
+                lapply(vars, function(v) {
+                  incl <- incl_of(v)
+                  cls  <- paste0("vcl-item", if (incl) " vcl-selected" else "",
+                                 if (!is.null(gid)) " vcl-indented" else "")
+                  tags$div(
+                    class      = cls,
+                    style      = if (incl) SEL_STYLE else UNSEL_STYLE,
+                    `data-val` = v,
+                    `data-gid` = if (!is.null(gid)) gid else NULL,
+                    tags$span(class = "vcl-icon", style = if (incl) ICON_SEL else ICON_UNSEL, "✓"),
+                    tags$span(class = "vcl-name", v, title = v)
+                  )
+                })
+              }
+
+              # Build group blocks
+              group_blocks <- lapply(named_grps, function(grp) {
+                gid  <- safe_id(grp)
+                vars <- all_cols[groups_vec == grp]
+                tagList(
+                  div(
+                    class        = "vcl-group-header",
+                    `data-for-gid` = gid,
+                    tags$input(
+                      type    = "checkbox", checked = NA,
+                      onclick = sprintf("vclGroupToggle('%s','%s',this.checked)", pid, gid)
+                    ),
+                    tags$span(
+                      class = "d-flex align-items-center gap-2 flex-fill",
+                      tags$b(grp, class = "small"),
+                      tags$span(class = "badge bg-secondary fw-normal", length(vars))
+                    )
+                  ),
+                  make_items(vars, gid)
+                )
+              })
+
+              tagList(
+                tags$b("Variables included in missing data analysis:", class = "small d-block mb-2"),
+                div(
+                  class = "vcl-wrap",
+                  div(
+                    class = "vcl-header",
+                    tags$input(
+                      type = "text", class = "form-control form-control-sm vcl-search",
+                      placeholder = "Search variables...",
+                      `data-target` = pid
+                    ),
+                    tags$button("All",  type = "button", class = "btn btn-outline-secondary btn-sm",
+                                onclick = sprintf("vclAll('%s')", pid)),
+                    tags$button("None", type = "button", class = "btn btn-outline-secondary btn-sm",
+                                onclick = sprintf("vclNone('%s')", pid)),
+                    actionButton(ns("sync_from_setup"),
+                                 tagList(bsicons::bs_icon("arrow-repeat"), " Sync Setup"),
+                                 class = "btn btn-outline-primary btn-sm",
+                                 title = "Mirror the Include/Exclude state from Variable Setup"),
+                    tags$span(
+                      class = "ms-auto small text-muted",
+                      id    = paste0(pid, "-count"),
+                      sum(sapply(all_cols, incl_of)), " / ", length(all_cols)
+                    )
+                  ),
+                  div(
+                    class = "vcl-body", id = pid,
+                    if (length(all_cols) == 0) {
+                      div(class = "vcl-empty", "No variables available.")
+                    } else {
+                      tagList(
+                        group_blocks,
+                        if (length(ungrouped) > 0) {
+                          tagList(
+                            if (length(named_grps) > 0)
+                              div(class = "vcl-group-header vcl-group-header-other",
+                                  `data-for-gid` = "__ungrouped__",
+                                  tags$input(
+                                    type    = "checkbox", checked = NA,
+                                    onclick = sprintf("vclGroupToggle('%s','%s',this.checked)", pid, "__ungrouped__")
+                                  ),
+                                  tags$span(
+                                    class = "d-flex align-items-center gap-2 flex-fill",
+                                    tags$b("Other", class = "small"),
+                                    tags$span(class = "badge bg-secondary fw-normal", length(ungrouped))
+                                  )
+                              ),
+                            make_items(ungrouped, if (length(named_grps) > 0) "__ungrouped__" else NULL)
+                          )
+                        }
+                      )
+                    }
+                  ),
+                  div(
+                    class = "vcl-footer-hint",
+                    bsicons::bs_icon("info-circle"), " ",
+                    "Click to toggle · Shift+click to select a range · Click a group header to toggle the whole group"
+                  )
+                ),
+                tags$script(HTML(sprintf(
+                  "setTimeout(function(){
+                    /* Apply inline styles to all items so the initial selected state is visible */
+                    document.querySelectorAll('#%s .vcl-item').forEach(function(el) {
+                      vclSetItem(el, el.classList.contains('vcl-selected'));
+                    });
+                    vclUpdateAllGroupHeaders('%s');
+                    vclUpdateCount('%s');
+                    vclSync('%s');
+                  }, 80);",
+                  pid, pid, pid, pid
+                )))
+              )
+            }
+          ),
+
+          navset_tab(
+            id = ns("missing_tabs"),
+
+            # ── Tab 1: Overview ───────────────────────────────────────────────
+            # DTOutput is STATIC here (not inside a re-rendering renderUI).
+            # This prevents the DataTable from being destroyed/recreated on every
+            # variable selection click, which was the cause of the page jump.
+            nav_panel(
+              "Overview",
+              uiOutput(ns("miss_overview_stats")),
+              div(
+                class = "px-3 pb-3",
+                uiOutput(ns("miss_table_label")),
+                div(
+                  style = "max-height:190px;overflow-y:auto;border:1px solid #dee2e6;border-radius:4px;",
+                  DTOutput(ns("missing_table"))
+                )
+              )
+            ),
+
+            # ── Tab 2: Patterns & Pre-tests ────────────────────────────────────
+            nav_panel(
+              "Patterns & Pre-tests",
+              div(
+                class = "p-3",
+
+                uiOutput(ns("mcar_test_result")),
+
+                div(
+                  class = "mt-3",
+                  div(
+                    class = "d-flex align-items-center justify-content-between mb-1",
+                    tags$b("Missingness pattern across rows", class = "small"),
+                    div(
+                      class = "d-flex gap-1",
+                      downloadButton(ns("dl_miss_pattern"), "PNG",
+                                     class = "btn-xs btn-outline-secondary py-0 px-2",
+                                     style = "font-size:0.75rem;"),
+                      actionButton(ns("expand_miss_pattern"), bsicons::bs_icon("arrows-fullscreen"),
+                                   class = "btn-xs btn-outline-secondary py-0 px-2",
+                                   style = "font-size:0.75rem;",
+                                   title = "Open full size")
+                    )
+                  ),
+                  tags$p(class = "small text-muted mb-1",
+                         "Each column is a variable; each row is an observation. Red = missing."),
+                  plotOutput(ns("miss_pattern_plot"), height = "180px")
+                ),
+
+                div(
+                  class = "mt-3",
+                  div(
+                    class = "d-flex align-items-center justify-content-between mb-1",
+                    tags$b("Correlation between missingness indicators", class = "small"),
+                    div(
+                      class = "d-flex gap-1",
+                      downloadButton(ns("dl_miss_cor"), "PNG",
+                                     class = "btn-xs btn-outline-secondary py-0 px-2",
+                                     style = "font-size:0.75rem;"),
+                      actionButton(ns("expand_miss_cor"), bsicons::bs_icon("arrows-fullscreen"),
+                                   class = "btn-xs btn-outline-secondary py-0 px-2",
+                                   style = "font-size:0.75rem;",
+                                   title = "Open full size")
+                    )
+                  ),
+                  tags$p(class = "small text-muted mb-1",
+                         "High correlation between two variables' missingness indicators means they tend to be missing together — a non-random pattern suggesting MAR or MNAR rather than MCAR."),
+                  plotOutput(ns("miss_cor_plot"), height = "180px")
+                ),
+
+                div(
+                  class = "alert alert-light border mt-3",
+                  style = "font-size:0.82rem;",
+                  tags$b("MCAR / MAR / MNAR — how to decide:"),
+                  tags$ul(
+                    class = "mb-0 mt-1 ps-3",
+                    tags$li(tags$b("MCAR"), " (Missing Completely At Random): Missingness is unrelated to any data values. Pairwise or listwise deletion gives unbiased estimates."),
+                    tags$li(tags$b("MAR"), " (Missing At Random): Missingness depends on ", tags$em("observed"), " variables, not on the missing value itself. Multiple imputation is recommended and valid."),
+                    tags$li(tags$b("MNAR"), " (Missing Not At Random): Missingness depends on the ", tags$em("unobserved"), " value. No standard remedy; results should be treated as potentially biased regardless of strategy.")
+                  ),
+                  div(
+                    class = "mt-2",
+                    tags$small("Key references: ",
+                      tags$a("Little (1988)", href = REFS$little_mcar[2], target = "_blank"), " · ",
+                      tags$a("Graham (2009)", href = REFS$graham_missing[2], target = "_blank"), " · ",
+                      tags$a("Schafer & Graham (2002)", href = REFS$schafer_graham[2], target = "_blank"), " · ",
+                      tags$a("Little & Rubin (2002)", href = REFS$little_rubin[2], target = "_blank")
+                    )
+                  )
+                )
+              )
+            ),
+
+            # ── Tab 3: Strategy ────────────────────────────────────────────────
+            nav_panel(
+              "Strategy",
+              div(
+                class = "p-3",
+                tags$p(
+                  class = "small text-muted mb-3",
+                  "Choose a strategy based on the missingness mechanism assessed in the Patterns tab.
+                   Strategies are applied to your ", tags$b("included analysis variables"), " only —
+                   excluded and non-numeric columns are not imputed."
+                ),
+
+                radioButtons(
+                  ns("missing_method"),
+                  label = tags$b("Select a strategy:"),
+                  choices = c(
+                    "Pairwise deletion (default)"                    = "pairwise",
+                    "Listwise deletion (complete cases)"              = "listwise",
+                    "Mean substitution (⚠ not recommended)"           = "mean",
+                    "Multiple imputation — mice PMM (recommended)"    = "mice_pmm",
+                    "Multiple imputation — mice CART"                 = "mice_cart",
+                    "Random Forest imputation — missForest"           = "missforest"
+                  ),
+                  selected = "pairwise"
+                ),
+
+                uiOutput(ns("strategy_info")),
+
+                # mice options
+                conditionalPanel(
+                  condition = sprintf(
+                    "input['%s'] === 'mice_pmm' || input['%s'] === 'mice_cart'",
+                    ns("missing_method"), ns("missing_method")
+                  ),
+                  div(
+                    class = "border rounded p-2 mt-2 bg-light",
+                    layout_columns(
+                      col_widths = c(4, 4, 4),
+                      numericInput(ns("mice_m"),    "Imputations (m):", 5,   3,   50,  width = "100%"),
+                      numericInput(ns("mice_seed"), "Random seed:",     123, 1, 9999,  width = "100%"),
+                      div(
+                        class = "small text-muted pt-3",
+                        "m = 5–20 is usually sufficient. Variable types from Step 1 determine the
+                         per-variable method (PMM → continuous/ordinal; logreg → binary; polyreg → categorical)."
+                      )
+                    )
+                  )
+                ),
+
+                # missForest options
+                conditionalPanel(
+                  condition = sprintf("input['%s'] === 'missforest'", ns("missing_method")),
+                  div(
+                    class = "border rounded p-2 mt-2 bg-light",
+                    layout_columns(
+                      col_widths = c(4, 4, 4),
+                      numericInput(ns("mf_ntree"),   "Trees per forest:", 100, 10, 500, width = "100%"),
+                      numericInput(ns("mf_maxiter"), "Max iterations:",    10,  3,  50,  width = "100%"),
+                      div(
+                        class = "small text-muted pt-3",
+                        "missForest iteratively imputes using Random Forests. More trees = more stable but slower.
+                         Handles mixed variable types automatically."
+                      )
+                    )
+                  )
+                ),
+
+                div(
+                  class = "d-flex gap-2 align-items-center mt-3",
+                  actionButton(ns("apply_missing"), "Apply Strategy",
+                               class = "btn-primary", icon = icon("check")),
+                  uiOutput(ns("missing_feedback"))
+                ),
+
+                # Post-imputation results panel
+                uiOutput(ns("imp_results_panel"))
+              )
+            )
+          )
+        )
+      )
+    })
+
+    # ── Missing overview stats — reactive on miss_df_filtered() ──────────────
+    # Only renders the 3 stat boxes — DTOutput lives in the static card structure
+    # so it is never destroyed/recreated on selection changes (prevents page jump).
+    output$miss_overview_stats <- renderUI({
+      df <- miss_df_filtered()
+      req(nrow(df) > 0)
+      n_vars_miss  <- sum(colSums(is.na(df)) > 0)
+      n_rows_miss  <- sum(!complete.cases(df))
+      pct_complete <- round(100 * sum(complete.cases(df)) / nrow(df), 1)
+      div(
+        class = "p-3 pb-2",
+        layout_columns(
+          col_widths = c(4, 4, 4),
+          div(class = "text-center border rounded p-2",
+              div(class = "text-muted small", "Variables with missing"),
+              div(class = "fw-bold fs-5 text-warning", n_vars_miss)),
+          div(class = "text-center border rounded p-2",
+              div(class = "text-muted small", "Rows with any missing"),
+              div(class = "fw-bold fs-5 text-warning", n_rows_miss)),
+          div(class = "text-center border rounded p-2",
+              div(class = "text-muted small", "Complete rows"),
+              div(class = "fw-bold fs-5 text-success", paste0(pct_complete, "%")))
+        )
+      )
+    })
+
+    # ── MI pooling mode choice (dataset1 vs pooled Rubin's Rule 1) ────────────
+    observeEvent(input$mi_pool_mode, {
+      rv$mi_pool_mode <- input$mi_pool_mode
+    }, ignoreInit = TRUE)
+
+    # ── Sensitivity analysis across m imputed datasets ────────────────────────
+    imp_sens_result <- reactiveVal(NULL)
+
+# NOTE: this file uses the null-or-empty variant (%||ne% in utils.R).
+# Shadowing %||% here keeps downstream code consistent without renaming every call.
+`%||%` <- function(a, b) if (!is.null(a) && !identical(a, "")) a else b
+
+  }
+  )
+}
