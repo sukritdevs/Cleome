@@ -1512,8 +1512,243 @@ importServer <- function(id, rv) {
       rv$mi_pool_mode <- input$mi_pool_mode
     }, ignoreInit = TRUE)
 
+    # ── Post-imputation results panel ─────────────────────────────────────────
+    output$imp_results_panel <- renderUI({
+      method <- rv$missing_method
+      req(method %in% c("mice_pmm", "mice_cart", "missforest"))
+
+      is_mice <- method %in% c("mice_pmm", "mice_cart")
+      m_done  <- rv$mice_m %||% 1
+
+      card(
+        class = "mt-3",
+        card_header(
+          div(
+            class = "d-flex align-items-center justify-content-between",
+            tags$b("Imputation Results"),
+            downloadButton(
+              ns("dl_imputed_data"),
+              if (!is.null(rv$mice_imp_list) && length(rv$mice_imp_list) > 1)
+                paste0("Download all ", m_done, " datasets (.xlsx)")
+              else
+                "Download imputed data (.csv)",
+              class = "btn-sm btn-outline-secondary"
+            )
+          )
+        ),
+        card_body(
+          class = "p-0",
+          if (is_mice && !is.null(rv$mice_imp_list)) {
+            tagList(
+              # ── Pipeline status ────────────────────────────────────────────
+              div(
+                class = "alert alert-success d-flex align-items-start gap-2 rounded-0 mb-0",
+                style = "border-radius:0!important; border-left:4px solid #15803d;",
+                bsicons::bs_icon("check-circle-fill"),
+                div(
+                  tags$b(sprintf("%d imputed datasets ready.", m_done)),
+                  tags$br(),
+                  tags$span(
+                    class = "small",
+                    "Choose below how these ", m_done, " datasets feed into Step 3 onward."
+                  )
+                )
+              ),
+              navset_tab(
+              nav_panel("Summary",
+                div(class = "p-3",
+                  layout_columns(
+                    col_widths = c(4, 4, 4),
+                    value_box("Datasets created", m_done,   theme = "success"),
+                    value_box("Imputed variables",
+                              ncol(rv$mice_imp_list[[1]]), theme = "secondary"),
+                    value_box("Analysis basis",
+                              if (isTRUE(rv$mi_pool_mode == "pooled")) "Pooled (all m)" else "Dataset 1",
+                              theme = "info")
+                  ),
+
+                  div(
+                    class = "mt-3 border rounded p-3",
+                    tags$b("Analysis basis for Step 3 onward:", class = "d-block mb-2"),
+                    radioButtons(
+                      ns("mi_pool_mode"), label = NULL,
+                      choices = c(
+                        "Single representative dataset (Dataset 1)" = "dataset1",
+                        "Pooled across all m datasets (Rubin's Rule 1)" = "pooled"
+                      ),
+                      selected = rv$mi_pool_mode %||% "dataset1"
+                    ),
+                    div(
+                      class = "small text-muted",
+                      tags$p(class = "mb-2",
+                        tags$b("Dataset 1 (single representative dataset). "),
+                        "Step 3 estimates the network once, on the first completed dataset. ",
+                        "This is the common simplification used in most applied psychological network ",
+                        "papers, because there is no established procedure for bootstrap-resampling a ",
+                        "network that was itself pooled across imputations (Step 5 Stability needs a ",
+                        "single dataset to resample cases from). Run the Sensitivity tab below to check ",
+                        "how much edge weights vary across the ", m_done, " imputations before trusting ",
+                        "this single-dataset result. See ",
+                        tags$a("van Buuren & Groothuis-Oudshoorn (2011)", href = REFS$van_buuren_mice[2], target = "_blank"),
+                        " and ", tags$a("Sterne et al. (2009)", href = REFS$sterne_mice[2], target = "_blank"), "."
+                      ),
+                      tags$p(class = "mb-0",
+                        tags$b("Pooled across all m datasets (Rubin's Rule 1). "),
+                        "Step 3 estimates a separate EBICglasso network on each of the ", m_done,
+                        " imputed datasets and averages the edge weights into a single pooled network — ",
+                        "Rubin's first pooling rule (average the point estimates across imputations). ",
+                        "This uses more of the information captured by multiple imputation than relying on ",
+                        "one dataset, and between-imputation SD per edge is reported alongside it. ",
+                        "It is currently only applied to the EBICglasso method. Step 5 Stability bootstrapping ",
+                        "still resamples cases from Dataset 1 only — combining bootstrap resampling with ",
+                        "multiple-imputation pooling is not a standardised procedure, so treat Step 5 results ",
+                        "under pooled mode as an approximation. See ",
+                        tags$a("Rubin (1987), Multiple Imputation for Nonresponse in Surveys", target = "_blank",
+                               href = "https://onlinelibrary.wiley.com/doi/book/10.1002/9780470316696"),
+                        ", ", tags$a("van Buuren (2018), Flexible Imputation of Missing Data", href = "https://stefvanbuuren.name/fimd/", target = "_blank"),
+                        ", and ", tags$a("van Buuren & Groothuis-Oudshoorn (2011)", href = REFS$van_buuren_mice[2], target = "_blank"), "."
+                      )
+                    )
+                  ),
+
+                  div(
+                    class = "alert alert-info small mt-3 mb-0",
+                    bsicons::bs_icon("info-circle"),
+                    " The sensitivity tab below lets you verify edge weights are consistent across all ",
+                    m_done, " imputations regardless of which mode you choose."
+                  )
+                )
+              ),
+              nav_panel("Convergence",
+                div(class = "p-3",
+                  tags$p(class = "small text-muted mb-2",
+                         "Trace plots show the mean and SD of imputed values per iteration.
+                          Well-converged chains should mix freely (no systematic trend after the first few iterations)."),
+                  plotOutput(ns("imp_convergence_plot"), height = "400px")
+                )
+              ),
+              nav_panel("Sensitivity",
+                div(class = "p-3",
+                  tags$p(class = "small text-muted mb-2",
+                         "Estimates the EBICglasso network on each of the ", m_done,
+                         " imputed datasets and displays pooled edge weights ± SD.
+                          Edges where SD > 0.05 are marked — those are sensitive to the imputation."),
+                  div(class = "mb-2",
+                      actionButton(ns("run_imp_sensitivity"), "Run Sensitivity Analysis",
+                                   class = "btn-outline-primary btn-sm", icon = icon("play")),
+                      span(class = "small text-muted ms-2", "(estimates ", m_done, " networks — may take a moment)")
+                  ),
+                  uiOutput(ns("imp_sensitivity_ui"))
+                )
+              )
+            ) # end navset_tab
+            ) # end tagList
+          } else if (method == "missforest") {
+            tagList(
+              div(
+                class = "alert alert-success d-flex align-items-start gap-2 rounded-0 mb-0",
+                style = "border-radius:0!important; border-left:4px solid #15803d;",
+                bsicons::bs_icon("check-circle-fill"),
+                div(
+                  tags$b("missForest imputed dataset ready."),
+                  tags$br(),
+                  tags$span(class = "small",
+                    "The imputed dataset is set as the active analysis dataset. ",
+                    "Go to ", tags$b("Step 3"), " to estimate your network."
+                  )
+                )
+              ),
+              div(class = "p-3",
+                layout_columns(
+                  col_widths = c(6, 6),
+                  value_box("OOB RMSE (continuous)", {
+                    err <- rv$missforest_oobe
+                    if (!is.null(err) && "RMSE" %in% names(err)) round(err["RMSE"], 4) else "—"
+                  }, theme = "info"),
+                  value_box("OOB PFC (categorical)", {
+                    err <- rv$missforest_oobe
+                    if (!is.null(err) && "PFC" %in% names(err)) round(err["PFC"], 4) else "—"
+                  }, theme = "info")
+                ),
+                div(class = "alert alert-info small mt-2 mb-0",
+                    bsicons::bs_icon("info-circle"),
+                    " OOB error is an out-of-bag estimate of imputation accuracy. Lower is better.
+                      RMSE is for continuous variables; PFC (proportion falsely classified) is for categorical.")
+              )
+            )
+          }
+        )
+      )
+    })
+
+    output$imp_convergence_plot <- renderPlot({
+      imp <- rv$mice_imp_obj
+      req(imp)
+      # mice plot.mids uses lattice internally; pass no extra args to avoid
+      # "unexpected symbol" from invalid layout argument
+      tryCatch(
+        plot(imp),
+        error = function(e) {
+          plot.new()
+          text(0.5, 0.5,
+               paste0("Trace plot unavailable: ", e$message,
+                      "\nInstall the 'lattice' package if missing."),
+               cex = 0.85, col = "#555")
+        }
+      )
+    })
+
     # ── Sensitivity analysis across m imputed datasets ────────────────────────
     imp_sens_result <- reactiveVal(NULL)
+
+    observeEvent(input$run_imp_sensitivity, {
+      req(rv$mice_imp_list, length(rv$mice_imp_list) >= 2)
+      imp_list <- rv$mice_imp_list
+      gamma    <- if (!is.null(rv$estimation_params)) rv$estimation_params$gamma %||% 0.5 else 0.5
+
+      withProgress(message = "Sensitivity: estimating networks…", {
+        nc <- rv$n_cores %||% 1L
+        wm_list <- if (nc > 1L && requireNamespace("parallel", quietly = TRUE)) {
+          cl <- parallel::makeCluster(nc)
+          on.exit(parallel::stopCluster(cl), add = TRUE)
+          parallel::clusterEvalQ(cl, library(bootnet))
+          parallel::clusterExport(cl, "gamma", envir = environment())
+          parallel::parLapply(cl, imp_list, function(df_i) {
+            tryCatch({
+              net_i <- bootnet::estimateNetwork(df_i, default = "EBICglasso", tuning = gamma)
+              as.matrix(net_i$graph)
+            }, error = function(e) NULL)
+          })
+        } else {
+          lapply(seq_along(imp_list), function(i) {
+            incProgress(1 / length(imp_list),
+                        message = paste0("Dataset ", i, " / ", length(imp_list), "…"))
+            tryCatch({
+              net_i <- bootnet::estimateNetwork(imp_list[[i]], default = "EBICglasso", tuning = gamma)
+              as.matrix(net_i$graph)
+            }, error = function(e) NULL)
+          })
+        }
+        wm_list <- Filter(Negate(is.null), wm_list)
+
+        if (length(wm_list) == 0) {
+          showNotification("All sensitivity networks failed to estimate.", type = "error", duration = NULL)
+          return()
+        }
+
+        # Pool edge weights (Rubin's Rules simplified: mean across imputations)
+        pooled <- Reduce("+", wm_list) / length(wm_list)
+        arr    <- array(unlist(wm_list), dim = c(dim(wm_list[[1]]), length(wm_list)))
+        edge_sd <- if (length(wm_list) > 1) apply(arr, 1:2, sd) else matrix(0, nrow(pooled), ncol(pooled))
+
+        imp_sens_result(list(pooled = pooled, sd = edge_sd,
+                             n_nets = length(wm_list), node_names = colnames(wm_list[[1]])))
+        showNotification(
+          paste0("Sensitivity analysis complete (", length(wm_list), " networks)."),
+          type = "message"
+        )
+      })
+    })
 
 # NOTE: this file uses the null-or-empty variant (%||ne% in utils.R).
 # Shadowing %||% here keeps downstream code consistent without renaming every call.
