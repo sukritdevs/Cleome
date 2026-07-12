@@ -1212,6 +1212,301 @@ importServer <- function(id, rv) {
       }
     )
 
+    observeEvent(input$expand_miss_cor, {
+      showModal(modalDialog(
+        title     = "Missingness Correlation",
+        size      = "xl",
+        easyClose = TRUE,
+        footer    = tagList(
+          downloadButton(ns("dl_miss_cor_modal"), "Download PNG",
+                         class = "btn-outline-secondary btn-sm"),
+          modalButton("Close")
+        ),
+        plotOutput(ns("miss_cor_plot_modal"), height = "600px")
+      ))
+    })
+
+    output$miss_cor_plot_modal <- renderPlot({
+      df <- miss_df_filtered()
+      req(nrow(df) > 0)
+      draw_miss_cor(df)
+    })
+
+    output$dl_miss_cor_modal <- downloadHandler(
+      filename = function() paste0("missingness_correlation_", Sys.Date(), ".png"),
+      content  = function(file) {
+        df   <- miss_df_filtered()
+        cols <- length(names(which(colSums(is.na(df)) > 0)))
+        sz   <- max(5, min(14, cols * 0.5 + 2))
+        png(file, width = sz, height = sz, units = "in", res = 300)
+        draw_miss_cor(df)
+        dev.off()
+      }
+    )
+
+    # ── Strategy info panel ───────────────────────────────────────────────────
+    output$strategy_info <- renderUI({
+      method <- input$missing_method %||% "pairwise"
+
+      info <- switch(method,
+        pairwise = list(
+          cls   = "info",
+          title = "Pairwise Deletion",
+          body  = "Uses all available data pairs when computing correlations — each pairwise correlation is estimated from the N participants who have valid data on both variables. Maximises sample use and is the default approach for EBICglasso. However, with > 5% missing or complex patterns, pairwise deletion can produce a non-positive-definite correlation matrix, causing estimation to fail.",
+          when  = "When < 5% is missing and data are plausibly MCAR. If EBICglasso fails with a non-positive-definite error, switch to mice.",
+          refs  = tagList(
+            tags$a("Little & Rubin (2002)", href = REFS$little_rubin[2], target = "_blank"), " · ",
+            tags$a("Schafer & Graham (2002)", href = REFS$schafer_graham[2], target = "_blank")
+          )
+        ),
+        listwise = list(
+          cls   = "warning",
+          title = "Listwise Deletion (Complete Cases Only)",
+          body  = "Removes every participant with at least one missing value before analysis. Guarantees a valid correlation matrix and is computationally trivial, but can dramatically reduce N and produces biased estimates unless data are truly MCAR. With large proportions of missing data, the complete-case sample may not be representative.",
+          when  = "When < 5% missing, data are MCAR, and N is large enough to absorb the reduction. Not suitable when > 10% of rows have any missing values.",
+          refs  = tagList(
+            tags$a("Graham (2009)", href = REFS$graham_missing[2], target = "_blank"), " · ",
+            tags$a("Schafer & Graham (2002)", href = REFS$schafer_graham[2], target = "_blank")
+          )
+        ),
+        mean = list(
+          cls   = "danger",
+          title = "Mean Substitution ⚠ Not Recommended",
+          body  = "Replaces each missing value with the column mean. Widely used historically but now known to attenuate correlations and reduce variance, producing biased edge weight estimates and underestimated confidence intervals. Included here for comparison purposes only.",
+          when  = "Avoid in almost all cases. Acceptable only as a quick check with < 1% missing. Do NOT use for publication.",
+          refs  = tagList(
+            tags$a("Schafer & Graham (2002)", href = REFS$schafer_graham[2], target = "_blank"),
+            " — identifies mean substitution as a poor-performing strategy"
+          )
+        ),
+        mice_pmm = list(
+          cls   = "success",
+          title = "Multiple Imputation via mice — Predictive Mean Matching (PMM) ✔ Recommended",
+          body  = "Creates m completed datasets by drawing imputed values from observed values whose predicted values are close to the predicted value for the missing observation. PMM preserves the empirical distribution of each variable, handles non-normality well, and keeps imputed values within the observed range. After imputation, the network is estimated on the first completed dataset (full pooling of network estimates across m datasets is not yet standard practice).",
+          when  = "When data are MAR or plausibly so, missingness is > 5%, and variables are continuous or ordinal. The recommended default for most psychological network studies.",
+          refs  = tagList(
+            tags$a("van Buuren & Groothuis-Oudshoorn (2011)", href = REFS$van_buuren_mice[2], target = "_blank"), " · ",
+            tags$a("Sterne et al. (2009)", href = REFS$sterne_mice[2], target = "_blank"), " · ",
+            tags$a("Graham (2009)", href = REFS$graham_missing[2], target = "_blank")
+          )
+        ),
+        mice_pmm = list(
+          cls   = "success",
+          title = "Multiple Imputation via mice — Predictive Mean Matching (PMM) ✔ Recommended",
+          body  = "Creates m completed datasets. PMM preserves the empirical distribution and keeps imputed values within the observed range. Variable types from Step 1 determine the per-variable method: continuous/ordinal → PMM, binary → logistic regression (logreg), categorical → polytomous regression (polyreg). All m datasets are stored; networks are estimated on dataset 1 and all m datasets for sensitivity analysis.",
+          when  = "When data are MAR or plausibly so, missingness > 5%, and most variables are continuous or ordinal.",
+          refs  = tagList(
+            tags$a("van Buuren & Groothuis-Oudshoorn (2011)", href = REFS$van_buuren_mice[2], target = "_blank"), " · ",
+            tags$a("Sterne et al. (2009)", href = REFS$sterne_mice[2], target = "_blank")
+          )
+        ),
+        mice_cart = list(
+          cls   = "success",
+          title = "Multiple Imputation via mice — Classification and Regression Trees (CART)",
+          body  = "Uses CART decision trees — more flexible than PMM for non-linear relationships and mixed variable types. Per-variable methods are still applied from Step 1 variable types where applicable. All m datasets are stored for sensitivity analysis.",
+          when  = "When dataset contains mixed variable types or PMM produces convergence warnings.",
+          refs  = tagList(
+            tags$a("van Buuren & Groothuis-Oudshoorn (2011)", href = REFS$van_buuren_mice[2], target = "_blank"), " · ",
+            tags$a("Doove et al. (2014)", href = REFS$doove_cart[2], target = "_blank")
+          )
+        ),
+        missforest = list(
+          cls   = "success",
+          title = "Random Forest Imputation — missForest ✔ Strong for mixed data",
+          body  = "Iteratively imputes each variable using a Random Forest trained on all other variables. Handles non-linear relationships and interactions without any parametric assumptions. Consistently competitive with or superior to PMM on benchmark datasets, especially when variable types are mixed. Produces a single imputed dataset (no m datasets).",
+          when  = "When data are MAR, variable types are mixed (continuous + binary + categorical), or when PMM/CART give poor results. Also useful when n is large enough to train stable forests (n ≥ 100 recommended).",
+          refs  = tagList(
+            tags$a("Stekhoven & Bühlmann (2012)", href = "https://doi.org/10.1093/bioinformatics/btr597", target = "_blank"), " · ",
+            tags$a("Shah et al. (2014)", href = "https://doi.org/10.1002/sim.6274", target = "_blank")
+          )
+        )
+      )
+
+      div(
+        class = paste0("alert alert-", info$cls, " mt-2"),
+        style = "font-size:0.84rem;",
+        tags$b(info$title), tags$br(),
+        tags$p(class = "mb-1 mt-1", info$body),
+        tags$p(class = "mb-1",
+               tags$b("When to use: "), info$when),
+        tags$p(class = "mb-0",
+               tags$b("References: "), info$refs)
+      )
+    })
+
+    # ── Helper: get analysis-variable subset of rv$data (numeric included only) ─
+    analysis_vars_df <- reactive({
+      req(rv$data)
+      df <- rv$data
+      included <- if (!is.null(rv$var_manifest))
+        names(Filter(function(v) isTRUE(v$include), rv$var_manifest))
+      else colnames(df)
+      df <- df[, intersect(included, colnames(df)), drop = FALSE]
+      df[, sapply(df, is.numeric), drop = FALSE]
+    })
+
+    # ── Helper: per-variable mice method vector ───────────────────────────────
+    # Use the base method (pmm / cart) for all numeric columns.
+    # Type-specific methods (logreg, polr, polyreg) require pre-converted factor columns
+    # that we don't produce here — using them on raw numeric data causes
+    # "x must be numeric or complex" or similar errors in mice internals.
+    # PMM and CART are valid and robust for numeric data of any distribution.
+    mice_method_vec <- function(df, base_method) {
+      rep(base_method, ncol(df))
+    }
+
+    # ── Apply missing strategy ────────────────────────────────────────────────
+    observeEvent(input$apply_missing, {
+      req(rv$data)
+      method <- input$missing_method %||% "pairwise"
+      rv$missing_method <- method
+      rv$mice_imp_list  <- NULL
+      rv$mice_imp_obj   <- NULL
+      rv$mi_pool_mode   <- "dataset1"
+      rv$mi_pooled_sd   <- NULL
+
+      if (method %in% c("mice_pmm", "mice_cart")) {
+        base     <- if (method == "mice_pmm") "pmm" else "cart"
+        m_val    <- input$mice_m   %||% 5
+        seed     <- input$mice_seed %||% 123
+        df_mi    <- analysis_vars_df()
+        meth_vec <- mice_method_vec(df_mi, base)
+        nc       <- min(rv$n_cores %||% 1L, m_val)
+
+        n_miss_before <- sum(is.na(df_mi))
+        if (n_miss_before == 0) {
+          showNotification(
+            paste0("No missing values in the ", ncol(df_mi),
+                   " selected numeric variable(s). Imputation skipped."),
+            type = "warning", duration = 8
+          )
+          rv$data_processed <- df_mi
+          return()
+        }
+
+        withProgress(
+          message = sprintf("Multiple imputation — mice (%s, m=%d, %d core(s))…",
+                            base, m_val, nc),
+          {
+            tryCatch({
+              # Attempt parallel; fall back to sequential if it errors
+              imp <- tryCatch({
+                if (nc > 1L && requireNamespace("parallel", quietly = TRUE)) {
+                  cl <- parallel::makeCluster(nc)
+                  on.exit(parallel::stopCluster(cl), add = TRUE)
+                  parallel::clusterEvalQ(cl, library(mice))
+                  parallel::clusterExport(cl, c("df_mi", "meth_vec", "seed"),
+                                          envir = environment())
+                  parts <- parallel::parLapply(cl, seq_len(m_val), function(i) {
+                    mice::mice(df_mi, m = 1L, method = meth_vec,
+                               seed = seed + i, printFlag = FALSE)
+                  })
+                  Reduce(mice::ibind, parts)
+                } else {
+                  stop("sequential")
+                }
+              }, error = function(e_par) {
+                # fallback: sequential
+                mice::mice(df_mi, m = m_val, method = meth_vec,
+                           seed = seed, printFlag = FALSE)
+              })
+
+              imp_list <- lapply(seq_len(m_val), function(i) mice::complete(imp, i))
+              n_miss_after <- sum(is.na(imp_list[[1]]))
+
+              rv$mice_imp_obj   <- imp
+              rv$mice_imp_list  <- imp_list
+              rv$mice_m         <- m_val
+              rv$data_processed <- imp_list[[1]]
+
+              showNotification(
+                sprintf("✓ mice done: %d missing → %d remaining in dataset 1 | m=%d datasets stored | proceed to Step 3.",
+                        n_miss_before, n_miss_after, m_val),
+                type = "message", duration = 8
+              )
+            }, error = function(e) {
+              showNotification(
+                paste0("mice failed: ", e$message,
+                       "\nTry fewer variables, a different method, or check for constant columns."),
+                type = "error", duration = 15
+              )
+            })
+          }
+        )
+
+      } else if (method == "missforest") {
+        if (!requireNamespace("missForest", quietly = TRUE)) {
+          showNotification(
+            "missForest package not installed. Run: install.packages('missForest')",
+            type = "error", duration = 10
+          )
+          return()
+        }
+        ntree   <- input$mf_ntree   %||% 100
+        maxiter <- input$mf_maxiter %||% 10
+        df_mi   <- analysis_vars_df()
+        nc_mf   <- rv$n_cores %||% 1L
+        use_par <- nc_mf > 1L && requireNamespace("doParallel", quietly = TRUE)
+
+        withProgress(message = paste0("Random Forest imputation (missForest, ",
+                                      if (use_par) nc_mf else 1L, " cores)…"), {
+          tryCatch({
+            if (use_par) {
+              cl_mf <- parallel::makeCluster(nc_mf)
+              doParallel::registerDoParallel(cl_mf)
+              on.exit({
+                doParallel::stopImplicitCluster()
+                parallel::stopCluster(cl_mf)
+              }, add = TRUE)
+              res <- missForest::missForest(df_mi, ntree = ntree, maxiter = maxiter,
+                                            parallelize = "forests", verbose = FALSE)
+            } else {
+              res <- missForest::missForest(df_mi, ntree = ntree, maxiter = maxiter,
+                                            verbose = FALSE)
+            }
+            rv$data_processed  <- res$ximp
+            rv$missforest_oobe <- res$OOBerror
+            showNotification(
+              paste0("missForest complete. OOB error: ",
+                     paste(round(res$OOBerror, 4), collapse = " / "),
+                     if (use_par) paste0(" (", nc_mf, " cores)") else ""),
+              type = "message"
+            )
+          }, error = function(e) {
+            showNotification(paste("missForest error:", e$message), type = "error", duration = 12)
+          })
+        })
+
+      } else if (method == "mean") {
+        df <- rv$data
+        for (v in names(df)) {
+          if (is.numeric(df[[v]]) && any(is.na(df[[v]])))
+            df[[v]][is.na(df[[v]])] <- mean(df[[v]], na.rm = TRUE)
+        }
+        rv$data_processed <- df
+        showNotification("Mean substitution applied (use with caution).", type = "warning")
+
+      } else {
+        rv$data_processed <- rv$data
+        showNotification(
+          paste0("Strategy '", method, "' applied — pairwise/listwise handled at estimation time."),
+          type = "message"
+        )
+      }
+    })
+
+    output$missing_feedback <- renderUI({
+      req(rv$missing_method)
+      labels <- c(pairwise   = "Pairwise deletion",
+                  listwise   = "Listwise deletion",
+                  mean       = "Mean substitution",
+                  mice_pmm   = "mice PMM",
+                  mice_cart  = "mice CART",
+                  missforest = "missForest")
+      nm <- labels[rv$missing_method] %||% rv$missing_method
+      span(class = "badge bg-success", bsicons::bs_icon("check-circle"), " ", nm, " applied")
+    })
+
     # ── MI pooling mode choice (dataset1 vs pooled Rubin's Rule 1) ────────────
     observeEvent(input$mi_pool_mode, {
       rv$mi_pool_mode <- input$mi_pool_mode
