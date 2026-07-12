@@ -440,9 +440,88 @@ stabilityServer <- function(id, rv) {
       }
       print(p)
     }
+
+    output$ci_plot <- renderPlot({
+      b <- boot_accuracy()
+      req(b)
+      draw_ci_plot(b,
+        show_only_nonzero = isTRUE(input$show_only_nonzero),
+        text_size         = input$ci_plot_width %||% 10,
+        show_point        = isTRUE(input$show_sig_points %||% TRUE),
+        show_bar          = isTRUE(input$show_mean_bar   %||% TRUE),
+        show_ci           = isTRUE(input$show_ci_bars    %||% TRUE)
+      )
+    }, height = function() {
+      b <- boot_accuracy()
+      if (is.null(b)) return(500)
+      summ <- tryCatch(summary(b), error = function(e) NULL)
+      if (is.null(summ)) return(500)
+      n <- nrow(summ[!is.na(summ[["mean"]]) & abs(summ[["mean"]]) > 1e-6, , drop = FALSE])
+      max(500, n * 16 + 80)
+    })
+
+    output$dl_ci_png <- downloadHandler(
+      filename = function() paste0("edge_accuracy_", Sys.Date(), ".png"),
+      content  = function(file) {
+        b <- boot_accuracy()
+        req(b)
+        grDevices::png(file, width = 12, height = 10, units = "in", res = 300)
+        draw_ci_plot(b,
+          show_only_nonzero = isTRUE(input$show_only_nonzero),
+          text_size         = 11,
+          show_point        = isTRUE(input$show_sig_points %||% TRUE),
+          show_bar          = isTRUE(input$show_mean_bar   %||% TRUE),
+          show_ci           = isTRUE(input$show_ci_bars    %||% TRUE)
+        )
+        grDevices::dev.off()
+      }
+    )
     output$dl_ci_csv <- downloadHandler(
       filename = function() paste0("edge_accuracy_", Sys.Date(), ".csv"),
       content  = function(file) write.csv(summary(boot_accuracy()), file, row.names = FALSE)
+    )
+
+    # ── Edge difference tests ─────────────────────────────────────────────────
+    output$diff_test_ui <- renderUI({
+      b <- boot_accuracy()
+      if (is.null(b)) {
+        return(div(class = "alert alert-warning",
+                   "Run the Edge Accuracy bootstrap first (Tab 1)."))
+      }
+      tagList(
+        div(class = "mb-3 text-muted small",
+            "Heatmap below shows which pairs of edges differ significantly. ",
+            tags$b("Black = significant difference"), "; grey = no significant difference. ",
+            "The colour gradient on the diagonal reflects CI width (not significance). ",
+            "Only edges present (non-zero) in the sample are tested."),
+        plotOutput(ns("diff_plot"), height = "500px"),
+        downloadButton(ns("dl_diff_png"), "Download",
+                       class = "btn-sm btn-outline-secondary mt-2")
+      )
+    })
+
+    output$diff_plot <- renderPlot({
+      b <- boot_accuracy()
+      req(b)
+      withProgress(message = "Computing edge differences...", value = 0.5, {
+        tryCatch(
+          plot(b, plot = "difference", onlyNonZero = TRUE, order = "sample"),
+          error = function(e) {
+            plot.new(); text(0.5, 0.5, "Difference plot failed.", cex = 1.2)
+          }
+        )
+        setProgress(1)
+      })
+    })
+
+    output$dl_diff_png <- downloadHandler(
+      filename = function() paste0("edge_differences_", Sys.Date(), ".png"),
+      content  = function(file) {
+        req(boot_accuracy())
+        grDevices::png(file, width = 10, height = 9, units = "in", res = 300)
+        plot(boot_accuracy(), plot = "difference", onlyNonZero = TRUE)
+        grDevices::dev.off()
+      }
     )
 
     # ── Case-dropping progress timer ─────────────────────────────────────────
@@ -450,11 +529,163 @@ stabilityServer <- function(id, rv) {
     stab_start_time <- reactiveVal(NULL)
     stab_timer      <- reactiveTimer(1500)
 
+    output$stab_progress_ui <- renderUI({
+      stab_timer()
+      if (!stab_running()) return(NULL)
+      t_start <- stab_start_time()
+      if (is.null(t_start)) return(NULL)
+      elapsed <- round(as.numeric(difftime(Sys.time(), t_start, units = "secs")))
+      div(
+        class = "alert alert-info d-flex align-items-center gap-2 py-2 mt-2",
+        tags$span(class = "spinner-border spinner-border-sm flex-shrink-0"),
+        div(
+          tags$b("Stability bootstrap running"),
+          tags$span(class = "ms-2 text-muted small",
+                    sprintf("%ds elapsed", elapsed)),
+          div(class = "progress mt-1", style = "height:3px;",
+              div(class = "progress-bar progress-bar-striped progress-bar-animated bg-info",
+                  role  = "progressbar", style = "width:100%;"))
+        )
+      )
+    })
+
     # ── Run case-dropping stability ───────────────────────────────────────────
     boot_stability  <- reactiveVal(NULL)
     stab_error_diag <- reactiveVal(NULL)
 
+    observeEvent(input$run_stability, {
+      req(rv$network_object)
+      net_obj    <- rv$network_object
+      n_boots    <- input$n_boots_stab
+      n_cores    <- rv$n_cores %||% 1L
+      stab_stats <- input$stab_measures
+
+      shinyjs::disable("run_stability")
+      stab_running(TRUE)
+      stab_start_time(Sys.time())
+      stab_error_diag(NULL)
+      showNotification("Case-dropping bootstrap running — this may take several minutes.",
+                       id = "boot_stab_msg", duration = NULL, type = "message")
+
+      future({
+        boot <- bootnet::bootnet(
+          net_obj,
+          nBoots     = n_boots,
+          nCores     = n_cores,
+          type       = "case",
+          statistics = stab_stats,
+          verbose    = FALSE
+        )
+        cs <- tryCatch(
+          bootnet::corStability(boot, verbose = FALSE),
+          error = function(e) NULL
+        )
+        list(boot = boot, cs = cs)
+      }, seed = TRUE) %...>% (function(result) {
+        removeNotification("boot_stab_msg")
+        boot_stability(result$boot)
+        rv$boot_stability    <- result$boot
+        rv$cs_coefficients   <- result$cs
+        rv$stability_est_id  <- rv$estimation_id %||% 0L
+        stab_running(FALSE)
+        stab_start_time(NULL)
+        shinyjs::enable("run_stability")
+        showNotification("Case-dropping bootstrap complete.", type = "message")
+      }) %...!% (function(e) {
+        removeNotification("boot_stab_msg")
+        stab_running(FALSE)
+        stab_start_time(NULL)
+        shinyjs::enable("run_stability")
+        stab_error_diag(diagnose_bootstrap_failure(net_obj, conditionMessage(e)))
+        showNotification(paste("Stability bootstrap error:", conditionMessage(e)), type = "error", duration = NULL)
+      })
+      NULL
+    })
+
     output$boot_error_diag_stab <- renderUI({ stab_error_diag() })
+
+    output$stability_run_status <- renderUI({
+      if (is.null(boot_stability())) {
+        div(class = "text-muted small mt-2", "Not run yet.")
+      } else {
+        div(class = "alert alert-success small mt-2 p-2",
+            icon("check"), " Stability bootstrap complete.")
+      }
+    })
+
+    output$cs_dashboard <- renderUI({
+      cs <- rv$cs_coefficients
+      if (is.null(cs)) return(NULL)
+
+      badge_items <- lapply(names(cs), function(m) {
+        div(class = "mb-2",
+            tags$b(m, ": "),
+            stability_badge(cs[[m]]),
+            tags$br(),
+            tags$small(class = "text-muted",
+                        cs_interpretation(cs[[m]]))
+        )
+      })
+
+      div(
+        class = "alert alert-secondary p-3",
+        tags$h6(tags$b("CS-Coefficients (Correlation Stability)")),
+        badge_items,
+        tags$hr(class = "my-2"),
+        tags$small(class = "text-muted",
+                   "CS ≥ 0.50: Excellent | CS 0.25–0.50: Adequate | CS < 0.25: Do not interpret")
+      )
+    })
+
+    output$stability_plot <- renderPlot({
+      b <- boot_stability()
+      req(b)
+      measures <- input$stab_measures
+      color_map <- c(
+        strength            = input$col_strength  %||% "#2980b9",
+        expectedInfluence   = input$col_ei        %||% "#27ae60",
+        betweenness         = input$col_between   %||% "#e74c3c",
+        closeness           = input$col_close     %||% "#8e44ad"
+      )
+      custom_colors <- color_map[intersect(names(color_map), measures)]
+      tryCatch({
+        p <- plot(b, statistics = measures)
+        if (inherits(p, "ggplot")) {
+          print(p + ggplot2::scale_color_manual(values = custom_colors))
+        } else {
+          print(p)
+        }
+      }, error = function(e) {
+        plot.new(); text(0.5, 0.5, "Stability plot failed.", cex = 1.2)
+      })
+    })
+
+    output$dl_stab_png <- downloadHandler(
+      filename = function() paste0("centrality_stability_", Sys.Date(), ".png"),
+      content  = function(file) {
+        req(boot_stability())
+        measures <- input$stab_measures
+        color_map <- c(
+          strength          = input$col_strength  %||% "#2980b9",
+          expectedInfluence = input$col_ei        %||% "#27ae60",
+          betweenness       = input$col_between   %||% "#e74c3c",
+          closeness         = input$col_close     %||% "#8e44ad"
+        )
+        custom_colors <- color_map[intersect(names(color_map), measures)]
+        grDevices::png(file, width = 10, height = 7, units = "in", res = 300)
+        tryCatch({
+          p <- plot(boot_stability(), statistics = measures)
+          if (inherits(p, "ggplot")) {
+            print(p + ggplot2::scale_color_manual(values = custom_colors))
+          } else {
+            print(p)
+          }
+        }, error = function(e) {
+          plot.new(); text(0.5, 0.5, "Stability plot failed.", cex = 1.2)
+        })
+        grDevices::dev.off()
+      }
+    )
   }
   )
 }
