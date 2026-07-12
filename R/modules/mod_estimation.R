@@ -543,10 +543,154 @@ estimationServer <- function(id, rv) {
         })
 
         incProgress(0.4, message = "Finalising…")
+
+        if (!is.null(result)) {
+          rv$mi_pooled_sd <- NULL
+
+          # ── Multiple-imputation pooling (Rubin's Rule 1) ────────────────────
+          # Only supported for EBICglasso: estimate one network per imputed
+          # dataset with identical settings, then average edge weights across
+          # them. The Dataset-1 `result` object is kept as the carrier (its
+          # $data is what Step 5 Stability resamples from) — only its $graph
+          # is overwritten with the pooled matrix.
+          use_pooling <- isTRUE(rv$mi_pool_mode == "pooled") &&
+            input$method == "ebicglasso" &&
+            !is.null(rv$mice_imp_list) && length(rv$mice_imp_list) >= 2
+
+          if (use_pooling) {
+            incProgress(0.05, message = "Pooling across imputed datasets…")
+            imp_list <- rv$mice_imp_list
+            mats <- lapply(imp_list, function(d) {
+              d <- d[, intersect(colnames(df), colnames(d)), drop = FALSE]
+              tryCatch({
+                net_i <- bootnet::estimateNetwork(
+                  d, default = "EBICglasso", corMethod = input$cor_type_ebic,
+                  tuning = input$gamma, nlambda = input$nlambda, verbose = FALSE
+                )
+                as.matrix(net_i$graph)
+              }, error = function(e) NULL)
+            })
+            mats <- Filter(Negate(is.null), mats)
+
+            if (length(mats) >= 2) {
+              pooled <- Reduce("+", mats) / length(mats)
+              arr    <- array(unlist(mats), dim = c(dim(mats[[1]]), length(mats)))
+              dimnames(pooled) <- dimnames(mats[[1]])
+              result$graph    <- pooled
+              rv$mi_pooled_sd <- apply(arr, 1:2, sd)
+              showNotification(
+                sprintf("Pooled network estimated across %d imputed datasets (Rubin's Rule 1: mean edge weight). Step 5 Stability will still resample from Dataset 1.", length(mats)),
+                type = "message", duration = 10
+              )
+            } else {
+              showNotification(
+                "Pooling failed — fewer than 2 imputed networks estimated successfully. Using Dataset 1 only.",
+                type = "warning", duration = 10
+              )
+            }
+          }
+
+          rv$network_object <- result
+          rv$weight_matrix  <- extract_weight_matrix(result, input$method)
+          rv$node_names     <- sapply(colnames(df), function(v) {
+            lbl <- if (!is.null(rv$var_manifest)) rv$var_manifest[[v]]$label %||% v else v
+            if (is.null(lbl) || nchar(trimws(as.character(lbl))) == 0) v else as.character(lbl)
+          })
+          rv$estimation_params <- list(
+            method   = input$method,
+            gamma    = input$gamma %||% NA,
+            cor_type = input$cor_type_ebic %||% NA,
+            nlambda  = input$nlambda %||% NA,
+            n        = nrow(df),
+            p        = ncol(df),
+            pooled   = use_pooling && !is.null(rv$mi_pooled_sd)
+          )
+          # Increment estimation_id so downstream modules can detect stale results
+          rv$estimation_id <- (rv$estimation_id %||% 0L) + 1L
+          showNotification("Network estimated successfully!", type = "message")
+        }
+      })
+    })
+
+    # ── Estimation status ─────────────────────────────────────────────────────
+    output$estimation_status <- renderUI({
+      if (is.null(rv$network_object)) {
+        div(class = "alert alert-secondary mb-0",
+            bsicons::bs_icon("hourglass"), " Network not yet estimated.")
+      } else {
+        p  <- rv$estimation_params
+        wm <- rv$weight_matrix
+        n_edges <- if (!is.null(wm)) sum(wm != 0, na.rm = TRUE) / 2 else "?"
+        tagList(
+          div(
+            class = "alert alert-success mb-0",
+            bsicons::bs_icon("check-circle"), tags$b(" Network estimated"),
+            tags$br(),
+            tags$small(
+              "Method: ", p$method, " | N = ", p$n, " | p = ", p$p,
+              " | Edges: ", n_edges,
+              if (isTRUE(p$pooled)) tags$span(class = "badge bg-info ms-1", "Pooled (Rubin's Rule 1)")
+            )
+          ),
+          next_step_card("Visualise Network", "visualize",
+                         "Explore your network graph and adjust layout, node size, and edge thickness.")
+        )
       }
-      )
-    }
+    })
+
+  })
+}
+
+# ── Helpers ───────────────────────────────────────────────────────────────────
+
+extract_weight_matrix <- function(result, method) {
+  tryCatch({
+    switch(method,
+      ebicglasso = as.matrix(result$graph),
+      pcor       = as.matrix(result$graph),
+      cor        = as.matrix(result$graph),
+      ising      = {
+        if (!is.null(result$weiadj)) as.matrix(result$weiadj)
+        else if (!is.null(result$graph)) as.matrix(result$graph)
+        else matrix(0)
+      },
+      mgm = {
+        wadj <- result$pairwise$wadj
+        (wadj + t(wadj)) / 2
+      },
+      bggm = {
+        sel <- BGGM::select(result)
+        as.matrix(sel$pcor_mat_zero)
+      },
+      matrix(0)
     )
-  }
+  }, error = function(e) matrix(0))
+}
+
+method_card <- function(title, plain, when_yes, when_no, refs, debate = NULL) {
+  ref_links <- lapply(seq_along(refs), function(i) {
+    r <- refs[[i]]
+    tagList(
+      tags$a(r[1], href = r[2], target = "_blank"),
+      if (i < length(refs)) tags$span("; ")
+    )
+  })
+  div(
+    class = "p-3 border rounded bg-light",
+    tags$h6(tags$b(title)),
+    tags$p(class = "small text-secondary mb-2", plain),
+    div(class = "small mb-1",
+      tags$span(class = "badge bg-success me-1", "Use when"), when_yes),
+    div(class = "small mb-2",
+      tags$span(class = "badge bg-danger me-1", "Avoid when"), when_no),
+    if (!is.null(debate))
+      div(class = "alert alert-warning py-2 px-2 mb-2 small",
+          tags$i(class = "bi bi-flag-fill me-1"),
+          tags$b("Active debate: "), debate),
+    div(class = "small text-muted",
+      tags$b("References: "),
+      do.call(tagList, ref_links)
+    )
   )
 }
+
