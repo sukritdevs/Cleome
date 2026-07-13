@@ -447,11 +447,243 @@ comparisonServer <- function(id, rv) {
 
           # ── Multi-group (N groups) ───────────────────────────────────────────
           } else if (type == "multigroup") {
+            req(input$multi_group_var, input$multi_group_var != "none")
+            df_net <- get_net_cols(df_full)
+            gv     <- df_full[[input$multi_group_var]]
+            lvs    <- sort(unique(na.omit(gv)))
+
+            if (length(lvs) < 2) {
+              showNotification("Need at least 2 group levels.", type = "error", duration = NULL)
+              return()
+            }
+            if (length(lvs) > 10) {
+              showNotification("Too many group levels (> 10). Please choose a variable with fewer categories.", type = "error", duration = NULL)
+              return()
+            }
+
+            mats  <- list()
+            datas <- list()
+            for (i in seq_along(lvs)) {
+              lv <- lvs[i]
+              g  <- df_net[!is.na(gv) & gv == lv, , drop = FALSE]
+              if (nrow(g) < 10) {
+                showNotification(sprintf("Group '%s' has < 10 observations — skipping.", lv), type = "warning")
+                next
+              }
+              incProgress((i - 0.5) / length(lvs) * 0.8,
+                          message = sprintf("Estimating network for '%s' (%d/%d)…", lv, i, length(lvs)))
+              n_obj <- tryCatch(
+                bootnet::estimateNetwork(g, default = "EBICglasso", tuning = gamma, verbose = FALSE),
+                error = function(e) {
+                  showNotification(sprintf("Failed for group '%s': %s", lv, e$message), type = "warning")
+                  NULL
+                }
+              )
+              if (!is.null(n_obj)) {
+                mats[[as.character(lv)]]  <- n_obj$graph
+                datas[[as.character(lv)]] <- g
+              }
+            }
+
+            if (length(mats) < 2) {
+              showNotification("At least 2 groups need sufficient data (≥ 10 obs).", type = "error", duration = NULL)
+              return()
+            }
+
+            net_matrices_multi(mats)
+            raw_data_multi(datas)
+            group_labels_multi(names(mats))
+            # Also populate A/B for any downstream code that uses them
+            net_matrix_A(mats[[1]]); net_matrix_B(mats[[2]])
+            raw_data_A(datas[[1]]); raw_data_B(datas[[2]])
+            label_A(names(mats)[1]); label_B(names(mats)[2])
+
+          # ── Cross-dataset ────────────────────────────────────────────────────
+          } else if (type == "cross") {
+            req(input$file_b)
+            df_a <- get_net_cols(df_full)
+            df_b <- tryCatch(as.data.frame(rio::import(input$file_b$datapath)),
+                             error = function(e) { showNotification(paste("Cannot read second file:", e$message), type = "error", duration = NULL); NULL })
+            req(!is.null(df_b))
+            shared <- intersect(colnames(df_a), colnames(df_b))
+            if (length(shared) < 3) { showNotification("Fewer than 3 shared variables.", type = "error", duration = NULL); return() }
+            g1 <- df_a[, shared, drop = FALSE]
+            g2 <- as.data.frame(df_b)[, shared, drop = FALSE]
+            g2 <- g2[, sapply(g2, is.numeric), drop = FALSE]
+            g1 <- g1[, colnames(g2), drop = FALSE]
+            incProgress(0.2, "Estimating network A (current data)…")
+            nA <- bootnet::estimateNetwork(g1, default = "EBICglasso", tuning = gamma, verbose = FALSE)
+            incProgress(0.5, "Estimating network B (uploaded data)…")
+            nB <- bootnet::estimateNetwork(g2, default = "EBICglasso", tuning = gamma, verbose = FALSE)
+            net_matrix_A(nA$graph); net_matrix_B(nB$graph)
+            raw_data_A(g1); raw_data_B(g2)
+            label_A("Dataset A (current)"); label_B(paste0("Dataset B (", input$file_b$name, ")"))
+
+          # ── Sub-network ──────────────────────────────────────────────────────
+          } else if (type == "subnet") {
+            req(input$subnet_a, input$subnet_b)
+            df_net <- get_net_cols(df_full)
+            vars_a <- intersect(input$subnet_a, colnames(df_net))
+            vars_b <- intersect(input$subnet_b, colnames(df_net))
+            if (length(vars_a) < 3 || length(vars_b) < 3) { showNotification("Each sub-network needs ≥ 3 numeric variables.", type = "error", duration = NULL); return() }
+            incProgress(0.2, "Estimating sub-network A…")
+            nA <- bootnet::estimateNetwork(df_net[, vars_a, drop = FALSE], default = "EBICglasso", tuning = gamma, verbose = FALSE)
+            incProgress(0.5, "Estimating sub-network B…")
+            nB <- bootnet::estimateNetwork(df_net[, vars_b, drop = FALSE], default = "EBICglasso", tuning = gamma, verbose = FALSE)
+            net_matrix_A(nA$graph); net_matrix_B(nB$graph)
+            raw_data_A(df_net[, vars_a, drop = FALSE]); raw_data_B(df_net[, vars_b, drop = FALSE])
+            label_A(paste0("Sub-network A (", length(vars_a), " vars)"))
+            label_B(paste0("Sub-network B (", length(vars_b), " vars)"))
+          }
+
+          incProgress(0.8, "Networks ready")
+
+          # ── NCT (2-group only: within-sample split or cross-dataset) ────────
+          if (isTRUE(input$do_nct) && type %in% c("within", "cross") &&
+              requireNamespace("NetworkComparisonTest", quietly = TRUE)) {
+            incProgress(0.85, "Running NCT (this may take a minute)…")
+            clean_nct <- function(df) { df <- df[complete.cases(df), , drop = FALSE]; df[apply(df, 1, function(r) all(is.finite(r))), , drop = FALSE] }
+            nct_d1 <- clean_nct(raw_data_A()); nct_d2 <- clean_nct(raw_data_B())
+            if (nrow(nct_d1) < 10 || nrow(nct_d2) < 10) {
+              showNotification("Too few complete cases for NCT (need ≥ 10 per group).", type = "error", duration = NULL)
+            } else {
+              if (nrow(nct_d1) < nrow(raw_data_A()) || nrow(nct_d2) < nrow(raw_data_B()))
+                showNotification(sprintf("NCT: removed rows with missing/infinite values (%d→%d; %d→%d).",
+                                         nrow(raw_data_A()), nrow(nct_d1), nrow(raw_data_B()), nrow(nct_d2)),
+                                 type = "warning", duration = 8)
+              res <- tryCatch(
+                NetworkComparisonTest::NCT(nct_d1, nct_d2, gamma = gamma,
+                                           it = 1000, binary.data = FALSE,
+                                           test.edges = TRUE, edges = "all",
+                                           p.adjust.methods = "holm", progressbar = FALSE),
+                error = function(e) { showNotification(paste("NCT error:", e$message), type = "error", duration = NULL); NULL }
+              )
+              nct_res(res)
+            }
+          }
+
+          # ── Bridge centrality comparison (2-group only) ─────────────────────
+          if (isTRUE(input$do_bridge_compare) && type %in% c("within", "cross") &&
+              requireNamespace("networktools", quietly = TRUE)) {
+
+            comm <- map_communities_to_nodes(colnames(net_matrix_A()))
+
+            if (is.null(comm)) {
+              showNotification(
+                "Bridge comparison skipped — Step 7 community membership doesn't align with this comparison's variables. Re-run Step 7 on the full variable set first.",
+                type = "warning", duration = 10
+              )
+            } else {
+              nboot <- input$bc_nboot %||% 250
+              nperm <- input$bc_nperm %||% 500
+              nc    <- rv$n_cores %||% 1L
+
+              clean_bc <- function(df) { df <- df[complete.cases(df), , drop = FALSE]; df[apply(df, 1, function(r) all(is.finite(r))), , drop = FALSE] }
+              dA <- clean_bc(raw_data_A()); dB <- clean_bc(raw_data_B())
+
+              if (nrow(dA) < 20 || nrow(dB) < 20) {
+                showNotification("Bridge comparison skipped — need ≥ 20 complete cases per group.", type = "error", duration = NULL)
+              } else {
+                incProgress(0.85, "Bootstrapping bridge centrality (group A)…")
+                bootA <- bridge_boot_group(dA, comm, gamma, nboot, nc)
+                incProgress(0.05, "Bootstrapping bridge centrality (group B)…")
+                bootB <- bridge_boot_group(dB, comm, gamma, nboot, nc)
+
+                if (is.null(bootA) || is.null(bootB)) {
+                  showNotification("Bridge comparison failed — could not estimate bridge centrality for one or both groups.", type = "error", duration = NULL)
+                } else {
+                  incProgress(0.05, sprintf("Permutation test (%d shuffles)…", nperm))
+                  perm <- bridge_permutation_test(dA, dB, comm, gamma, nperm, nc)
+
+                  nodes    <- rownames(bootA$point)
+                  measures <- colnames(bootA$point)
+                  obs_diff <- bootA$point - bootB$point   # nodes x measures
+
+                  if (!is.null(perm) && perm$n_ok >= 20) {
+                    p_raw <- matrix(NA_real_, length(nodes), length(measures), dimnames = list(nodes, measures))
+                    for (mi in seq_along(measures)) {
+                      for (j in seq_along(nodes)) {
+                        null_j <- perm$diffs[j, mi, ]
+                        p_raw[j, mi] <- (1 + sum(abs(null_j) >= abs(obs_diff[j, mi]), na.rm = TRUE)) / (sum(!is.na(null_j)) + 1)
+                      }
+                    }
+                    p_holm <- apply(p_raw, 2, p.adjust, method = "holm")
+                    dimnames(p_holm) <- dimnames(p_raw)
+                  } else {
+                    p_raw  <- matrix(NA_real_, length(nodes), length(measures), dimnames = list(nodes, measures))
+                    p_holm <- p_raw
+                    showNotification("Permutation test failed for most shuffles — group-difference p-values unavailable (bootstrap CIs above are still valid).", type = "warning", duration = 10)
+                  }
+
+                  bridge_compare_res(list(
+                    measures = measures, nodes = nodes,
+                    labels   = get_net_labels(nodes),
+                    A = bootA, B = bootB, diff = obs_diff,
+                    p_raw = p_raw, p_holm = p_holm,
+                    n_perm_ok = if (!is.null(perm)) perm$n_ok else 0L, n_perm = nperm,
+                    labA = label_A(), labB = label_B()
+                  ))
+                }
+              }
+            }
+          }
 
           networks_ready(TRUE)
           incProgress(1, "Done")
           n_nets <- if (type == "multigroup") length(net_matrices_multi()) else 2
           showNotification(sprintf("Comparison complete — %d network(s) estimated.", n_nets), type = "message")
+
+        }, error = function(e) {
+          showNotification(paste("Comparison error:", e$message), type = "error", duration = NULL)
+        })
+      })
+    })
+
+    # ── Plot settings helper (shared card) ───────────────────────────────────
+    network_settings_card <- function() {
+      card(
+        class = "mb-3 border-0 bg-light",
+        card_body(
+          class = "p-2",
+          tags$b("Plot settings", class = "small d-block mb-2"),
+          layout_columns(
+            col_widths = c(3, 3, 3, 3),
+            sliderInput(ns("vsize"),    "Node size:",   3, 15, 7,   0.5),
+            sliderInput(ns("esize"),    "Edge width:",  1, 10, 4,   0.5),
+            sliderInput(ns("lbl_cex"), "Label size:", 0.3, 1.5, 0.8, 0.1),
+            sliderInput(ns("net_font"), "Font (pt):",   6, 18, 11,  1)
+          ),
+          layout_columns(
+            col_widths = c(3, 3, 3, 3),
+            div(tags$label("+ edge colour", class = "form-label small"),
+                colourpicker::colourInput(ns("pos_col"), NULL, "#2C3E50", showColour = "background")),
+            div(tags$label("– edge colour", class = "form-label small"),
+                colourpicker::colourInput(ns("neg_col"), NULL, "#E74C3C", showColour = "background")),
+            numericInput(ns("export_w"), "Export width (in):",  14, 4, 40, 1),
+            numericInput(ns("export_h"), "Export height (in):",  7, 3, 25, 1)
+          )
+        )
+      )
+    }
+
+    centrality_settings_card <- function() {
+      card(
+        class = "mb-3 border-0 bg-light",
+        card_body(
+          class = "p-2",
+          tags$b("Plot settings", class = "small d-block mb-2"),
+          layout_columns(
+            col_widths = c(3, 3, 3, 3),
+            div(tags$label("Group A colour", class = "form-label small"),
+                colourpicker::colourInput(ns("cent_col_a"), NULL, "#2980b9", showColour = "background")),
+            div(tags$label("Group B colour", class = "form-label small"),
+                colourpicker::colourInput(ns("cent_col_b"), NULL, "#e74c3c", showColour = "background")),
+            sliderInput(ns("cent_font"), "Font size:", 8, 18, 12, 1),
+            numericInput(ns("cent_export_w"), "Export width (in):", 10, 4, 30, 1)
+          )
+        )
+      )
+    }
 
     output$multi_network_plot <- renderPlot({ req(networks_ready()); draw_multi_networks() })
 
@@ -476,13 +708,6 @@ n_size_label <- function(n) {
 
 `%||%` <- function(a, b) if (!is.null(a) && !identical(a, "")) a else b
 
-          }
-        }
-        )
-      }
-      )
-    }
-    )
   }
   )
 }
