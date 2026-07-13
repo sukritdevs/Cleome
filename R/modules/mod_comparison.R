@@ -1179,9 +1179,236 @@ comparisonServer <- function(id, rv) {
     multi_group_palette <- c("#2980b9", "#e74c3c", "#27ae60", "#f39c12",
                               "#8e44ad", "#16a085", "#d35400", "#c0392b", "#1abc9c", "#7f8c8d")
 
+    draw_centrality_plot <- function() {
+      is_multi <- isolate(input$comp_type) == "multigroup"
+      measure  <- input$cent_measure %||% "strength"
+      y_label  <- switch(measure, strength = "Strength (Σ|edges|)", ei = "Expected Influence (Σ edges)",
+                         betweenness = "Betweenness (normalised)", closeness = "Closeness (normalised)", "Centrality")
+      base_sz  <- input$cent_font %||% 12
+
+      if (is_multi) {
+        mats   <- net_matrices_multi()
+        labels <- group_labels_multi()
+        rows   <- do.call(rbind, lapply(seq_along(labels), function(i) {
+          nm    <- labels[i]
+          cents <- compute_centrality(mats[[nm]], measure)
+          data.frame(Node = names(cents), Value = as.numeric(cents), Group = nm, stringsAsFactors = FALSE)
+        }))
+        palette <- multi_group_palette[seq_along(labels)]
+        names(palette) <- labels
+        if (length(labels) >= 1) palette[labels[1]] <- input$cent_col_a %||% palette[labels[1]]
+        if (length(labels) >= 2) palette[labels[2]] <- input$cent_col_b %||% palette[labels[2]]
+
+        ggplot(rows, aes(x = reorder(Node, Value), y = Value, fill = Group)) +
+          geom_col(position = "dodge", alpha = 0.85, width = 0.7) +
+          scale_fill_manual(values = palette) +
+          coord_flip() +
+          labs(x = NULL, y = y_label, title = paste0("Centrality — ", y_label), fill = NULL) +
+          theme_minimal(base_size = base_sz) +
+          theme(legend.position = "top", panel.grid.minor = element_blank())
+
+      } else {
+        req(net_matrix_A(), net_matrix_B())
+        nA <- net_matrix_A(); nB <- net_matrix_B()
+        same_vars <- identical(colnames(nA), colnames(nB))
+        col_a <- input$cent_col_a %||% "#2980b9"
+        col_b <- input$cent_col_b %||% "#e74c3c"
+        cent_A <- compute_centrality(nA, measure)
+        cent_B <- compute_centrality(nB, measure)
+        if (same_vars) {
+          nodes   <- colnames(nA)
+          df_long <- data.frame(
+            Node    = rep(nodes, 2),
+            Network = rep(c(label_A(), label_B()), each = length(nodes)),
+            Value   = c(cent_A, cent_B)
+          )
+          ggplot(df_long, aes(x = reorder(Node, Value), y = Value, fill = Network)) +
+            geom_col(position = "dodge", alpha = 0.85, width = 0.7) +
+            scale_fill_manual(values = setNames(c(col_a, col_b), c(label_A(), label_B()))) +
+            coord_flip() +
+            labs(x = NULL, y = y_label,
+                 title = paste0("Centrality Comparison — ", y_label), fill = NULL) +
+            theme_minimal(base_size = base_sz) +
+            theme(legend.position = "top", panel.grid.minor = element_blank())
+        } else {
+          pA <- ggplot(data.frame(Node = names(cent_A), Value = cent_A), aes(x = reorder(Node, Value), y = Value)) +
+            geom_col(fill = col_a, alpha = 0.85) + coord_flip() +
+            labs(x = NULL, y = y_label, title = label_A()) + theme_minimal(base_size = base_sz)
+          pB <- ggplot(data.frame(Node = names(cent_B), Value = cent_B), aes(x = reorder(Node, Value), y = Value)) +
+            geom_col(fill = col_b, alpha = 0.85) + coord_flip() +
+            labs(x = NULL, y = y_label, title = label_B()) + theme_minimal(base_size = base_sz)
+          patchwork::wrap_plots(pA, pB, ncol = 2)
+        }
+      }
+    }
+
     output$centrality_comparison_plot <- renderPlot({ req(networks_ready()); draw_centrality_plot() })
 
+    output$dl_centrality_png <- downloadHandler(
+      filename = function() paste0("centrality_comparison_", Sys.Date(), ".png"),
+      content  = function(file) {
+        w <- input$cent_export_w %||% 10
+        grDevices::png(file, width = w, height = 6, units = "in", res = 300)
+        print(draw_centrality_plot()); grDevices::dev.off()
+      }
+    )
+    output$dl_centrality_csv <- downloadHandler(
+      filename = function() paste0("centrality_comparison_", Sys.Date(), ".csv"),
+      content  = function(file) {
+        is_multi <- isolate(input$comp_type) == "multigroup"
+        measure  <- input$cent_measure %||% "strength"
+        if (is_multi) {
+          mats   <- net_matrices_multi(); labels <- group_labels_multi()
+          rows   <- do.call(rbind, lapply(labels, function(nm) {
+            cents <- compute_centrality(mats[[nm]], measure)
+            data.frame(Group = nm, Node = names(cents), Value = round(as.numeric(cents), 4))
+          }))
+          write.csv(rows, file, row.names = FALSE)
+        } else {
+          req(net_matrix_A(), net_matrix_B())
+          cA <- compute_centrality(net_matrix_A(), measure)
+          cB <- compute_centrality(net_matrix_B(), measure)
+          write.csv(data.frame(Node = names(cA), A = round(cA, 4), B = round(cB, 4)), file, row.names = FALSE)
+        }
+      }
+    )
+
+    # ── Multi-group bridge tab ────────────────────────────────────────────────
+    output$multi_bridge_ui <- renderUI({
+      if (is.null(rv$community_membership)) {
+        return(div(class = "alert alert-warning",
+                   bsicons::bs_icon("exclamation-triangle"),
+                   " Community detection (Step 7) must be run first — bridge centrality requires community membership assignments.",
+                   tags$br(),
+                   tags$small(class = "text-muted mt-1 d-block",
+                              "Run Step 7, then return here and click Run Comparison again.")))
+      }
+      mats   <- net_matrices_multi()
+      labels <- group_labels_multi()
+      if (length(mats) == 0) return(div(class = "text-muted p-3", "Run the multi-group comparison first."))
+
+      if (!requireNamespace("networktools", quietly = TRUE)) {
+        return(div(class = "alert alert-warning",
+                   "Install the ", tags$code("networktools"), " package to compute bridge centrality."))
+      }
+
+      tagList(
+        div(class = "alert alert-light border mb-3 small",
+            tags$b("Bridge centrality "), "measures how strongly each node connects to nodes outside its community. ",
+            "Values are computed per group using the community structure from Step 7. ",
+            "Comparisons should be made cautiously — community membership may differ across groups in practice. ",
+            tags$a("Jones, Ma & McNally (2021)", href = REFS$jones_bridge[2], target = "_blank"), "."),
+        selectInput(ns("bridge_measure"), "Bridge measure:",
+                    choices = BRIDGE_MEASURES,
+                    selected = "Bridge Strength"),
+        plotOutput(ns("multi_bridge_plot"), height = "400px"),
+        div(class = "mt-2",
+            downloadButton(ns("dl_bridge_png"), "PNG", class = "btn-sm btn-outline-secondary"))
+      )
+    })
+
+    draw_multi_bridge <- function() {
+      req(rv$community_membership)
+      mats   <- net_matrices_multi()
+      labels <- group_labels_multi()
+      measure <- input$bridge_measure %||% "Bridge Strength"
+      comm   <- rv$community_membership
+
+      rows <- do.call(rbind, lapply(labels, function(nm) {
+        mat  <- mats[[nm]]
+        nds  <- colnames(mat)
+        comm_sub <- map_communities_to_nodes(nds) %||% comm[seq_len(min(length(comm), length(nds)))]
+        br <- tryCatch(
+          networktools::bridge(mat, communities = comm_sub, useCommunities = "all", directed = FALSE),
+          error = function(e) NULL
+        )
+        if (is.null(br)) return(NULL)
+        vals <- tryCatch(as.numeric(br[[measure]]), error = function(e) NULL)
+        if (is.null(vals) || length(vals) != length(nds)) return(NULL)
+        data.frame(Node = nds, Value = vals, Group = nm, stringsAsFactors = FALSE)
+      }))
+
+      if (is.null(rows) || nrow(rows) == 0) {
+        plot.new(); text(0.5, 0.5, "Bridge centrality could not be computed.", cex = 1.2); return()
+      }
+
+      palette <- multi_group_palette[seq_along(labels)]
+      names(palette) <- labels
+      if (length(labels) >= 1) palette[labels[1]] <- input$cent_col_a %||% palette[labels[1]]
+      if (length(labels) >= 2) palette[labels[2]] <- input$cent_col_b %||% palette[labels[2]]
+
+      ggplot(rows, aes(x = reorder(Node, Value), y = Value, fill = Group)) +
+        geom_col(position = "dodge", alpha = 0.85, width = 0.7) +
+        scale_fill_manual(values = palette) +
+        coord_flip() +
+        labs(x = NULL, y = measure, title = paste0("Bridge Centrality — ", measure), fill = NULL) +
+        theme_minimal(base_size = input$cent_font %||% 12) +
+        theme(legend.position = "top", panel.grid.minor = element_blank())
+    }
+
     output$multi_bridge_plot <- renderPlot({ req(networks_ready()); draw_multi_bridge() })
+
+    output$dl_bridge_png <- downloadHandler(
+      filename = function() paste0("bridge_comparison_", Sys.Date(), ".png"),
+      content  = function(file) {
+        grDevices::png(file, width = input$cent_export_w %||% 10, height = 6, units = "in", res = 300)
+        print(draw_multi_bridge()); grDevices::dev.off()
+      }
+    )
+
+    # ── Bridge EI (or other measure) comparison, 2-group ─────────────────────
+    output$bridge_compare_ui <- renderUI({
+      res <- bridge_compare_res()
+      if (!requireNamespace("networktools", quietly = TRUE))
+        return(div(class = "alert alert-warning", "Install the ", tags$code("networktools"), " package to run this comparison."))
+      if (is.null(rv$community_membership))
+        return(div(class = "text-muted p-3", bsicons::bs_icon("info-circle"),
+                   " Run Step 7 (Communities) first to fix a partition, then enable Bridge Comparison in the Methods panel and re-run."))
+      if (is.null(res))
+        return(div(class = "text-muted p-3",
+                   "Bridge comparison was not run. Enable it in the Methods panel and re-run the comparison."))
+
+      measure_sel <- input$bc_view_measure %||% "Bridge Expected Influence (1-step)"
+      if (!measure_sel %in% res$measures) measure_sel <- res$measures[1]
+      n_sig <- sum(res$p_holm[, measure_sel] < 0.05, na.rm = TRUE)
+
+      tagList(
+        selectInput(ns("bc_view_measure"), "Measure to display:",
+                    choices = res$measures, selected = measure_sel, width = "100%"),
+
+        div(class = "alert alert-light border mb-3", style = "font-size:0.85rem;",
+            tags$b("How to read: "), "Each row is one node's selected measure, computed relative to the fixed ",
+            "community partition from Step 7 (same partition applied to both groups). ",
+            "Points show the bootstrap estimate; bars are 95% bootstrap CIs (percentile method). ",
+            tags$b("p (Holm)"), " is a permutation test on the group difference — labels shuffled ",
+            format(res$n_perm, big.mark = ","), " times (", res$n_perm_ok, " succeeded), Holm-corrected across ",
+            length(res$nodes), " nodes, computed separately for each measure. Strength, Betweenness, and both ",
+            "Expected Influence variants (1-step and 2-step) were all computed in this one run — switch the ",
+            "dropdown above to compare them without re-running. ",
+            tags$a(REFS$jones_bridge[1], href = REFS$jones_bridge[2], target = "_blank"), "."),
+
+        layout_columns(col_widths = c(4, 4, 4),
+          value_box(title = sprintf("%s bootstrap", res$labA), value = sprintf("%d / %d OK", res$A$n_ok, res$A$n_boot),
+                    showcase = bsicons::bs_icon("arrow-repeat"), theme = if (res$A$n_ok < res$A$n_boot * 0.75) "warning" else "secondary"),
+          value_box(title = sprintf("%s bootstrap", res$labB), value = sprintf("%d / %d OK", res$B$n_ok, res$B$n_boot),
+                    showcase = bsicons::bs_icon("arrow-repeat"), theme = if (res$B$n_ok < res$B$n_boot * 0.75) "warning" else "secondary"),
+          value_box(title = "Nodes significant (Holm)", value = n_sig,
+                    showcase = bsicons::bs_icon("exclamation-triangle-fill"), theme = if (n_sig > 0) "danger" else "secondary")
+        ),
+
+        if (res$A$n_ok < res$A$n_boot * 0.75 || res$B$n_ok < res$B$n_boot * 0.75)
+          div(class = "alert alert-warning small", bsicons::bs_icon("exclamation-triangle"),
+              " A large share of bootstrap resamples failed for one or both groups — that group's bridge centrality may not replicate reliably within its own resamples (a stability problem independent of the group comparison). Treat its CI/point estimate with caution, especially if it's the smaller group."),
+
+        plotOutput(ns("bridge_compare_plot"), height = paste0(max(300, length(res$nodes) * 28), "px")),
+        div(class = "mt-2 d-flex gap-2",
+            downloadButton(ns("dl_bridge_compare_png"), "PNG", class = "btn-sm btn-outline-secondary"),
+            downloadButton(ns("dl_bridge_compare_csv"), "CSV", class = "btn-sm btn-outline-secondary")),
+
+        card(class = "mt-3", card_header(tags$b("Per-node results")),
+             card_body(class = "p-0", DTOutput(ns("bridge_compare_table"))))
+      )
+    })
 
     output$bridge_compare_plot <- renderPlot({ req(bridge_compare_res()); draw_bridge_compare() })
 
