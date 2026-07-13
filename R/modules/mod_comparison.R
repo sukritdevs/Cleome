@@ -685,6 +685,227 @@ comparisonServer <- function(id, rv) {
       )
     }
 
+    # ── Results panel ─────────────────────────────────────────────────────────
+    output$results_ui <- renderUI({
+      if (!networks_ready())
+        return(div(class = "text-center text-muted p-5 border rounded",
+                   bsicons::bs_icon("graph-up", size = "2em"), tags$br(),
+                   tags$p("Define your comparison on the left and click ", tags$b("Run Comparison"), ".")))
+
+      is_multi <- isolate(input$comp_type) == "multigroup"
+
+      tagList(navset_card_tab(
+
+        # ── Summary ───────────────────────────────────────────────────────────
+        nav_panel("Summary", icon = bsicons::bs_icon("bar-chart"),
+          div(class = "p-3", uiOutput(ns("summary_stats")))
+        ),
+
+        # ── Networks ──────────────────────────────────────────────────────────
+        nav_panel("Networks", icon = bsicons::bs_icon("diagram-3"),
+          div(class = "p-3",
+            network_settings_card(),
+            if (!is_multi) {
+              tagList(
+                div(class = "mb-2 d-flex gap-3 align-items-center flex-wrap",
+                    checkboxInput(ns("same_scale"),    "Same edge weight scale for both", value = TRUE),
+                    checkboxInput(ns("fixed_layout"), "Independent spring layouts", value = TRUE)),
+                plotOutput(ns("side_by_side_plot"), height = "500px"),
+                div(class = "mt-2 d-flex gap-2",
+                    downloadButton(ns("dl_comparison_png"), "PNG 300 DPI", class = "btn-sm btn-outline-secondary"),
+                    downloadButton(ns("dl_comparison_pdf"), "PDF",         class = "btn-sm btn-outline-secondary"))
+              )
+            } else {
+              tagList(
+                div(class = "mb-2 d-flex gap-3 align-items-center flex-wrap",
+                    checkboxInput(ns("same_scale"), "Same edge weight scale across all groups", value = TRUE)),
+                uiOutput(ns("multi_network_plot_ui")),
+                div(class = "mt-2 d-flex gap-2",
+                    downloadButton(ns("dl_multi_png"), "PNG 300 DPI", class = "btn-sm btn-outline-secondary"),
+                    downloadButton(ns("dl_multi_pdf"), "PDF",         class = "btn-sm btn-outline-secondary"))
+              )
+            }
+          )
+        ),
+
+        # ── NCT (2-group only) ────────────────────────────────────────────────
+        if (!is_multi)
+          nav_panel("NCT", icon = bsicons::bs_icon("clipboard-data"),
+            div(class = "p-3", uiOutput(ns("nct_results_ui")))
+          ) else NULL,
+
+        # ── Bridge comparison (2-group only) ──────────────────────────────────
+        if (!is_multi)
+          nav_panel("Bridge Comparison", icon = bsicons::bs_icon("diagram-2"),
+            div(class = "p-3", uiOutput(ns("bridge_compare_ui")))
+          ) else NULL,
+
+        # ── Centrality ────────────────────────────────────────────────────────
+        nav_panel("Centrality", icon = bsicons::bs_icon("star"),
+          div(class = "p-3",
+            centrality_settings_card(),
+            div(class = "mb-3",
+                selectInput(ns("cent_measure"), "Centrality measure:",
+                            choices = c(
+                              "Strength — sum of |edge weights|"               = "strength",
+                              "Expected Influence — signed sum of edge weights" = "ei",
+                              "Betweenness — graph-theoretic (use cautiously)"  = "betweenness",
+                              "Closeness — graph-theoretic (use cautiously)"    = "closeness"
+                            ), selected = "strength", width = "100%"),
+                div(class = "small text-muted mt-1",
+                    bsicons::bs_icon("exclamation-triangle"),
+                    " Betweenness and closeness have poor stability. Prefer Strength or Expected Influence. See ",
+                    tags$a("Bringmann et al. (2019)", href = REFS$bringmann_centrality[2], target = "_blank"), ".")
+            ),
+            uiOutput(ns("centrality_header")),
+            plotOutput(ns("centrality_comparison_plot"), height = "420px"),
+            div(class = "mt-2 d-flex gap-2",
+                downloadButton(ns("dl_centrality_png"), "PNG", class = "btn-sm btn-outline-secondary"),
+                downloadButton(ns("dl_centrality_csv"), "CSV", class = "btn-sm btn-outline-secondary"))
+          )
+        ),
+
+        # ── Bridge (multi-group only) ─────────────────────────────────────────
+        if (is_multi)
+          nav_panel("Bridge Centrality", icon = bsicons::bs_icon("diagram-2"),
+            div(class = "p-3", uiOutput(ns("multi_bridge_ui")))
+          ) else NULL
+
+      ),
+      next_step_card("Reporting & Export", "report",
+                     "Generate your methods paragraph, download all results, and export a reproducibility bundle.")
+      )
+    })
+
+    # ── Summary stats ─────────────────────────────────────────────────────────
+    output$summary_stats <- renderUI({
+      is_multi <- isolate(input$comp_type) == "multigroup"
+      if (is_multi) {
+        mats   <- net_matrices_multi()
+        labels <- group_labels_multi()
+        boxes  <- lapply(labels, function(nm) {
+          mat <- mats[[nm]]
+          upper <- mat[upper.tri(mat)]
+          n_nodes <- ncol(mat)
+          n_edges <- sum(abs(upper) > 1e-6)
+          density <- round(n_edges / (n_nodes * (n_nodes-1)/2), 3)
+          glob_str <- round(sum(abs(upper)), 3)
+          div(class = "border rounded p-2 mb-2",
+              tags$b(nm, class = "d-block mb-1 small"),
+              div(class = "d-flex gap-3 justify-content-around small",
+                  div(tags$span(class = "text-muted", "Nodes"), tags$b(n_nodes)),
+                  div(tags$span(class = "text-muted", "Edges"), tags$b(n_edges)),
+                  div(tags$span(class = "text-muted", "Density"), tags$b(density)),
+                  div(tags$span(class = "text-muted", "Global str."), tags$b(glob_str))
+              ))
+        })
+        div(boxes)
+      } else {
+        req(net_matrix_A(), net_matrix_B())
+        nA <- net_matrix_A(); nB <- net_matrix_B()
+        net_stats <- function(mat, lbl) {
+          upper    <- mat[upper.tri(mat)]
+          n_nodes  <- ncol(mat)
+          n_edges  <- sum(abs(upper) > 1e-6)
+          density  <- round(n_edges / (n_nodes * (n_nodes-1)/2), 3)
+          glob_str <- round(sum(abs(upper)), 3)
+          max_edge <- round(max(abs(upper), na.rm = TRUE), 3)
+          n_pos    <- sum(upper >  1e-6)
+          n_neg    <- sum(upper < -1e-6)
+          div(class = "border rounded p-3",
+              tags$b(lbl, class = "d-block mb-2"),
+              layout_columns(col_widths = c(6, 6),
+                div(class = "text-center border-end", div(class = "text-muted small", "Nodes"), div(class = "fw-bold fs-4", n_nodes)),
+                div(class = "text-center",            div(class = "text-muted small", "Edges"), div(class = "fw-bold fs-4", n_edges))),
+              tags$hr(class = "my-2"),
+              layout_columns(col_widths = c(4, 4, 4),
+                div(class = "text-center", div(class = "text-muted small", "Density"),        div(class = "fw-bold", density)),
+                div(class = "text-center", div(class = "text-muted small", "Global strength"), div(class = "fw-bold", glob_str)),
+                div(class = "text-center", div(class = "text-muted small", "Max |edge|"),      div(class = "fw-bold", max_edge))),
+              div(class = "mt-2 d-flex gap-2 justify-content-center small",
+                  span(class = "text-success", bsicons::bs_icon("circle-fill"), " Positive: ", n_pos),
+                  span(class = "text-danger",  bsicons::bs_icon("circle-fill"), " Negative: ", n_neg)))
+        }
+        layout_columns(col_widths = c(6, 6),
+                        net_stats(nA, label_A()),
+                        net_stats(nB, label_B()))
+      }
+    })
+
+    # ── Helpers ───────────────────────────────────────────────────────────────
+    get_net_labels <- function(col_names) {
+      raw  <- colnames(rv$weight_matrix)
+      lbls <- rv$node_names
+      if (!is.null(raw) && !is.null(lbls) && length(lbls) == length(raw)) {
+        lmap <- setNames(lbls, raw)
+        out  <- lmap[col_names]
+        out[is.na(out)] <- col_names[is.na(out)]
+        out
+      } else col_names
+    }
+
+    get_node_colors <- function(col_names) {
+      mem  <- rv$community_membership
+      lbls <- rv$community_labels
+      cols <- rv$community_colors
+      raw  <- colnames(rv$weight_matrix)
+      if (is.null(mem) || is.null(lbls) || is.null(cols) || is.null(raw)) return(NULL)
+      if (!all(col_names %in% raw)) return(NULL)
+      sapply(col_names, function(nm) {
+        pos <- which(raw == nm)
+        if (length(pos) == 0 || pos[1] > length(mem)) return("#D5D5D5")
+        ci  <- mem[pos[1]]
+        if (ci < 1 || ci > length(lbls)) return("#D5D5D5")
+        cl  <- cols[[ lbls[ci] ]]
+        if (is.null(cl) || is.na(cl)) "#D5D5D5" else cl
+      }, USE.NAMES = FALSE)
+    }
+
+    # Maps Step 7's community membership (a vector aligned to rv$weight_matrix's
+    # column order) onto an arbitrary set of node names by NAME, not position —
+    # required so a fixed a priori partition stays correctly aligned across
+    # differently-ordered/subsetted node sets (e.g. two group networks).
+    # Returns NULL if Step 7 hasn't been run or node names don't all match.
+    map_communities_to_nodes <- function(node_cols) {
+      mem <- rv$community_membership
+      raw <- colnames(rv$weight_matrix)
+      if (is.null(mem) || is.null(raw) || length(mem) != length(raw)) return(NULL)
+      if (!all(node_cols %in% raw)) return(NULL)
+      unname(setNames(mem, raw)[node_cols])
+    }
+
+    net_plot_params <- function() {
+      list(
+        vsize    = input$vsize    %||% 7,
+        esize    = input$esize    %||% 4,
+        lbl_cex  = input$lbl_cex  %||% 0.8,
+        pos_col  = input$pos_col  %||% "#2C3E50",
+        neg_col  = input$neg_col  %||% "#E74C3C",
+        export_w = input$export_w %||% 14,
+        export_h = input$export_h %||% 7
+      )
+    }
+
+    # ── Side-by-side network plot ─────────────────────────────────────────────
+    draw_side_by_side <- function() {
+      req(net_matrix_A(), net_matrix_B())
+      nA <- net_matrix_A(); nB <- net_matrix_B()
+      p  <- net_plot_params()
+      max_w    <- if (isTRUE(input$same_scale)) max(c(abs(nA), abs(nB)), na.rm = TRUE) else NULL
+      lbls_A   <- get_net_labels(colnames(nA)); colors_A <- get_node_colors(colnames(nA))
+      lbls_B   <- get_net_labels(colnames(nB)); colors_B <- get_node_colors(colnames(nB))
+      par(mfrow = c(1, 2), mar = c(1, 1, 3, 1))
+      qgraph::qgraph(nA, layout = "spring", labels = lbls_A, title = label_A(),
+                     maximum = max_w, color = if (!is.null(colors_A)) colors_A else "#D5D5D5",
+                     posCol = p$pos_col, negCol = p$neg_col,
+                     vsize = p$vsize, esize = p$esize, label.cex = p$lbl_cex, mar = c(2,2,3,2))
+      qgraph::qgraph(nB, layout = "spring", labels = lbls_B, title = label_B(),
+                     maximum = max_w, color = if (!is.null(colors_B)) colors_B else "#D5D5D5",
+                     posCol = p$pos_col, negCol = p$neg_col,
+                     vsize = p$vsize, esize = p$esize, label.cex = p$lbl_cex, mar = c(2,2,3,2))
+      par(mfrow = c(1, 1))
+    }
+
     output$multi_network_plot <- renderPlot({ req(networks_ready()); draw_multi_networks() })
 
     output$side_by_side_plot <- renderPlot({ req(networks_ready()); draw_side_by_side() })
