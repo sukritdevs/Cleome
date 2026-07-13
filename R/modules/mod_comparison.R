@@ -906,9 +906,275 @@ comparisonServer <- function(id, rv) {
       par(mfrow = c(1, 1))
     }
 
+    # ── Multi-group network plot ──────────────────────────────────────────────
+    draw_multi_networks <- function() {
+      mats   <- net_matrices_multi()
+      labels <- group_labels_multi()
+      n      <- length(mats)
+      ncols  <- if (n <= 2) 2 else if (n <= 4) 2 else 3
+      nrows  <- ceiling(n / ncols)
+      p      <- net_plot_params()
+      max_w  <- if (isTRUE(input$same_scale))
+        max(sapply(mats, function(m) max(abs(m), na.rm = TRUE)), na.rm = TRUE) else NULL
+      par(mfrow = c(nrows, ncols), mar = c(1, 1, 3, 1))
+      for (nm in labels) {
+        mat  <- mats[[nm]]
+        lbls <- get_net_labels(colnames(mat))
+        cols <- get_node_colors(colnames(mat))
+        qgraph::qgraph(mat, layout = "spring", labels = lbls, title = nm,
+                       maximum = max_w, color = if (!is.null(cols)) cols else "#D5D5D5",
+                       posCol = p$pos_col, negCol = p$neg_col,
+                       vsize = p$vsize, esize = p$esize, label.cex = p$lbl_cex, mar = c(2,2,3,2))
+      }
+      par(mfrow = c(1, 1))
+    }
+
+    output$multi_network_plot_ui <- renderUI({
+      mats <- net_matrices_multi()
+      n    <- length(mats)
+      nrows <- ceiling(n / min(3, n))
+      plotOutput(ns("multi_network_plot"), height = paste0(nrows * 420, "px"))
+    })
+
     output$multi_network_plot <- renderPlot({ req(networks_ready()); draw_multi_networks() })
 
     output$side_by_side_plot <- renderPlot({ req(networks_ready()); draw_side_by_side() })
+
+    output$dl_comparison_png <- downloadHandler(
+      filename = function() paste0("network_comparison_", Sys.Date(), ".png"),
+      content  = function(file) {
+        p <- net_plot_params()
+        grDevices::png(file, width = p$export_w, height = p$export_h, units = "in", res = 300)
+        draw_side_by_side(); grDevices::dev.off()
+      }
+    )
+    output$dl_comparison_pdf <- downloadHandler(
+      filename = function() paste0("network_comparison_", Sys.Date(), ".pdf"),
+      content  = function(file) {
+        p <- net_plot_params()
+        grDevices::pdf(file, width = p$export_w, height = p$export_h)
+        draw_side_by_side(); grDevices::dev.off()
+      }
+    )
+    output$dl_multi_png <- downloadHandler(
+      filename = function() paste0("multigroup_networks_", Sys.Date(), ".png"),
+      content  = function(file) {
+        p <- net_plot_params(); n <- length(net_matrices_multi())
+        nrows <- ceiling(n / min(3, n))
+        grDevices::png(file, width = min(3, n) * 6, height = nrows * 5, units = "in", res = 300)
+        draw_multi_networks(); grDevices::dev.off()
+      }
+    )
+    output$dl_multi_pdf <- downloadHandler(
+      filename = function() paste0("multigroup_networks_", Sys.Date(), ".pdf"),
+      content  = function(file) {
+        n <- length(net_matrices_multi()); nrows <- ceiling(n / min(3, n))
+        grDevices::pdf(file, width = min(3, n) * 6, height = nrows * 5)
+        draw_multi_networks(); grDevices::dev.off()
+      }
+    )
+
+    # ── NCT results ───────────────────────────────────────────────────────────
+    output$nct_results_ui <- renderUI({
+      res <- nct_res()
+      if (!requireNamespace("NetworkComparisonTest", quietly = TRUE))
+        return(div(class = "alert alert-warning",
+                   "Install the ", tags$code("NetworkComparisonTest"), " package to run NCT."))
+      if (is.null(res))
+        return(div(class = "text-muted p-3",
+                   "NCT was not run. Enable it in the Methods panel and re-run the comparison."))
+
+      tagList(
+        div(class = "alert alert-light border mb-3", style = "font-size:0.85rem;",
+            tags$b("How to read: "), "Each row tests a different aspect of network invariance. ",
+            "Significant p-value (< .05) = observed difference is larger than expected by chance under permutation. ",
+            "Holm correction applied to edge-specific tests. ",
+            tags$a("van Borkulo et al. (2022)", href = REFS$van_borkulo_nct[2], target = "_blank"), "."),
+        layout_columns(col_widths = c(4, 4, 4),
+          nct_box("Global Strength", res$glstrinv.real, res$glstrinv.pval,
+                  "Difference in the sum of absolute edge weights between the two networks."),
+          nct_box("Network Structure", res$nwinv.real, res$nwinv.pval,
+                  "Omnibus test of whether the overall edge-weight pattern differs between networks."),
+          value_box(title = "Permutations", value = format(length(res$glstrinv.perm), big.mark = ","),
+                    showcase = bsicons::bs_icon("shuffle"), theme = "secondary")
+        ),
+
+        # ── Plain-language interpretation of the observed results ──────────────
+        div(class = "mb-3", nct_interpretation_panel(res, label_A(), label_B())),
+
+        if (!is.null(res$einv.pvals))
+          card(class = "mt-3",
+            card_header(div(class = "d-flex align-items-center justify-content-between",
+                            tags$b("Edge-specific differences (Holm-corrected)"),
+                            downloadButton(ns("dl_nct_csv"), "Download CSV",
+                                           class = "btn-sm btn-outline-secondary"))),
+            card_body(class = "p-0", DTOutput(ns("nct_edge_table")))),
+
+        # ── Static interpretation guidance / common pitfalls ───────────────────
+        accordion(
+          class = "mt-3",
+          open = FALSE,
+          accordion_panel(
+            "How to interpret these results", icon = bsicons::bs_icon("question-circle"),
+            tags$ul(class = "small mb-2",
+              tags$li(tags$b("Global Strength Invariance"), " — tests only whether ",
+                      tags$em("total"), " connectivity (sum of |edge weights|) differs. Two networks can have ",
+                      "identical global strength while having a completely different pattern of connections — ",
+                      "always read this alongside Network Structure, not instead of it."),
+              tags$li(tags$b("Network Structure Invariance"), " — an omnibus test on the maximum absolute ",
+                      "edge-weight difference. A significant result tells you the networks differ ",
+                      tags$em("somewhere"), ", but not ", tags$em("where"), " — that's what the edge-specific ",
+                      "table is for."),
+              tags$li(tags$b("Edge-specific tests"), " — each edge is tested individually and Holm-corrected ",
+                      "for the number of edges tested. With sparse networks, many edges may be near-zero in ",
+                      "both groups and produce large, uninformative p-values — focus on edges flagged ",
+                      tags$code("Yes *"), "."),
+              tags$li(tags$b("Non-significant ≠ \"networks are the same.\" "), "NCT (like all permutation/null-",
+                      "hypothesis tests) cannot confirm the null — a non-significant p-value means the data ",
+                      "don't provide strong evidence of a difference, which is not the same as proving invariance, ",
+                      "especially at small/unequal sample sizes."),
+              tags$li(tags$b("p-values are not effect sizes."), " The magnitude of ",
+                      tags$code("Diff_obs"), " (or the Global Strength statistic) tells you ",
+                      tags$em("how much"), " the networks differ; the p-value only tells you whether that ",
+                      "difference exceeds what permutation would produce by chance. A tiny, trivial difference ",
+                      "can be \"significant\" with a large enough sample."),
+              tags$li(tags$b("Sample size asymmetry inflates false negatives/positives."), " Very unequal group ",
+                      "sizes reduce power to detect real differences and can also destabilise the permutation ",
+                      "null distribution — check the group-size indicators in the Design panel before trusting ",
+                      "a null result.")
+            ),
+            div(class = "alert alert-warning small mb-0",
+                bsicons::bs_icon("exclamation-triangle-fill"), " ",
+                "NCT assumes the two networks were estimated from comparable samples on the same measured ",
+                "variables. It cannot tell you whether an observed difference is clinically meaningful, only ",
+                "whether it's statistically distinguishable from sampling noise under permutation.")
+          )
+        )
+      )
+    })
+
+    # NCT()'s einv.pvals is a data.frame with columns Var1, Var2, "p-value",
+    # "Test statistic E" — the edge diff already lives in that same
+    # data.frame (there is no separate row-aligned source to pull it from;
+    # res$einv.real is the full symmetric matrix, not row-matched to
+    # einv.pvals, so it must not be used here).
+    nct_edge_df <- function(res) {
+      einv_pvals <- res$einv.pvals
+      if (is.null(einv_pvals) || !is.data.frame(einv_pvals) || nrow(einv_pvals) == 0) return(NULL)
+
+      raw_nodes <- colnames(rv$weight_matrix) %||% colnames(res$nw1)
+      node_lbls <- get_net_labels(raw_nodes)
+      name_map  <- setNames(node_lbls, raw_nodes)
+      relabel   <- function(x) {
+        x <- as.character(x)
+        ifelse(x %in% names(name_map), name_map[x], x)
+      }
+
+      nms     <- names(einv_pvals)
+      pcol    <- grep("^p", nms, ignore.case = TRUE, value = TRUE)
+      pcol    <- if (length(pcol)) pcol[1] else nms[3]
+      statcol <- grep("statistic", nms, ignore.case = TRUE, value = TRUE)
+      statcol <- if (length(statcol)) statcol[1] else nms[length(nms)]
+
+      data.frame(
+        Edge        = paste0(relabel(einv_pvals[[nms[1]]]), " — ", relabel(einv_pvals[[nms[2]]])),
+        Diff_obs    = round(as.numeric(einv_pvals[[statcol]]), 4),
+        p_Holm      = round(as.numeric(einv_pvals[[pcol]]), 4),
+        stringsAsFactors = FALSE
+      )
+    }
+
+    output$nct_edge_table <- renderDT({
+      res <- nct_res(); req(res)
+      df  <- nct_edge_df(res)
+
+      if (is.null(df) || nrow(df) == 0) {
+        return(datatable(data.frame(Reason = c(
+          "No edge-specific test results were returned by NCT.",
+          "Why this happens — most common causes:",
+          "1. test.edges was not enabled or produced no comparable edges.",
+          "2. Both networks have no overlapping non-zero edges to compare.",
+          "3. The installed NetworkComparisonTest version returns edge results under a different structure.",
+          "Note: the Global Strength and Network Structure tests above are still valid and interpretable."
+        )), rownames = FALSE, options = list(dom = "t", ordering = FALSE)))
+      }
+
+      df$Significant <- ifelse(is.na(df$p_Holm), "—", ifelse(df$p_Holm < 0.05, "Yes *", "No"))
+      df <- df[order(df$p_Holm, na.last = TRUE), ]
+      datatable(df, rownames = FALSE, class = "compact stripe hover",
+                options = list(pageLength = 15, dom = "ftp"),
+                colnames = c("Edge", "Observed diff.", "p (Holm)", "Significant?")) |>
+        formatStyle("Significant", backgroundColor = styleEqual("Yes *", "#fef9e7"))
+    })
+
+    output$dl_nct_csv <- downloadHandler(
+      filename = function() paste0("nct_results_", Sys.Date(), ".csv"),
+      content  = function(file) {
+        res <- nct_res(); req(res)
+        summary_df <- data.frame(
+          Edge   = c("(Global Strength Invariance)", "(Network Structure Invariance)"),
+          Diff_obs = round(c(res$glstrinv.real, res$nwinv.real), 4),
+          p_Holm = round(c(res$glstrinv.pval, res$nwinv.pval), 4),
+          stringsAsFactors = FALSE
+        )
+        edge_df <- nct_edge_df(res)
+        out <- if (!is.null(edge_df)) rbind(summary_df, edge_df) else summary_df
+        write.csv(out, file, row.names = FALSE)
+      }
+    )
+
+    # ── Centrality comparison ─────────────────────────────────────────────────
+    output$centrality_header <- renderUI({
+      is_multi <- isolate(input$comp_type) == "multigroup"
+      if (is_multi) {
+        mats    <- net_matrices_multi()
+        labels  <- group_labels_multi()
+        measure <- input$cent_measure %||% "strength"
+        measure_lbl <- switch(measure, strength = "strength", ei = "expected influence",
+                               betweenness = "betweenness", closeness = "closeness", "centrality")
+        if (length(labels) >= 2) {
+          pairs <- combn(labels, 2, simplify = FALSE)
+          rho_lines <- lapply(pairs, function(pr) {
+            cA <- compute_centrality(mats[[pr[1]]], measure)
+            cB <- compute_centrality(mats[[pr[2]]], measure)
+            rho <- round(cor(rank(cA), rank(cB), method = "spearman"), 3)
+            div(class = "small",
+                tags$b(sprintf("%s vs %s: ", pr[1], pr[2])),
+                tags$span(class = if (abs(rho) >= 0.70) "text-success fw-bold" else if (abs(rho) >= 0.40) "text-warning fw-bold" else "text-danger fw-bold",
+                          sprintf("ρ = %s", rho)),
+                tags$span(class = "text-muted ms-1",
+                          if (abs(rho) >= 0.70) "(consistent)" else if (abs(rho) >= 0.40) "(moderate)" else "(divergent)"))
+          })
+          div(class = "alert alert-light border mb-2", style = "font-size:0.85rem;",
+              tags$b(sprintf("Spearman rank correlations of %s:", measure_lbl)),
+              div(class = "mt-1", rho_lines))
+        }
+      } else {
+        req(net_matrix_A(), net_matrix_B())
+        measure <- input$cent_measure %||% "strength"
+        measure_lbl <- switch(measure, strength = "strength centrality", ei = "expected influence",
+                               betweenness = "betweenness centrality", closeness = "closeness centrality", "centrality")
+        same_vars <- identical(colnames(net_matrix_A()), colnames(net_matrix_B()))
+        if (same_vars) {
+          cent_A <- compute_centrality(net_matrix_A(), measure)
+          cent_B <- compute_centrality(net_matrix_B(), measure)
+          rho    <- round(cor(rank(cent_A), rank(cent_B), method = "spearman"), 3)
+          div(class = "alert alert-light border mb-2", style = "font-size:0.85rem;",
+              tags$b(sprintf("Spearman rank correlation of %s: ", measure_lbl)),
+              tags$span(class = if (abs(rho) >= 0.70) "text-success fw-bold" else if (abs(rho) >= 0.40) "text-warning fw-bold" else "text-danger fw-bold",
+                        sprintf("ρ = %s", rho)),
+              tags$span(class = "ms-2 text-muted",
+                        if (abs(rho) >= 0.70) "(consistent rankings)" else if (abs(rho) >= 0.40) "(moderate agreement)" else "(divergent rankings)"),
+              tags$br(),
+              tags$small(class = "text-muted",
+                         "Run bootstrap stability (Step 5) before drawing conclusions. See ",
+                         tags$a("Bringmann et al. (2019)", href = REFS$bringmann_centrality[2], target = "_blank"), "."))
+        } else {
+          div(class = "text-muted small mb-2", bsicons::bs_icon("info-circle"),
+              " Variable sets differ — showing separate centrality plots for qualitative inspection only.")
+        }
+      }
+    })
 
     multi_group_palette <- c("#2980b9", "#e74c3c", "#27ae60", "#f39c12",
                               "#8e44ad", "#16a085", "#d35400", "#c0392b", "#1abc9c", "#7f8c8d")
