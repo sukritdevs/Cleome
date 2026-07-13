@@ -1410,7 +1410,287 @@ comparisonServer <- function(id, rv) {
       )
     })
 
+    # Slices bridge_compare_res()'s per-measure matrices down to plain
+    # per-node vectors for whichever measure is currently selected.
+    bridge_compare_slice <- function() {
+      res <- bridge_compare_res(); req(res)
+      m <- input$bc_view_measure %||% "Bridge Expected Influence (1-step)"
+      if (!m %in% res$measures) m <- res$measures[1]
+      list(
+        measure = m, nodes = res$nodes, labels = res$labels,
+        A_point = res$A$point[, m], A_lo = res$A$ci_lo[, m], A_hi = res$A$ci_hi[, m],
+        A_n_ok = res$A$n_ok, A_n_boot = res$A$n_boot,
+        B_point = res$B$point[, m], B_lo = res$B$ci_lo[, m], B_hi = res$B$ci_hi[, m],
+        B_n_ok = res$B$n_ok, B_n_boot = res$B$n_boot,
+        diff = res$diff[, m], p_raw = res$p_raw[, m], p_holm = res$p_holm[, m],
+        n_perm = res$n_perm, n_perm_ok = res$n_perm_ok, labA = res$labA, labB = res$labB
+      )
+    }
+
+    draw_bridge_compare <- function() {
+      s <- bridge_compare_slice()
+      ord       <- order(abs(s$diff))
+      nodes_ord <- s$labels[ord]
+      y_idx     <- seq_along(nodes_ord)
+
+      df <- data.frame(
+        y = y_idx, Node = nodes_ord,
+        A = s$A_point[ord], A_lo = s$A_lo[ord], A_hi = s$A_hi[ord],
+        B = s$B_point[ord], B_lo = s$B_lo[ord], B_hi = s$B_hi[ord],
+        Sig = !is.na(s$p_holm[ord]) & s$p_holm[ord] < 0.05
+      )
+      seg_df  <- data.frame(y = df$y, x = df$A, xend = df$B)
+      # Nudge each group's marker off the shared node row so both are visible
+      # side by side rather than stacked on top of each other.
+      df_long <- data.frame(
+        y     = rep(df$y, 2) + rep(c(-0.15, 0.15), each = nrow(df)),
+        Group = rep(c(s$labA, s$labB), each = nrow(df)),
+        Value = c(df$A, df$B), Lo = c(df$A_lo, df$B_lo), Hi = c(df$A_hi, df$B_hi),
+        Sig   = rep(df$Sig, 2)
+      )
+
+      ggplot() +
+        geom_segment(data = seg_df, aes(x = x, xend = xend, y = y, yend = y),
+                     colour = "grey70", linewidth = 0.6) +
+        geom_errorbarh(data = df_long, aes(y = y, xmin = Lo, xmax = Hi, colour = Group),
+                       height = 0.15, alpha = 0.5) +
+        geom_point(data = df_long, aes(x = Value, y = y, colour = Group, shape = Sig), size = 3) +
+        scale_y_continuous(breaks = df$y, labels = df$Node, expand = expansion(add = 0.6)) +
+        scale_colour_manual(values = setNames(c(input$cent_col_a %||% "#2980b9", input$cent_col_b %||% "#e74c3c"),
+                                              c(s$labA, s$labB))) +
+        scale_shape_manual(values = c("TRUE" = 17, "FALSE" = 16), guide = "none") +
+        labs(x = s$measure, y = NULL, colour = NULL,
+             title = paste0("Bridge comparison — ", s$measure),
+             subtitle = "Triangles = Holm-significant group difference") +
+        theme_minimal(base_size = input$cent_font %||% 12) +
+        theme(legend.position = "top", panel.grid.minor = element_blank())
+    }
+
     output$bridge_compare_plot <- renderPlot({ req(bridge_compare_res()); draw_bridge_compare() })
+
+    output$dl_bridge_compare_png <- downloadHandler(
+      filename = function() paste0("bridge_comparison_2group_", Sys.Date(), ".png"),
+      content  = function(file) {
+        res <- bridge_compare_res(); req(res)
+        grDevices::png(file, width = input$cent_export_w %||% 10,
+                       height = max(4, length(res$nodes) * 0.3), units = "in", res = 300)
+        print(draw_bridge_compare()); grDevices::dev.off()
+      }
+    )
+
+    output$bridge_compare_table <- renderDT({
+      s <- bridge_compare_slice()
+      df <- data.frame(
+        Node = s$labels,
+        A_est = round(s$A_point, 4), A_CI = sprintf("[%.3f, %.3f]", s$A_lo, s$A_hi),
+        B_est = round(s$B_point, 4), B_CI = sprintf("[%.3f, %.3f]", s$B_lo, s$B_hi),
+        Diff  = round(s$diff, 4),
+        p_Holm = round(s$p_holm, 4),
+        Significant = ifelse(is.na(s$p_holm), "—", ifelse(s$p_holm < 0.05, "Yes *", "No")),
+        stringsAsFactors = FALSE
+      )
+      df <- df[order(df$p_Holm, na.last = TRUE), ]
+      datatable(df, rownames = FALSE, class = "compact stripe hover",
+                options = list(pageLength = 15, dom = "ftp"),
+                colnames = c("Node", paste0(s$labA, " est."), paste0(s$labA, " 95% CI"),
+                             paste0(s$labB, " est."), paste0(s$labB, " 95% CI"),
+                             "Difference", "p (Holm)", "Significant?")) |>
+        formatStyle("Significant", backgroundColor = styleEqual("Yes *", "#fef9e7"))
+    })
+
+    output$dl_bridge_compare_csv <- downloadHandler(
+      filename = function() paste0("bridge_comparison_2group_", Sys.Date(), ".csv"),
+      content  = function(file) {
+        res <- bridge_compare_res(); req(res)
+        # Long format across all measures (Strength, Betweenness, EI 1-step, EI 2-step)
+        # so both Expected Influence variants are in the same file for direct comparison.
+        rows <- do.call(rbind, lapply(res$measures, function(m) {
+          data.frame(
+            Measure = m, Node = res$labels,
+            A_est = round(res$A$point[, m], 4), A_CI_lo = round(res$A$ci_lo[, m], 4), A_CI_hi = round(res$A$ci_hi[, m], 4),
+            B_est = round(res$B$point[, m], 4), B_CI_lo = round(res$B$ci_lo[, m], 4), B_CI_hi = round(res$B$ci_hi[, m], 4),
+            Diff = round(res$diff[, m], 4), p_raw = round(res$p_raw[, m], 4), p_Holm = round(res$p_holm[, m], 4),
+            stringsAsFactors = FALSE
+          )
+        }))
+        write.csv(rows, file, row.names = FALSE)
+      }
+    )
+
+  })
+}
+
+# ── Local helpers ─────────────────────────────────────────────────────────────
+
+# The exact list keys networktools::bridge() returns for an undirected graph
+# (verified against its source — case/spacing must match exactly or `[[`
+# silently returns NULL rather than erroring). All are computed in a single
+# bridge() call, so extracting all of them costs nothing extra per iteration.
+BRIDGE_MEASURES <- c("Bridge Strength", "Bridge Betweenness",
+                     "Bridge Expected Influence (1-step)", "Bridge Expected Influence (2-step)")
+
+# Bootstraps ONE group's data for the bridge-comparison feature: computes
+# point-estimate bridge centrality (all BRIDGE_MEASURES) on the full sample,
+# then case-resamples (with replacement) n_boot times, re-estimating the
+# EBICglasso network and bridge centrality on each resample to build a 95%
+# percentile CI per node per measure. `comm` must already be aligned (by
+# name) to colnames(data). Returns matrices shaped nodes x measures.
+bridge_boot_group <- function(data, comm, gamma, n_boot, n_cores) {
+  net0 <- tryCatch(bootnet::estimateNetwork(data, default = "EBICglasso", tuning = gamma, verbose = FALSE),
+                   error = function(e) NULL)
+  if (is.null(net0)) return(NULL)
+  mat0 <- as.matrix(net0$graph)
+  br0  <- tryCatch(networktools::bridge(mat0, communities = comm, useCommunities = "all", directed = FALSE),
+                   error = function(e) NULL)
+  if (is.null(br0)) return(NULL)
+  point <- sapply(BRIDGE_MEASURES, function(m) as.numeric(br0[[m]]))
+  if (!is.matrix(point)) point <- matrix(point, nrow = 1)  # guard against single-node edge case
+  dimnames(point) <- list(colnames(mat0), BRIDGE_MEASURES)
+
+  n <- nrow(data)
+  run_one <- function(i) {
+    idx <- sample.int(n, n, replace = TRUE)
+    d_b <- data[idx, , drop = FALSE]
+    tryCatch({
+      net_b <- bootnet::estimateNetwork(d_b, default = "EBICglasso", tuning = gamma, verbose = FALSE)
+      br_b  <- networktools::bridge(as.matrix(net_b$graph), communities = comm, useCommunities = "all", directed = FALSE)
+      sapply(BRIDGE_MEASURES, function(m) as.numeric(br_b[[m]]))
+    }, error = function(e) NULL)
+  }
+
+  results <- if (n_cores > 1L && requireNamespace("parallel", quietly = TRUE)) {
+    cl <- parallel::makeCluster(n_cores)
+    on.exit(parallel::stopCluster(cl), add = TRUE)
+    parallel::clusterEvalQ(cl, { library(bootnet); library(networktools) })
+    parallel::clusterExport(cl, c("data", "comm", "gamma", "n"), envir = environment())
+    parallel::clusterExport(cl, "BRIDGE_MEASURES", envir = globalenv())
+    parallel::parLapply(cl, seq_len(n_boot), run_one)
+  } else {
+    lapply(seq_len(n_boot), run_one)
+  }
+
+  ok   <- Filter(function(x) !is.null(x) && all(dim(x) == dim(point)), results)
+  n_ok <- length(ok)
+  if (n_ok < 10) {
+    na_mat <- matrix(NA_real_, nrow(point), ncol(point), dimnames = dimnames(point))
+    return(list(point = point, ci_lo = na_mat, ci_hi = na_mat,
+                n_ok = n_ok, n_boot = n_boot, nodes = rownames(point)))
+  }
+  arr   <- array(unlist(ok), dim = c(nrow(point), ncol(point), n_ok))
+  ci_lo <- apply(arr, c(1, 2), stats::quantile, probs = 0.025, na.rm = TRUE)
+  ci_hi <- apply(arr, c(1, 2), stats::quantile, probs = 0.975, na.rm = TRUE)
+  dimnames(ci_lo) <- dimnames(point); dimnames(ci_hi) <- dimnames(point)
+  list(point = point, ci_lo = ci_lo, ci_hi = ci_hi,
+       n_ok = n_ok, n_boot = n_boot, nodes = rownames(point))
+}
+
+# Permutation test for the group difference in bridge centrality (all
+# BRIDGE_MEASURES at once): pools both groups' raw data, shuffles the group
+# assignment (preserving each group's original N) n_perm times, and
+# recomputes the bridge-measure differences under each shuffle to build a
+# per-node, per-measure null distribution — parallel to how NCT permutes
+# labels for its own global-strength / structure / edge tests. Returns
+# $diffs as an array shaped [node, measure, permutation].
+bridge_permutation_test <- function(dataA, dataB, comm, gamma, n_perm, n_cores) {
+  nA <- nrow(dataA); nB <- nrow(dataB)
+  common_cols <- intersect(colnames(dataA), colnames(dataB))
+  dataA  <- dataA[, common_cols, drop = FALSE]
+  dataB  <- dataB[, common_cols, drop = FALSE]
+  pooled <- rbind(dataA, dataB)
+  ntot   <- nA + nB
+  p      <- length(comm)
+  n_meas <- length(BRIDGE_MEASURES)
+
+  run_one <- function(i) {
+    perm_idx <- sample.int(ntot, ntot)
+    dA <- pooled[perm_idx[seq_len(nA)], , drop = FALSE]
+    dB <- pooled[perm_idx[(nA + 1):ntot], , drop = FALSE]
+    tryCatch({
+      netA <- bootnet::estimateNetwork(dA, default = "EBICglasso", tuning = gamma, verbose = FALSE)
+      netB <- bootnet::estimateNetwork(dB, default = "EBICglasso", tuning = gamma, verbose = FALSE)
+      brA  <- networktools::bridge(as.matrix(netA$graph), communities = comm, useCommunities = "all", directed = FALSE)
+      brB  <- networktools::bridge(as.matrix(netB$graph), communities = comm, useCommunities = "all", directed = FALSE)
+      sapply(BRIDGE_MEASURES, function(m) as.numeric(brA[[m]]) - as.numeric(brB[[m]]))
+    }, error = function(e) NULL)
+  }
+
+  results <- if (n_cores > 1L && requireNamespace("parallel", quietly = TRUE)) {
+    cl <- parallel::makeCluster(n_cores)
+    on.exit(parallel::stopCluster(cl), add = TRUE)
+    parallel::clusterEvalQ(cl, { library(bootnet); library(networktools) })
+    parallel::clusterExport(cl, c("pooled", "nA", "ntot", "comm", "gamma"), envir = environment())
+    parallel::clusterExport(cl, "BRIDGE_MEASURES", envir = globalenv())
+    parallel::parLapply(cl, seq_len(n_perm), run_one)
+  } else {
+    lapply(seq_len(n_perm), run_one)
+  }
+
+  ok <- Filter(function(x) !is.null(x) && is.matrix(x) && nrow(x) == p && ncol(x) == n_meas, results)
+  if (length(ok) == 0) return(list(diffs = array(dim = c(p, n_meas, 0)), n_ok = 0L))
+  arr <- array(unlist(ok), dim = c(p, n_meas, length(ok)))
+  list(diffs = arr, n_ok = length(ok))
+}
+
+nct_box <- function(title, stat, p, description) {
+  p_val  <- round(p, 4); stat_r <- round(stat, 3)
+  sig    <- !is.na(p_val) && p_val < 0.05
+  p_text <- if (is.na(p_val)) "—" else if (p_val < 0.0001) "< .0001" else sprintf("%.4f", p_val)
+
+  value_box(
+    title = title,
+    value = tags$div(
+      style = "font-size:1.05rem; line-height:1.6; white-space:normal; overflow:visible;",
+      tags$div(tags$span(class = "small text-uppercase text-muted", "Statistic "), tags$b(stat_r)),
+      tags$div(
+        tags$span(class = "small text-uppercase text-muted", "p-value "),
+        tags$b(paste0("p = ", p_text)),
+        tags$span(class = if (sig) "badge bg-danger ms-1" else "badge bg-secondary ms-1",
+                  if (sig) "Significant" else "n.s.")
+      )
+    ),
+    showcase = bsicons::bs_icon(if (sig) "exclamation-triangle-fill" else "check-circle", size = "1.5em"),
+    p(class = "small text-muted mb-0 mt-1", description),
+    theme = if (sig) "danger" else "secondary"
+  )
+}
+
+# Plain-language summary of the two headline NCT tests, worded around the
+# actual observed p-values/statistics rather than a generic explanation.
+nct_interpretation_panel <- function(res, lbl_a, lbl_b) {
+  gs_p  <- round(res$glstrinv.pval, 4); gs_sig <- !is.na(gs_p) && gs_p < 0.05
+  ns_p  <- round(res$nwinv.pval,   4); ns_sig <- !is.na(ns_p) && ns_p < 0.05
+
+  gs_txt <- if (gs_sig)
+    sprintf("Overall connectivity differs significantly between %s and %s (p = %s) — one network has reliably more/less total edge weight than the other.", lbl_a, lbl_b, gs_p)
+  else
+    sprintf("No evidence that overall connectivity differs between %s and %s (p = %s).", lbl_a, lbl_b, gs_p)
+
+  ns_txt <- if (ns_sig)
+    sprintf("The overall pattern of edge weights differs significantly between the two networks (p = %s). Check the edge-specific table below to see which connections are driving this.", ns_p)
+  else
+    sprintf("No evidence that the overall pattern of edge weights differs between the two networks (p = %s).", ns_p)
+
+  n_sig_edges <- tryCatch({
+    pv <- res$einv.pvals
+    if (is.data.frame(pv)) {
+      pcol <- grep("p", names(pv), ignore.case = TRUE, value = TRUE)
+      pcol <- if (length(pcol)) pcol[1] else names(pv)[ncol(pv)]
+      sum(pv[[pcol]] < 0.05, na.rm = TRUE)
+    } else if (is.atomic(pv)) sum(as.numeric(pv) < 0.05, na.rm = TRUE) else NA_integer_
+  }, error = function(e) NA_integer_)
+
+  div(class = "alert alert-light border", style = "font-size:0.85rem;",
+      tags$b("In plain language:"),
+      tags$ul(class = "mb-1 mt-1",
+        tags$li(gs_txt),
+        tags$li(ns_txt),
+        if (!is.na(n_sig_edges))
+          tags$li(if (n_sig_edges > 0)
+            sprintf("%d individual edge(s) differ significantly between groups after Holm correction — see the table below.", n_sig_edges)
+          else
+            "No individual edges differ significantly between groups after Holm correction.")
+      ))
+}
 
 n_size_class <- function(n) {
   if (n < 100) "text-danger" else if (n < 250) "text-warning" else "text-success"
@@ -1420,8 +1700,14 @@ n_size_label <- function(n) {
   if (n < 100) "Very small" else if (n < 250) "Moderate" else "Adequate"
 }
 
-`%||%` <- function(a, b) if (!is.null(a) && !identical(a, "")) a else b
-
-  }
+compute_centrality <- function(mat, measure = "strength") {
+  switch(measure,
+    strength    = colSums(abs(mat), na.rm = TRUE),
+    ei          = colSums(mat, na.rm = TRUE),
+    betweenness = { g <- igraph::graph_from_adjacency_matrix(abs(mat), mode = "undirected", weighted = TRUE, diag = FALSE); igraph::betweenness(g, normalized = TRUE) },
+    closeness   = { g <- igraph::graph_from_adjacency_matrix(abs(mat), mode = "undirected", weighted = TRUE, diag = FALSE); igraph::closeness(g, normalized = TRUE) },
+    colSums(abs(mat), na.rm = TRUE)
   )
 }
+
+`%||%` <- function(a, b) if (!is.null(a) && !identical(a, "")) a else b
