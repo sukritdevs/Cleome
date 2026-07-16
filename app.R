@@ -1,5 +1,5 @@
 # ─────────────────────────────────────────────────────────────────────────────
-# NetworkAutomationTool
+# Cleome — A Network Analysis Tool
 # Psychological Network Analysis Platform — R + Shiny
 # ─────────────────────────────────────────────────────────────────────────────
 
@@ -56,7 +56,7 @@ suppressPackageStartupMessages({
 .n_cores_logical  <- parallel::detectCores(logical = TRUE)
 .n_cores_physical <- parallel::detectCores(logical = FALSE)
 .n_cores          <- max(1L, .n_cores_logical - 2L)
-message(sprintf("[PsychoNet] CPU: %d physical / %d logical cores -> using %d workers",
+message(sprintf("[Cleome] CPU: %d physical / %d logical cores -> using %d workers",
                 .n_cores_physical, .n_cores_logical, .n_cores))
 
 # One async worker is enough — bootstrap parallelism runs inside the worker
@@ -79,6 +79,7 @@ source("R/modules/mod_bridge.R")
 source("R/modules/mod_predictability.R")
 source("R/modules/mod_comparison.R")
 source("R/modules/mod_reporting.R")
+source("R/modules/mod_decisionlog.R")
 
 # ── Inline UI helpers (must be defined before ui) ────────────────────────────
 glossaryUI_inline <- function() {
@@ -216,12 +217,11 @@ app_theme <- bs_theme(
 ui <- page_navbar(
   id    = "main_nav",
   title = tags$span(
-    tags$b("Network", class = "text-primary"),
-    tags$b("Automation", style = "color:#ecf0f1;"),
-    tags$span("Tool", class = "text-secondary")
+    tags$b("Cleome", class = "text-primary"),
+    tags$span(" · a network analysis tool", class = "text-secondary")
   ),
   theme        = app_theme,
-  window_title = "NetworkAutomationTool",
+  window_title = "Cleome",
   lang         = "en",
   navbar_options = navbar_options(bg = "#2c3e50"),
 
@@ -412,7 +412,7 @@ server <- function(input, output, session) {
 
   # -- Auto-save (ISO 9241-110:2020 robustness; prevents data loss on crash) -----
   # Saves non-transient rv fields every 5 minutes if session has data.
-  .autosave_path <- file.path(tempdir(), "psychonet_autosave.rds")
+  .autosave_path <- file.path(tempdir(), "cleome_autosave.rds")
   autosave_timer <- reactiveTimer(300000)
   observe({
     autosave_timer()
@@ -505,6 +505,7 @@ server <- function(input, output, session) {
   predictabilityServer("pred",    rv)
   comparisonServer(    "comp",    rv)
   reportingServer(     "rep",     rv)
+  decisionlogServer(   "decisionlog", rv)
 }
 
 shinyApp(ui = ui, server = server)

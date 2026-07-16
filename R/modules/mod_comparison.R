@@ -655,10 +655,14 @@ comparisonServer <- function(id, rv) {
           ),
           layout_columns(
             col_widths = c(3, 3, 3, 3),
+            # Defaults match the manuscript's colorblind-safe (Okabe-Ito)
+            # blue-positive / orange-negative edge convention (Figure 6),
+            # using the same CB_SAFE_PALETTE constants as the Centrality
+            # module's "Colorblind-safe palette" option, for consistency.
             div(tags$label("+ edge colour", class = "form-label small"),
-                colourpicker::colourInput(ns("pos_col"), NULL, "#2C3E50", showColour = "background")),
+                colourpicker::colourInput(ns("pos_col"), NULL, unname(CB_SAFE_PALETTE["blue"]), showColour = "background")),
             div(tags$label("– edge colour", class = "form-label small"),
-                colourpicker::colourInput(ns("neg_col"), NULL, "#E74C3C", showColour = "background")),
+                colourpicker::colourInput(ns("neg_col"), NULL, unname(CB_SAFE_PALETTE["orange"]), showColour = "background")),
             numericInput(ns("export_w"), "Export width (in):",  14, 4, 40, 1),
             numericInput(ns("export_h"), "Export height (in):",  7, 3, 25, 1)
           )

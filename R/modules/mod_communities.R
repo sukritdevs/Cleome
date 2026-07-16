@@ -434,11 +434,17 @@ communitiesServer <- function(id, rv) {
                 "Walktrap (recommended)"              = "walktrap",
                 "Exploratory Graph Analysis (EGA)"   = "ega",
                 "Louvain (large networks)"            = "louvain",
-                "Leiden (advanced)"                  = "leiden",
+                if (requireNamespace("leiden", quietly = TRUE))
+                  c("Leiden (advanced)" = "leiden"),
                 "Spinglass (expert — fully connected only)" = "spinglass"
               ),
               selected = "walktrap"
             ),
+            if (!requireNamespace("leiden", quietly = TRUE))
+              div(class = "text-muted small mt-1",
+                  bsicons::bs_icon("info-circle"),
+                  " Leiden community detection unavailable — install the ",
+                  tags$code("leiden"), " package to enable it."),
             uiOutput(ns("algo_params")),
             actionButton(ns("run_detection"), "Detect Communities",
                          class = "btn-primary w-100 mt-2", icon = icon("play")),
@@ -587,10 +593,13 @@ communitiesServer <- function(id, rv) {
           n_comms <- max(as.integer(membership), na.rm = TRUE)
           rv$community_membership <- as.integer(membership)
           rv$community_labels     <- paste0("Community ", seq_len(n_comms))
-          pal <- tryCatch(
-            RColorBrewer::brewer.pal(max(3, n_comms), "Pastel1")[seq_len(n_comms)],
-            error = function(e) RColorBrewer::brewer.pal(3, "Pastel1")[seq_len(n_comms)]
-          )
+          pal <- tryCatch({
+            if (n_comms > 9) {
+              grDevices::colorRampPalette(RColorBrewer::brewer.pal(9, "Pastel1"))(n_comms)
+            } else {
+              RColorBrewer::brewer.pal(max(3, n_comms), "Pastel1")[seq_len(n_comms)]
+            }
+          }, error = function(e) RColorBrewer::brewer.pal(3, "Pastel1")[seq_len(n_comms)])
           rv$community_colors     <- setNames(pal, rv$community_labels)
           rv$community_source     <- input$algo
           rv$ega_result           <- if (input$algo == "ega") result$ega else NULL

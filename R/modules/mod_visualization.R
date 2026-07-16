@@ -325,18 +325,16 @@ visualizationServer <- function(id, rv) {
         for (j in (i + 1):ncol(wm)) {
           w <- wm[i, j]
           if (is.na(w) || abs(w) <= threshold) next
-          base_col <- if (w > 0) input$pos_color %||% "#2ecc71" else input$neg_color %||% "#e74c3c"
-          opacity  <- input$edge_opacity %||% 0.8
-          col <- grDevices::adjustcolor(base_col, alpha.f = opacity)
+          base_col <- if (w > 0) edge_cols$pos else edge_cols$neg
           max_w <- max(abs(wm), na.rm = TRUE)
           width_range <- c(input$edge_min_width %||% 1, input$edge_max_width %||% 8)
           width <- width_range[1] + (abs(w) / max_w) * diff(width_range)
           edges_list[[length(edges_list) + 1]] <- data.frame(
-            from   = i, to = j,
-            width  = width,
-            color  = col,
-            title  = paste0(nodes[i], " — ", nodes[j], ": ", round(w, 3)),
-            label  = if (isTRUE(input$show_edge_labels)) as.character(round(w, 2)) else NA,
+            from     = i, to = j,
+            width    = width,
+            base_col = base_col,
+            title    = paste0(nodes[i], " — ", nodes[j], ": ", round(w, 3)),
+            label    = if (isTRUE(input$show_edge_labels)) as.character(round(w, 2)) else NA,
             smooth = list(type = if ((input$edge_curve %||% 0) > 0) "curvedCW" else "discrete",
                           roundness = input$edge_curve %||% 0),
             stringsAsFactors = FALSE

@@ -52,6 +52,149 @@ bridge_node_order <- function(nodes, br, sort_by, sort_dir,
   if (ascending) nodes else rev(nodes)   # fallback: original order
 }
 
+# ── Plot builder (top-level — was previously nested inside bridgeServer,
+# which meant mod_reporting.R's figure bundle could not actually call it
+# despite comments claiming it did; "could not find function" would have
+# been the real failure the first time that code path ran). Promoted here
+# with community_membership/community_labels as explicit parameters instead
+# of closing over rv directly, since a top-level function has no `rv` in
+# scope. ──────────────────────────────────────────────────────────────────
+# Ladder plot via patchwork: one ggplot per measure, combined side-by-side.
+# Each panel has its own y-axis (node labels on EVERY panel).
+# `mode`    controls raw-vs-z-vs-both for Bridge Strength/Betweenness/Closeness.
+# `mode_ei` controls raw-vs-z-vs-both for Bridge EI (1-step & 2-step) independently.
+# `cb_safe` when TRUE, colours points by sign using the Okabe-Ito
+#           colorblind-safe palette instead of the hardcoded black.
+build_bridge_ladder <- function(br, measures, nodes,
+                                sort_by, sort_dir,
+                                mode = c("z", "raw", "both"),
+                                mode_ei = c("z", "raw", "both"),
+                                text_size, point_size, line_width,
+                                cb_safe = FALSE,
+                                community_membership = NULL,
+                                community_labels = NULL) {
+  mode    <- match.arg(mode)
+  mode_ei <- match.arg(mode_ei)
+  node_order <- bridge_node_order(
+    nodes                = nodes,
+    br                   = br,
+    sort_by              = sort_by,
+    sort_dir             = sort_dir,
+    community_membership = community_membership,
+    community_labels     = community_labels
+  )
+
+  pos_colour <- unname(CB_SAFE_PALETTE["blue"])
+  neg_colour <- unname(CB_SAFE_PALETTE["orange"])
+
+  # Expand each requested measure into one or two panel specs — "both"
+  # produces a raw spec AND a z spec for the same measure, rendered as
+  # separate side-by-side panels instead of forcing a single choice.
+  panel_specs <- unlist(lapply(measures, function(m) {
+    is_ei    <- m %in% BRIDGE_EI_MEASURES
+    fam_mode <- if (is_ei) mode_ei else mode
+    if (fam_mode == "both") {
+      list(list(col = m, is_z = FALSE), list(col = m, is_z = TRUE))
+    } else {
+      list(list(col = m, is_z = (fam_mode == "z")))
+    }
+  }), recursive = FALSE)
+
+  panels <- lapply(panel_specs, function(spec) {
+    m         <- spec$col
+    slot_name <- BRIDGE_SLOTS[[m]]
+    vals      <- br[[slot_name]]
+    if (is.null(vals) || !is.numeric(vals) || length(vals) == 0) return(NULL)
+
+    node_labels <- if (length(nodes) == length(vals)) nodes
+                   else if (!is.null(names(vals))) names(vals)
+                   else paste0("V", seq_along(vals))
+
+    normalize_m <- isTRUE(spec$is_z)
+
+    v <- as.numeric(vals)
+    if (normalize_m) {
+      s <- sd(v, na.rm = TRUE)
+      v <- if (!is.na(s) && s > 0) (v - mean(v, na.rm = TRUE)) / s
+           else v - mean(v, na.rm = TRUE)
+    }
+
+    panel_df <- data.frame(Node = node_labels, Value = v,
+                           stringsAsFactors = FALSE)
+    panel_df$Node <- factor(panel_df$Node, levels = node_order)
+    panel_df <- panel_df[order(as.integer(panel_df$Node)), ]
+    panel_df$Sign <- ifelse(panel_df$Value >= 0, "Positive", "Negative")
+
+    p <- ggplot(panel_df, aes(x = Value, y = Node, group = 1))
+
+    if (isTRUE(cb_safe)) {
+      p <- p +
+        geom_path(colour = "grey45", linewidth = line_width) +
+        geom_point(aes(colour = Sign), size = point_size) +
+        scale_colour_manual(
+          values = c(Positive = pos_colour, Negative = neg_colour),
+          guide  = "none"
+        )
+    } else {
+      p <- p +
+        geom_path(colour = "black", linewidth = line_width) +
+        geom_point(colour = "black", size = point_size)
+    }
+
+    p +
+      geom_vline(xintercept = 0, colour = "grey55",
+                 linewidth = 0.35, linetype = "dashed") +
+      labs(x = NULL, y = NULL,
+           title    = BRIDGE_STRIP_LABELS[[m]] %||% m,
+           subtitle = if (normalize_m) "z-score" else "raw") +
+      theme_bw(base_size = text_size) +
+      theme(
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        plot.title       = element_text(face = "bold", size = text_size,
+                                        hjust = 0.5, lineheight = 0.9),
+        plot.subtitle    = element_text(size = max(6, text_size - 2), hjust = 0.5,
+                                        colour = "grey40"),
+        axis.text.y      = element_text(size = text_size - 1),
+        # Bottom margin widened and x-axis text given top breathing room
+        # — raw (unstandardised) Bridge values can run to a wider/longer
+        # numeric range than a z-score's -3..3, and the previous 4pt
+        # bottom margin left tick labels (and the shared caption below)
+        # clipped against the bottom of the device specifically in raw
+        # mode. Same fix applied to mod_centrality.R's ladder plot.
+        axis.text.x      = element_text(size = text_size - 1, margin = margin(t = 4)),
+        plot.margin      = margin(t = 4, r = 8, b = 12, l = 4)
+      )
+  })
+
+  panels <- Filter(Negate(is.null), panels)
+  if (length(panels) == 0) return(NULL)
+
+  any_z   <- any(vapply(panel_specs, function(s) isTRUE(s$is_z), logical(1)))
+  any_raw <- any(vapply(panel_specs, function(s) !isTRUE(s$is_z), logical(1)))
+
+  x_lab <- if (any_z && any_raw) {
+    "Bridge Centrality (raw and z-standardised — see panel subtitles)"
+  } else if (any_z) {
+    "Standardised Bridge Centrality (z-score)"
+  } else {
+    "Bridge Centrality (raw)"
+  }
+
+  combined <- if (length(panels) == 1) panels[[1]]
+              else patchwork::wrap_plots(panels, nrow = 1)
+
+  combined +
+    patchwork::plot_annotation(
+      caption = x_lab,
+      theme   = theme(
+        plot.caption = element_text(hjust = 0.5, size = text_size - 1,
+                                    colour = "grey40", margin = margin(t = 6)),
+        plot.margin  = margin(t = 6, r = 10, b = 14, l = 10)
+      )
+    )
+}
+
 # ── UI ─────────────────────────────────────────────────────────────────────────
 # plotOutput and DTOutput are STATIC (always in DOM) — never inside renderUI.
 # This prevents the DOM teardown/rebind problem that caused blank plots.
@@ -75,7 +218,7 @@ bridgeUI <- function(id) {
           nav_panel(
             "Bridge Plot",
             icon = bsicons::bs_icon("bar-chart-steps"),
-            plotOutput(ns("bridge_plot"), height = "520px"),
+            plotOutput(ns("bridge_plot"), height = "580px"),
             div(
               class = "mt-2 d-flex gap-2",
               downloadButton(ns("dl_bridge_png"), "PNG",

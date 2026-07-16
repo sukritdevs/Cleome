@@ -55,19 +55,50 @@ compute_node_order <- function(nodes, df_wide,
 }
 
 # ── Ladder plot builder (used by both renderPlot and download handlers) ────────
+# `mode`    controls raw-vs-z-vs-both for Strength / Betweenness / Closeness.
+# `mode_ei` controls raw-vs-z-vs-both for the Expected-Influence family
+#           (ExpectedInfluence, ExpectedInfluence2step) independently.
+# Each is one of "raw", "z", "both" — "both" renders TWO panels for that
+# measure (one raw, one z-scored) side by side rather than forcing a choice.
+# `cb_safe` when TRUE, colours points by sign (positive/negative) using
+#           the Okabe-Ito colorblind-safe palette instead of the single
+#           `line_colour` picker value.
 build_centrality_ladder <- function(df_wide, measures, node_order,
-                                     normalize, text_size, point_size, line_width,
-                                     line_colour = "black") {
+                                     mode = c("z", "raw", "both"),
+                                     mode_ei = c("z", "raw", "both"),
+                                     text_size, point_size, line_width,
+                                     line_colour = "black", cb_safe = FALSE) {
+  mode    <- match.arg(mode)
+  mode_ei <- match.arg(mode_ei)
   if (length(measures) == 0 || nrow(df_wide) == 0) return(NULL)
 
   node_order <- node_order[node_order %in% df_wide$Node]
 
-  panels <- lapply(measures, function(m) {
+  pos_colour <- unname(CB_SAFE_PALETTE["blue"])
+  neg_colour <- unname(CB_SAFE_PALETTE["orange"])
+
+  # Expand each requested measure into one or two "panel specs" depending on
+  # its family's mode. "both" produces a raw spec AND a z spec for the same
+  # measure so they render as separate side-by-side panels instead of
+  # forcing a single either/or choice.
+  panel_specs <- unlist(lapply(measures, function(m) {
+    is_ei    <- m %in% EI_MEASURES
+    fam_mode <- if (is_ei) mode_ei else mode
+    if (fam_mode == "both") {
+      list(list(col = m, is_z = FALSE), list(col = m, is_z = TRUE))
+    } else {
+      list(list(col = m, is_z = (fam_mode == "z")))
+    }
+  }), recursive = FALSE)
+
+  panels <- lapply(panel_specs, function(spec) {
+    m    <- spec$col
     vals <- df_wide[[m]]
     if (is.null(vals) || all(is.na(vals))) return(NULL)
 
+    normalize_m <- isTRUE(spec$is_z)
     v <- as.numeric(vals)
-    if (normalize) {
+    if (normalize_m) {
       s <- sd(v, na.rm = TRUE)
       v <- if (!is.na(s) && s > 0) (v - mean(v, na.rm = TRUE)) / s
            else v - mean(v, na.rm = TRUE)
@@ -80,30 +111,65 @@ build_centrality_ladder <- function(df_wide, measures, node_order,
     )
     panel_df$Node <- factor(panel_df$Node, levels = node_order)
     panel_df <- panel_df[order(as.integer(panel_df$Node)), ]
+    panel_df$Sign <- ifelse(panel_df$Value >= 0, "Positive", "Negative")
 
-    ggplot(panel_df, aes(x = Value, y = Node, group = 1)) +
-      geom_path(colour = line_colour, linewidth = line_width) +
-      geom_point(colour = line_colour, size = point_size) +
+    p <- ggplot(panel_df, aes(x = Value, y = Node, group = 1))
+
+    if (isTRUE(cb_safe)) {
+      p <- p +
+        geom_path(colour = "grey45", linewidth = line_width) +
+        geom_point(aes(colour = Sign), size = point_size) +
+        scale_colour_manual(
+          values = c(Positive = pos_colour, Negative = neg_colour),
+          guide  = "none"
+        )
+    } else {
+      p <- p +
+        geom_path(colour = line_colour, linewidth = line_width) +
+        geom_point(colour = line_colour, size = point_size)
+    }
+
+    p +
       geom_vline(xintercept = 0, colour = "grey55",
                  linewidth = 0.35, linetype = "dashed") +
       labs(x = NULL, y = NULL,
-           title = CENT_LABELS[m] %||% m) +
+           title    = CENT_LABELS[m] %||% m,
+           subtitle = if (normalize_m) "z-score" else "raw") +
       theme_bw(base_size = text_size) +
       theme(
-        panel.grid.major   = element_line(colour = "grey85", linewidth = 0.3),
+        panel.grid.major   = element_blank(),
         panel.grid.minor   = element_blank(),
         plot.title         = element_text(face = "bold", size = text_size,
                                           hjust = 0.5, lineheight = 0.9),
+        plot.subtitle      = element_text(size = max(6, text_size - 2), hjust = 0.5,
+                                          colour = "grey40"),
         axis.text.y        = element_text(size = text_size - 1),
-        axis.text.x        = element_text(size = text_size - 1),
-        plot.margin        = margin(4, 8, 4, 4)
+        # axis.text.x and the bottom plot margin were too tight for raw
+        # (unstandardised) values — raw Expected Influence/Strength can run
+        # to more digits or a wider numeric range than a z-score's -3..3,
+        # and the previous 4pt bottom margin left the x-axis tick labels
+        # (and, on the combined figure, the shared caption below) clipped
+        # against the bottom edge of the plotting device specifically when
+        # viewing raw units. Bottom margin increased and x-axis text given
+        # its own top margin for breathing room.
+        axis.text.x        = element_text(size = text_size - 1, margin = margin(t = 4)),
+        plot.margin        = margin(t = 4, r = 8, b = 12, l = 4)
       )
   })
 
   panels <- Filter(Negate(is.null), panels)
   if (length(panels) == 0) return(NULL)
 
-  x_lab <- if (normalize) "Standardised Centrality (z-score)" else "Centrality"
+  any_z   <- any(vapply(panel_specs, function(s) isTRUE(s$is_z), logical(1)))
+  any_raw <- any(vapply(panel_specs, function(s) !isTRUE(s$is_z), logical(1)))
+
+  x_lab <- if (any_z && any_raw) {
+    "Centrality (raw and z-standardised — see panel subtitles)"
+  } else if (any_z) {
+    "Standardised Centrality (z-score)"
+  } else {
+    "Centrality (raw)"
+  }
 
   combined <- if (length(panels) == 1) panels[[1]]
               else patchwork::wrap_plots(panels, nrow = 1)
@@ -113,7 +179,13 @@ build_centrality_ladder <- function(df_wide, measures, node_order,
       caption = x_lab,
       theme   = theme(
         plot.caption = element_text(hjust = 0.5, size = text_size - 1,
-                                    colour = "grey40", margin = margin(t = 4))
+                                    colour = "grey40", margin = margin(t = 6)),
+        # Reserves room at the bottom of the WHOLE combined figure for the
+        # caption above — without this, a device height sized for the
+        # per-panel content alone (see the fixed height = 700 / PNG height
+        # below) can clip the caption's last line, which is what "bottom of
+        # the image cut off" looked like in practice.
+        plot.margin  = margin(t = 6, r = 10, b = 14, l = 10)
       )
     )
 }
@@ -464,14 +536,16 @@ centralityServer <- function(id, rv) {
       if (length(all_measures) == 0) return(NULL)
 
       build_centrality_ladder(
-        df_wide     = df,
-        measures    = all_measures,
-        node_order  = node_order_r(),
-        normalize   = isTRUE(input$scale_z  %||% TRUE),
-        text_size   = input$axis_text        %||% 11,
-        point_size  = input$point_size       %||% 2,
-        line_width  = input$line_width       %||% 0.7,
-        line_colour = input$line_colour      %||% "#000000"
+        df_wide      = df,
+        measures     = all_measures,
+        node_order   = node_order_r(),
+        mode         = input$scale_mode     %||% "z",
+        mode_ei      = input$scale_mode_ei  %||% "z",
+        text_size    = input$axis_text          %||% 11,
+        point_size   = input$point_size         %||% 2,
+        line_width   = input$line_width         %||% 0.7,
+        line_colour  = input$line_colour        %||% "#000000",
+        cb_safe      = isTRUE(input$cb_safe      %||% FALSE)
       )
     }
 

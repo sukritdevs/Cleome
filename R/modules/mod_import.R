@@ -1282,17 +1282,6 @@ importServer <- function(id, rv) {
         mice_pmm = list(
           cls   = "success",
           title = "Multiple Imputation via mice — Predictive Mean Matching (PMM) ✔ Recommended",
-          body  = "Creates m completed datasets by drawing imputed values from observed values whose predicted values are close to the predicted value for the missing observation. PMM preserves the empirical distribution of each variable, handles non-normality well, and keeps imputed values within the observed range. After imputation, the network is estimated on the first completed dataset (full pooling of network estimates across m datasets is not yet standard practice).",
-          when  = "When data are MAR or plausibly so, missingness is > 5%, and variables are continuous or ordinal. The recommended default for most psychological network studies.",
-          refs  = tagList(
-            tags$a("van Buuren & Groothuis-Oudshoorn (2011)", href = REFS$van_buuren_mice[2], target = "_blank"), " · ",
-            tags$a("Sterne et al. (2009)", href = REFS$sterne_mice[2], target = "_blank"), " · ",
-            tags$a("Graham (2009)", href = REFS$graham_missing[2], target = "_blank")
-          )
-        ),
-        mice_pmm = list(
-          cls   = "success",
-          title = "Multiple Imputation via mice — Predictive Mean Matching (PMM) ✔ Recommended",
           body  = "Creates m completed datasets. PMM preserves the empirical distribution and keeps imputed values within the observed range. Variable types from Step 1 determine the per-variable method: continuous/ordinal → PMM, binary → logistic regression (logreg), categorical → polytomous regression (polyreg). All m datasets are stored; networks are estimated on dataset 1 and all m datasets for sensitivity analysis.",
           when  = "When data are MAR or plausibly so, missingness > 5%, and most variables are continuous or ordinal.",
           refs  = tagList(
