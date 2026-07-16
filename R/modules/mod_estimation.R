@@ -28,12 +28,20 @@ estimationUI <- function(id) {
                 "Ising Model (binary data)"            = "ising",
                 "Mixed Graphical Model"                = "mgm",
                 "Correlation Network (exploratory)"    = "cor",
-                "Bayesian GGM (expert)"                = "bggm"
+                if (requireNamespace("BGGM", quietly = TRUE))
+                  c("Bayesian GGM (expert)" = "bggm")
               ),
               selected = "ebicglasso"
-            )
+            ),
+            if (!requireNamespace("BGGM", quietly = TRUE))
+              div(class = "text-muted small mt-1",
+                  bsicons::bs_icon("info-circle"),
+                  " Bayesian GGM unavailable — install the ",
+                  tags$code("BGGM"), " package to enable it.")
           )
-        )
+        ),
+
+        uiOutput(ns("var_preset_ui"))
       ),
 
       # ── Right column: method info + params + run ───────────────────────────
