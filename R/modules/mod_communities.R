@@ -756,6 +756,57 @@ communitiesServer <- function(id, rv) {
 }
 
 
+# Aligns community labels from one Louvain run to a reference run's labels
+# using maximum-overlap (contingency table) matching. Community-detection
+# labels are arbitrary and unaligned between independent runs (the
+# label-switching problem), so simply taking the per-node mode of raw
+# integer labels across runs does not reconstruct a valid consensus
+# partition. This performs a simple greedy max-overlap relabeling: reference
+# communities are matched (largest overlap first) to whichever new-run label
+# overlaps them the most, so that after alignment the labels are comparable
+# across runs and a per-node mode is meaningful.
+align_labels_to_reference <- function(new_labels, ref_labels) {
+  new_labels <- as.integer(new_labels)
+  ref_labels <- as.integer(ref_labels)
+
+  ref_ids <- sort(unique(ref_labels))
+  new_ids <- sort(unique(new_labels))
+
+  tab <- table(
+    factor(ref_labels, levels = ref_ids),
+    factor(new_labels, levels = new_ids)
+  )
+
+  mapping <- setNames(rep(NA_integer_, length(new_ids)), as.character(new_ids))
+  remaining_ref <- as.character(ref_ids)
+  remaining_new <- as.character(new_ids)
+
+  while (length(remaining_new) > 0 && length(remaining_ref) > 0) {
+    sub  <- tab[remaining_ref, remaining_new, drop = FALSE]
+    best <- which(sub == max(sub), arr.ind = TRUE)[1, , drop = FALSE]
+    best_ref <- remaining_ref[best[1, "row"]]
+    best_new <- remaining_new[best[1, "col"]]
+    mapping[best_new] <- as.integer(best_ref)
+    remaining_ref <- setdiff(remaining_ref, best_ref)
+    remaining_new <- setdiff(remaining_new, best_new)
+  }
+
+  # New-run communities with no reference counterpart (e.g. this run found
+  # more communities than the reference run) get fresh labels beyond the
+  # highest reference id, so they are never silently merged into an
+  # unrelated existing community.
+  next_id <- max(ref_ids, na.rm = TRUE) + 1L
+  for (nm in names(mapping)) {
+    if (is.na(mapping[nm])) {
+      mapping[nm] <- next_id
+      next_id <- next_id + 1L
+    }
+  }
+
+  unname(mapping[as.character(new_labels)])
+}
+
+
 hex_alpha <- function(hex, alpha = 0.2) {
   rgb_vals <- grDevices::col2rgb(hex) / 255
   sprintf("rgba(%d,%d,%d,%.2f)",
