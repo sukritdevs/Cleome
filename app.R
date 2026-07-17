@@ -381,65 +381,57 @@ glossaryUI_inline <- function() {
 referencesUI_inline <- function() {
   div(
     h4("Key References & Recommended Reading"),
-    card(
-      card_header(tags$b("Foundational")),
-      card_body(tags$ul(
-        tags$li(tags$a("Borsboom (2017) — A network theory of mental disorders",
-                        href = "https://doi.org/10.1177/1745691616672054", target = "_blank")),
-        tags$li(tags$a("Fried et al. (2017) — Moving beyond depression",
-                        href = "https://doi.org/10.1017/S0033291717002550", target = "_blank"))
-      ))
-    ),
-    card(
-      class = "mt-3",
-      card_header(tags$b("Methodological")),
-      card_body(tags$ul(
-        tags$li(tags$a("Epskamp & Fried (2018) — Tutorial on regularized partial correlation networks",
-                        href = "https://doi.org/10.1080/00273171.2018.1454823", target = "_blank")),
-        tags$li(tags$a("Epskamp et al. (2018) — bootnet",
-                        href = "https://doi.org/10.3758/s13428-017-0862-1", target = "_blank")),
-        tags$li(tags$a("Robinaugh et al. (2016) — Expected Influence",
-                        href = "https://doi.org/10.1017/S0033291715002974", target = "_blank")),
-        tags$li(tags$a("Jones et al. (2019) — Bridge centrality",
-                        href = "https://doi.org/10.1080/00273171.2019.1614898", target = "_blank")),
-        tags$li(tags$a("Haslbeck & Fried (2017) — Node predictability",
-                        href = "https://doi.org/10.1371/journal.pone.0172915", target = "_blank")),
-        tags$li(tags$a("van Borkulo et al. (2022) — Network Comparison Test",
-                        href = "https://doi.org/10.1177/25152459211081396", target = "_blank"))
-      ))
-    ),
-    card(
-      class = "mt-3",
-      card_header(tags$b("Critical Perspectives")),
-      card_body(tags$ul(
-        tags$li(tags$a("Bringmann et al. (2019) — What do centrality measures measure?",
-                        href = "https://doi.org/10.1177/0956797619867226", target = "_blank")),
-        tags$li(tags$a("Forbes et al. (2017/2019) — Replicability of network structures",
-                        href = "https://doi.org/10.1080/00273171.2019.1672515", target = "_blank")),
-        tags$li(tags$a("Fried & Cramer (2017) — Moving forward",
-                        href = "https://doi.org/10.1177/1745691617729050", target = "_blank")),
-        tags$li(tags$a("Fisher et al. (2018) — Lack of group-to-individual generalizability",
-                        href = "https://doi.org/10.1037/abn0000348", target = "_blank")),
-        tags$li(tags$a("Williams et al. (2019) — Limitations of penalized likelihood approaches",
-                        href = "https://doi.org/10.1080/00273171.2019.1575716", target = "_blank"))
-      ))
-    ),
-    card(
-      class = "mt-3",
-      card_header(tags$b("Advanced")),
-      card_body(tags$ul(
-        tags$li(tags$a("Golino & Epskamp (2017) — Exploratory Graph Analysis",
-                        href = "https://doi.org/10.1371/journal.pone.0174035", target = "_blank")),
-        tags$li(tags$a("Christensen & Golino (2021) — Bootstrap EGA stability",
-                        href = "https://doi.org/10.1037/met0000380", target = "_blank")),
-        tags$li(tags$a("Williams et al. (2020) — BGGM",
-                        href = "https://doi.org/10.1177/2515245920930289", target = "_blank")),
-        tags$li(tags$a("Haslbeck & Waldorp (2020) — mgm",
-                        href = "https://doi.org/10.3758/s13428-015-0594-5", target = "_blank")),
-        tags$li(tags$a("Williams & Rast (2020) — Rethinking partial correlation networks",
-                        href = "https://doi.org/10.1111/bmsp.12186", target = "_blank"))
-      ))
-    )
+    p(class = "text-muted small",
+      "Every reference below is pulled from the same centralised citation list used throughout the app ",
+      "(Glossary, Decision Log, and in-module \"info\" panels), so links here always match what's cited elsewhere."),
+
+    .ref_card("Foundational — Network Theory of Psychopathology", c(
+      "borsboom_theory", "borsboom_comorbidity", "fried_moving", "borsboom_network"
+    )),
+    .ref_card("Network Estimation (GGM / Ising / MGM / Bayesian)", c(
+      "epskamp_tutorial", "epskamp_bootnet", "epskamp_qgraph", "friedman_glasso",
+      "foygel_ebic", "williams_limits", "williams_rast",
+      "van_borkulo_ising", "haslbeck_mgm", "williams_bggm"
+    )),
+    .ref_card("Centrality & Stability", c(
+      "opsahl_centrality", "robinaugh_ei", "bringmann_centrality"
+    )),
+    .ref_card("Community Detection & Bridge Symptoms", c(
+      "pons_walktrap", "blondel_louvain", "traag_leiden",
+      "golino_ega", "christensen_ega_stability", "christensen_goldbricker",
+      "jones_bridge"
+    )),
+    .ref_card("Predictability & Network Comparison (NCT)", c(
+      "haslbeck_predictability", "van_borkulo_nct", "holm_correction"
+    )),
+    .ref_card("DAG / Causal Discovery", c(
+      "spirtes_glymour_scheines", "kalisch_buhlmann_pc", "scutari_bnlearn",
+      "ryan_causal_network", "briganti_bayesian_networks_tutorial",
+      "bebbington_dag_psychosis", "scutari_nagarajan_threshold", "ganai_autism_psychosis_dag"
+    )),
+    .ref_card("Missing Data & Imputation", c(
+      "van_buuren_mice", "graham_missing", "little_rubin", "schafer_graham",
+      "sterne_mice", "little_mcar", "doove_cart"
+    )),
+    .ref_card("Critical Perspectives & Replicability", c(
+      "forbes_replication", "fried_cramer", "williams_limits", "williams_rast"
+    )),
+    .ref_card("Idiographic / Ergodicity / Time-Series Assumptions", c(
+      "fisher_idiographic", "molenaar_ergodicity", "hamaker_clpm"
+    )),
+
+    div(class = "mt-4 mb-2",
+        h5(class = "text-primary", "Potential Blueprints — Reporting-Style Exemplars"),
+        p(class = "text-muted small",
+          "Not methodological sources — these are empirical papers worth imitating for how a result ",
+          "is ", tags$em("phrased"), " (which numbers go in one sentence vs. separated, base-rate framing, ",
+          "hedging language, etc.), identified as tier-1 exemplars during this project's own manuscript ",
+          "reporting-style audit.")),
+    .ref_card("Potential Blueprints", c(
+      "burger_reporting_standards", "cai_depression_anxiety_network", "briganti_network_overview",
+      "tao_nurses_network", "shin_park_stress_network", "li_adolescent_comorbidity_network",
+      "ding_comorbid_treatment_comparison", "beard_depression_anxiety_structure"
+    ))
   )
 }
 

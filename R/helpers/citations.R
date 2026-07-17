@@ -183,5 +183,83 @@ REFS <- list(
   hamaker_clpm = c(
     "Hamaker et al. (2015) — A critique of the cross-lagged panel model",
     "https://doi.org/10.1037/a0038889"
+  ),
+
+  # --- Causal discovery / DAG (Step "DAG") ---
+  spirtes_glymour_scheines = c(
+    "Spirtes, Glymour & Scheines (2000) — Causation, Prediction, and Search (2nd ed.)",
+    "https://mitpress.mit.edu/9780262194402/causation-prediction-and-search/"
+  ),
+  kalisch_buhlmann_pc = c(
+    "Kalisch & Bühlmann (2007) — Estimating high-dimensional directed acyclic graphs with the PC-algorithm",
+    "https://www.jmlr.org/papers/v8/kalisch07a.html"
+  ),
+  scutari_bnlearn = c(
+    "Scutari (2010) — Learning Bayesian networks with the bnlearn R package",
+    "https://doi.org/10.18637/jss.v035.i03"
+  ),
+  geiger_heckerman_bge = c(
+    "Geiger & Heckerman (1994) — Learning Gaussian Networks",
+    "https://arxiv.org/abs/1302.6808"
+  ),
+  ryan_causal_network = c(
+    "Ryan, Bringmann & Schuurman (2022) — The challenge of generating causal hypotheses using network models",
+    "https://doi.org/10.1080/10705511.2022.2056039"
+  ),
+  briganti_bayesian_networks_tutorial = c(
+    "Briganti, Scutari & McNally (2023) — A tutorial on Bayesian networks for psychopathology researchers",
+    "https://doi.org/10.1037/met0000479"
+  ),
+  bebbington_dag_psychosis = c(
+    "Bebbington et al. (2018) — Links between psychotic and neurotic symptoms in the general population: DAGs applied to survey data",
+    "https://doi.org/10.1017/S0033291718000879"
+  ),
+  scutari_nagarajan_threshold = c(
+    "Scutari & Nagarajan (2013) — Identifying significant edges in graphical models of molecular networks",
+    "https://doi.org/10.1016/j.artmed.2012.12.006"
+  ),
+  ganai_autism_psychosis_dag = c(
+    "Ganai (2025) — Autistic traits, psychosis proneness, and empathy in preadolescents: A network analysis",
+    "https://doi.org/10.1038/s41598-025-21992-6"
+  ),
+
+  # --- Potential blueprints: reporting-style exemplars ---
+  # Papers explicitly identified (via this project's own manuscript-writing
+  # provenance audit, results_section_blueprint.html) as "tier-1" empirical
+  # exemplars whose specific reporting CONVENTIONS (how a result is phrased,
+  # what's stated in one sentence vs. separated, base-rate framing, etc.) —
+  # not just their methodology — are worth imitating when writing up this
+  # app's output. Distinct from the purely methodological citations above.
+  burger_reporting_standards = c(
+    "Burger, Isvoranu, Lunansky, Haslbeck, Epskamp, Hoekstra, Fried, Borsboom, & Blanken (2023) — Reporting standards for psychological network analyses in cross-sectional data",
+    "https://doi.org/10.1037/met0000471"
+  ),
+  cai_depression_anxiety_network = c(
+    "Cai, Chen, Li et al. (2024) — A network model of depressive and anxiety symptoms: A statistical evaluation",
+    "https://doi.org/10.1038/s41380-023-02369-5"
+  ),
+  briganti_network_overview = c(
+    "Briganti et al. (2024) — Network analysis: An overview for mental health research",
+    "https://doi.org/10.1002/mpr.2034"
+  ),
+  tao_nurses_network = c(
+    "Tao et al. (2024) — Interconnected mental health symptoms: Network analysis of depression, anxiety, stress, and burnout among psychiatric nurses",
+    "https://doi.org/10.3389/fpsyt.2024.1485726"
+  ),
+  shin_park_stress_network = c(
+    "Shin & Park (2025) — Perceived stress shapes symptom and social network dynamics",
+    "https://doi.org/10.1186/s12888-025-07146-y"
+  ),
+  li_adolescent_comorbidity_network = c(
+    "Li et al. (2025) — Longitudinal network analysis of depression, anxiety, and PTSD comorbidities among adolescents in regional China",
+    "https://doi.org/10.3389/fpubh.2025.1522877"
+  ),
+  ding_comorbid_treatment_comparison = c(
+    "Ding et al. (2024) — Network comparison analysis of comorbid depression and anxiety disorder before and after treatment",
+    "https://doi.org/10.1007/s12144-023-05308-3"
+  ),
+  beard_depression_anxiety_structure = c(
+    "Beard, Millner, Forgeard, Fried et al. (2016) — Network analysis of depression and anxiety symptom relationships in a psychiatric sample",
+    "https://doi.org/10.1017/S0033291716002300"
   )
 )

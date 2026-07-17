@@ -73,7 +73,13 @@ stabilityServer <- function(id, rv) {
             div(
               uiOutput(ns("boot_error_diag_acc")),
               uiOutput(ns("accuracy_summary")),
-              plotOutput(ns("ci_plot"), height = "auto"),
+              # Fixed placeholder, not "auto" — renderPlot() below supplies its
+              # own dynamic height = function(...). Pairing a server-side
+              # dynamic height with UI-side height = "auto" creates a
+              # client/server resize feedback loop (see mod_centrality.R's
+              # centrality_plot for the same pattern, confirmed to cause an
+              # infinite "unexpected state" loop in the browser console).
+              plotOutput(ns("ci_plot"), height = "1300px"),
               div(
                 class = "mt-2 d-flex gap-2",
                 downloadButton(ns("dl_ci_png"),  "PNG",  class = "btn-sm btn-outline-secondary"),
@@ -360,13 +366,6 @@ stabilityServer <- function(id, rv) {
             icon("check"), " Bootstrap complete (B = ", input$n_boots_acc, ")")
       }
     })
-
-    # Helper: find CI column names robustly across bootnet versions
-    ci_cols <- function(summ) {
-      lo <- intersect(c("CI.lower", "CIlower", "q2.5%",  "quantile0.025"), colnames(summ))[1]
-      hi <- intersect(c("CI.upper", "CIupper", "q97.5%", "quantile0.975"), colnames(summ))[1]
-      list(lo = lo, hi = hi)
-    }
 
     output$accuracy_summary <- renderUI({
       b <- boot_accuracy()

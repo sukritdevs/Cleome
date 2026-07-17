@@ -1,12 +1,12 @@
-Package: NetworkAutomationTool
-Title: Psychological Network Analysis Platform
+Package: Cleome
+Title: Cleome - A Network Analysis Tool
 Version: 0.1.0
 Description: A web-based Shiny application for psychological network analysis.
     Provides a complete workflow from data import through network estimation,
     visualisation, centrality analysis, bootstrap stability assessment,
     community detection, bridge analysis, predictability, network comparison,
     and publication-ready export — with embedded educational content at every step.
-Authors@R: person("NetworkAutomationTool", role = c("aut", "cre"))
+Authors@R: person("Cleome", role = c("aut", "cre"))
 License: MIT
 Encoding: UTF-8
 Imports:
@@ -44,10 +44,18 @@ Imports:
     Cairo,
     zip,
     RColorBrewer,
+    jsonlite,
+    nortest,
+    future,
+    promises,
     tools
 Suggests:
     NetworkComparisonTest,
     BGGM,
     leiden,
     threejs,
-    plotly
+    plotly,
+    DiagrammeR,
+    pcalg,
+    bnlearn,
+    huge
