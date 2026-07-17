@@ -458,7 +458,7 @@ centralityServer <- function(id, rv) {
     output$centrality_plot <- renderPlot({
       df <- centrality_data()
       if (is.null(df)) {
-        plot.new(); text(0.5, 0.5, "No centrality data yet.", col = "grey50")
+        plot.new(); text(0.5, 0.5, "Click \"Calculate Centrality\" in the sidebar.", col = "grey50")
         return(invisible())
       }
 
@@ -469,27 +469,80 @@ centralityServer <- function(id, rv) {
       all_measures <- intersect(all_measures, colnames(df))
       if (length(all_measures) == 0) all_measures <- "Strength"
 
-      p <- build_centrality_ladder(
-        df_wide     = df,
-        measures    = all_measures,
-        node_order  = node_order_r(),
-        normalize   = isTRUE(input$scale_z  %||% TRUE),
-        text_size   = input$axis_text        %||% 11,
-        point_size  = input$point_size       %||% 2,
-        line_width  = input$line_width       %||% 0.7,
-        line_colour = input$line_colour      %||% "#000000"
+      p <- tryCatch(
+        build_centrality_ladder(
+          df_wide      = df,
+          measures     = all_measures,
+          node_order   = node_order_r(),
+          mode         = input$scale_mode     %||% "z",
+          mode_ei      = input$scale_mode_ei  %||% "z",
+          text_size    = input$axis_text          %||% 11,
+          point_size   = input$point_size         %||% 2,
+          line_width   = input$line_width         %||% 0.7,
+          line_colour  = input$line_colour        %||% "#000000",
+          cb_safe      = isTRUE(input$cb_safe      %||% FALSE)
+        ),
+        error = function(e) {
+          plot.new()
+          text(0.5, 0.5, paste("Plot error:", conditionMessage(e)), cex = 0.9, col = "red")
+          NULL
+        }
       )
 
-      if (!is.null(p)) print(p)
+      # build_centrality_ladder() returns NULL when there's no plottable data
+      # (e.g. no measures selected, or every value NA) — previously this left
+      # renderPlot with literally nothing drawn (no plot.new(), no message),
+      # which renders as a blank white panel indistinguishable from a broken
+      # output. Always draw SOMETHING so "blank" only ever means "genuinely
+      # nothing to show", never "silently failed".
+      if (!is.null(p)) {
+        print(p)
+      } else {
+        plot.new()
+        text(0.5, 0.5, "No plottable data for the selected measure(s).", cex = 1, col = "grey40")
+      }
     },
-    # res = 96 matches screen DPI → sharp rendering; height scales with node count
+    # res = 96 matches screen DPI → sharp rendering.
+    # NOTE: height is intentionally a fixed number, not a function(). A
+    # server-side height=function(...) makes Shiny push a computed pixel
+    # height to the client on every single render, regardless of what the
+    # UI-side plotOutput() placeholder says. Combined with
+    # suspendWhenHidden = FALSE (removed below) forcing this plot to keep
+    # recalculating even while its tab is hidden/off-screen, the client's
+    # output-state binding got wedged and every subsequent server message
+    # for this output tripped a "sent a message ... but the output is in
+    # an unexpected state" error, flooding the browser console and
+    # starving other outputs (e.g. estimation_status) from applying their
+    # updates. A fixed height removes this resize-message channel entirely.
     res    = 96,
-    height = function() {
-      n <- length(rv$node_names %||% colnames(rv$weight_matrix %||% matrix()))
-      max(420, n * 22 + 100)
-    })
+    # Bumped from 700 — "Both" mode can add a second panel per measure and
+    # the combined figure's caption now reserves its own margin (see
+    # build_centrality_ladder()); the extra height keeps that caption from
+    # competing with the per-panel plot area for space.
+    height = 760)
 
-    outputOptions(output, "centrality_plot", suspendWhenHidden = FALSE)
+    # Mirrors the current display settings into rv so mod_reporting.R's
+    # figure bundle can reconstruct the EXACT plot shown here (same
+    # measures, scaling mode, sort, colours, sizes) instead of a separately
+    # hardcoded look — this is what caused downloaded bundle figures to not
+    # match the live screen. Deliberately a plain observe(), not folded into
+    # centrality_plot's own renderPlot, so a settings change alone doesn't
+    # need to wait for/trigger a plot re-render to be captured, and vice versa.
+    observe({
+      rv$centrality_display_settings <- list(
+        measures    = c(input$measures %||% c("Strength", "ExpectedInfluence"),
+                         if (isTRUE(input$show_advanced)) input$advanced_measures),
+        mode        = input$scale_mode     %||% "z",
+        mode_ei     = input$scale_mode_ei  %||% "z",
+        sort_by     = input$sort_by  %||% "none",
+        sort_dir    = input$sort_dir %||% "asc",
+        text_size   = input$axis_text   %||% 11,
+        point_size  = input$point_size  %||% 2,
+        line_width  = input$line_width  %||% 0.7,
+        line_colour = input$line_colour %||% "#000000",
+        cb_safe     = isTRUE(input$cb_safe %||% FALSE)
+      )
+    })
 
     # ── Table ─────────────────────────────────────────────────────────────────
     output$centrality_table <- renderDT({

@@ -92,12 +92,16 @@ reportingServer <- function(id, rv) {
         # ── Full report ───────────────────────────────────────────────────────
         nav_panel(
           "Full Analysis Report",
-          icon = bsicons::bs_icon("file-earmark-pdf"),
+          icon = bsicons::bs_icon("file-earmark-code"),
           div(
             class = "alert alert-info",
             icon("info-circle"),
-            " The full report compiles your methods paragraph, all tables, and
-             stability results into a single PDF document."
+            " This report compiles your methods paragraph, all tables, and
+             stability results into a single self-contained HTML document
+             (viewable in any browser). It does not require any extra software
+             to open. For a Word (.docx) document formatted with APA-style
+             tables — suitable for pasting into a manuscript — use the ",
+            tags$b("Download APA-Ready Word Report"), " button below instead."
           ),
           checkboxGroupInput(
             ns("report_sections"),
@@ -112,8 +116,20 @@ reportingServer <- function(id, rv) {
             ),
             selected = c("methods", "summary", "centrality", "stability")
           ),
-          downloadButton(ns("dl_full_report"), "Generate Full Report (HTML)",
-                         class = "btn-primary", icon = icon("file-code"))
+          div(
+            class = "d-flex gap-2 flex-wrap",
+            downloadButton(ns("dl_full_report"), "Generate Full Report (HTML)",
+                           class = "btn-outline-primary", icon = icon("file-code")),
+            if (requireNamespace("officer", quietly = TRUE)) {
+              downloadButton(ns("dl_apa_docx"), "Download APA-Ready Word Report (.docx)",
+                             class = "btn-primary", icon = icon("file-word"))
+            } else {
+              div(class = "alert alert-warning small mb-0 py-2 px-3",
+                  icon("exclamation-triangle"),
+                  " Word export unavailable — the ", tags$code("officer"),
+                  " package is not installed.")
+            }
+          )
         ),
 
         # ── Download all results as ZIP ───────────────────────────────────────
