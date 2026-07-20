@@ -798,6 +798,116 @@ stabilityServer <- function(id, rv) {
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
+#' Build a minimal APA 7-style HTML table: italic "Table N" line, bold title
+#' below it, horizontal rules only (top / below header / bottom — no vertical
+#' or internal grid lines), and an italic "Note." line underneath explaining
+#' abbreviations/thresholds. Used for the Step 5 dashboard so its tables can
+#' be copied straight into a manuscript-style layout rather than looking like
+#' an ad hoc app widget.
+#' `rows` is a list of character vectors, each the same length as `headers`.
+apa_table_html <- function(title, caption, headers, rows, note = NULL) {
+  tags$div(
+    class = "apa-table mb-4",
+    tags$p(tags$em(title)),
+    tags$p(tags$b(caption)),
+    tags$table(
+      style = "width:100%; border-collapse:collapse; font-size:0.92rem;",
+      tags$thead(
+        tags$tr(
+          style = "border-top:2px solid #000; border-bottom:1px solid #000;",
+          lapply(headers, function(h) tags$th(style = "text-align:left; padding:4px 10px;", h))
+        )
+      ),
+      tags$tbody(
+        lapply(seq_along(rows), function(i) {
+          is_last <- i == length(rows)
+          tags$tr(
+            style = if (is_last) "border-bottom:2px solid #000;" else "",
+            lapply(rows[[i]], function(cell) tags$td(style = "padding:4px 10px;", cell))
+          )
+        })
+      )
+    ),
+    if (!is.null(note)) tags$p(class = "small text-muted mt-1", tags$em(note))
+  )
+}
+
+#' Live, session-aware reporting recommendations for Step 5, modelled on the
+#' same Burger, Sadlon, Vermunt-Andriessen, et al. (2023) reporting-standards
+#' checks used in the Decision Log's compliance tab (mod_decisionlog.R) —
+#' scoped here to the specific items Burger et al. flag around bootstrapped
+#' accuracy/stability. Returns concrete pass/attention guidance rather than a
+#' static block of text, so it stays accurate as the user's session evolves.
+.stability_burger_recommendations <- function(rv, b_acc, cs, input) {
+  items <- list()
+
+  # 1. Number of bootstraps actually used vs. commonly-cited minimums
+  n_boots <- input$n_boots_acc %||% NA
+  items[[length(items) + 1]] <- if (is.null(b_acc)) {
+    list(status = "na", text = "Edge-accuracy bootstrap not yet run — Burger et al. (2023) recommend reporting the exact number of bootstrap resamples used (B), not just that bootstrapping 'was performed'.")
+  } else if (!is.na(n_boots) && n_boots < 1000) {
+    list(status = "warning", text = sprintf("Only B = %d bootstrap resamples were used for edge accuracy. Report this exact number in the manuscript; B = 1,000+ is the more commonly cited convention for stable CI estimates.", n_boots))
+  } else {
+    list(status = "pass", text = sprintf("B = %s bootstrap resamples used for edge accuracy — report this exact number (not just 'bootstrapped') in the Methods section.", n_boots %||% "?"))
+  }
+
+  # 2. CS-coefficients reported with correct thresholds
+  items[[length(items) + 1]] <- if (is.null(cs) || length(cs) == 0) {
+    list(status = "na", text = "Case-dropping stability not yet run — Burger et al. (2023) require CS-coefficients to be reported for every centrality measure discussed in the Results, with the 0.25/0.50 thresholds stated explicitly.")
+  } else if (any(unlist(cs) < 0.25, na.rm = TRUE)) {
+    list(status = "warning", text = "At least one CS-coefficient is below 0.25. Per Burger et al. (2023)/Epskamp et al. (2018), rankings for that measure should not be substantively interpreted or reported as if precise — state this limitation explicitly rather than omitting it.")
+  } else {
+    list(status = "pass", text = "All CS-coefficients meet the 0.25 minimum. Report each coefficient with its measure and the 0.70 correlation criterion used to define it (standard bootnet/Epskamp et al. convention).")
+  }
+
+  # 3. Raw AND standardised Expected Influence both considered (mirrors the
+  # Decision Log compliance check — surfaced here too since Step 5/6 are
+  # used together in practice).
+  ei_entries <- Filter(function(e) identical(e$step, "Centrality") && identical(e$decision, "Centrality measure scaling"),
+                        rv$decision_log %||% list())
+  ei_scalings <- unique(vapply(ei_entries, function(e) {
+    if (grepl("Expected Influence.*z-standardised", e$choice %||% "")) "z" else if (grepl("Expected Influence.*raw", e$choice %||% "")) "raw" else NA_character_
+  }, character(1)))
+  ei_scalings <- ei_scalings[!is.na(ei_scalings)]
+  items[[length(items) + 1]] <- if (length(ei_entries) == 0) {
+    list(status = "na", text = "Centrality not yet computed (Step 6) — Burger et al. (2023) recommend reporting raw Expected Influence alongside (not instead of) z-scores.")
+  } else if (all(c("raw", "z") %in% ei_scalings)) {
+    list(status = "pass", text = "Both raw and z-standardised Expected Influence have been examined this session — report both, or explicitly justify reporting only one.")
+  } else {
+    list(status = "warning", text = "Only one Expected Influence scaling has been examined this session. Burger et al. (2023) caution against reporting z-scored EI alone — revisit Step 6 to compare both before finalising the manuscript.")
+  }
+
+  # 4. Sample-size-to-edge ratio note (Burger et al. flag chronically
+  # underpowered network estimates as a recurring reporting gap).
+  p <- rv$estimation_params %||% list()
+  if (!is.null(p$n) && !is.null(p$p)) {
+    ratio <- p$n / p$p
+    items[[length(items) + 1]] <- if (ratio < 5) {
+      list(status = "warning", text = sprintf("N/nodes ratio is low (N = %s, nodes = %s → %.1f obs/node). Burger et al. (2023) recommend explicitly stating this ratio and discussing it as a limitation on estimation precision, rather than leaving it implicit.", p$n, p$p, ratio))
+    } else {
+      list(status = "pass", text = sprintf("N/nodes ratio (N = %s, nodes = %s → %.1f obs/node) is reasonable — still worth stating explicitly in Methods.", p$n, p$p, ratio))
+    }
+  }
+
+  icon_for <- function(status) switch(status,
+    pass    = tags$span(class = "text-success", bsicons::bs_icon("check-circle-fill")),
+    warning = tags$span(class = "text-warning", bsicons::bs_icon("exclamation-triangle-fill")),
+    na      = tags$span(class = "text-muted", bsicons::bs_icon("dash-circle")),
+    tags$span(class = "text-muted", bsicons::bs_icon("dash-circle"))
+  )
+
+  tagList(
+    div(class = "small text-muted mb-2",
+        "Evaluated live against this session's state — see the Decision Log tab for the full reporting-standards compliance checklist."),
+    tags$ul(
+      class = "list-unstyled",
+      lapply(items, function(it)
+        tags$li(class = "mb-2 d-flex gap-2 align-items-start",
+                icon_for(it$status), tags$span(it$text)))
+    )
+  )
+}
+
 cs_interpretation <- function(cs) {
   if (is.null(cs) || is.na(cs)) return("Not computed")
   if (cs >= 0.50) "Excellent — can be interpreted"

@@ -344,6 +344,19 @@ visualizationServer <- function(id, rv) {
       edge_df <- if (length(edges_list) > 0) do.call(rbind, edges_list) else
         data.frame(from = integer(0), to = integer(0))
 
+      # vis.js edges only reliably respect per-edge opacity when it's supplied
+      # as a NESTED color object (list(color=, opacity=)) rather than baked
+      # into an 8-digit hex/rgba string via adjustcolor() — a plain colour
+      # string is treated as fully opaque regardless of any alpha channel
+      # encoded in it, which is why the opacity slider previously had no
+      # visible effect. Building this as a list-column (one row = one list)
+      # is the form visNetwork's underlying toJSON conversion turns into the
+      # correct nested per-edge JS object.
+      if (nrow(edge_df) > 0) {
+        edge_df$color <- lapply(edge_df$base_col, function(bc) list(color = bc, opacity = opacity))
+        edge_df$base_col <- NULL
+      }
+
       use_physics <- !(use_circle || use_grid)
 
       visNetwork(node_df, edge_df) |>
