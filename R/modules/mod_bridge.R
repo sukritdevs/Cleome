@@ -435,6 +435,35 @@ bridgeServer <- function(id, rv) {
           rv$bridge_result   <- result
           rv$bridge_est_id   <- rv$estimation_id %||% 0L
           incProgress(0.5)
+
+          measure_names <- intersect(unlist(BRIDGE_SLOTS, use.names = FALSE), names(result))
+          if (length(measure_names) == 0) measure_names <- setdiff(names(result), c("communities", "call"))
+
+          bridge_mode_label <- function(m) switch(m, raw = "raw", z = "z-standardised",
+                                                   both = "both raw and z-standardised shown")
+          bridge_scale_now    <- input$bridge_scale_mode     %||% "z"
+          bridge_scale_ei_now <- input$bridge_scale_mode_ei  %||% "z"
+          scale_txt <- paste0(
+            "Bridge Strength/Betweenness/Closeness: ",
+            bridge_mode_label(bridge_scale_now),
+            "; Bridge EI (1-step & 2-step): ",
+            bridge_mode_label(bridge_scale_ei_now)
+          )
+
+          log_decision(
+            rv, step = "Bridge Analysis", decision = "Bridge centrality measure(s)",
+            choice = paste0(paste(measure_names, collapse = ", "),
+                            " (", length(unique(comm)), " communities, ", ncol(wm), " nodes). ",
+                            "Scaling — ", scale_txt),
+            rationale = paste(
+              "Quantifies each node's connections to communities other than its own.",
+              "Bridge Strength and Bridge Expected Influence scaling are controlled",
+              "independently so raw Bridge EI can be reported alongside or instead of",
+              "z-scores (Burger et al., 2023)."
+            ),
+            citation_keys = c("jones_bridge")
+          )
+
           showNotification(
             paste0("Bridge centrality computed (",
                    length(unique(comm)), " communities, ", ncol(wm), " nodes)"),

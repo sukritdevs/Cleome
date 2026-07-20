@@ -171,6 +171,31 @@ build_edge_weight_apa_df <- function(weight_matrix, node_names = NULL) {
   cbind(data.frame(Node = nm, stringsAsFactors = FALSE), df)
 }
 
+#' Bridge centrality table — one row per node, one column per bridge measure
+#' actually present in the bridge_result list (networktools::bridge() output).
+#' BRIDGE_SLOTS (defined in R/modules/mod_bridge.R, sourced before this file
+#' is used) gives the verified slot names.
+build_bridge_apa_df <- function(bridge_result, node_names = NULL) {
+  if (is.null(bridge_result)) return(NULL)
+  slot_labels <- tryCatch(unlist(BRIDGE_SLOTS, use.names = FALSE), error = function(e) character(0))
+  if (length(slot_labels) == 0) {
+    slot_labels <- c("Bridge Strength", "Bridge Betweenness", "Bridge Closeness",
+                      "Bridge Expected Influence (1-step)", "Bridge Expected Influence (2-step)")
+  }
+  avail <- intersect(slot_labels, names(bridge_result))
+  if (length(avail) == 0) return(NULL)
+
+  nodes <- node_names %||% names(bridge_result[[avail[1]]])
+  df <- data.frame(Node = nodes, stringsAsFactors = FALSE)
+  for (k in avail) {
+    colname <- gsub("[^A-Za-z0-9]+", "_", k)
+    colname <- gsub("_+$", "", colname)
+    vals <- as.numeric(bridge_result[[k]])
+    if (length(vals) == length(nodes)) df[[colname]] <- vapply(vals, apa_num, character(1), digits = 3)
+  }
+  df
+}
+
 #' Bootstrap edge-accuracy summary table — reuses the same CI-column-detection
 #' logic and "mean CI width" statistic used for the on-screen bootstrap
 #' dashboard value boxes in mod_stability.R (output$accuracy_summary), rather
@@ -518,6 +543,7 @@ build_apa_report_docx <- function(rv) {
   wm_df    <- build_edge_weight_apa_df(rv$weight_matrix, rv$node_names)
   boot_df  <- build_bootstrap_summary_apa_df(rv$boot_accuracy)
   cs_df    <- build_stability_cs_apa_df(rv$cs_coefficients)
+  bridge_df <- build_bridge_apa_df(rv$bridge_result, rv$node_names)
   pred_df  <- build_predictability_apa_df(rv$r2_values)
 
   # key -> list(title=, df=, note=) — one entry per possible table, in the

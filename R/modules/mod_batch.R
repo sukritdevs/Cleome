@@ -345,7 +345,121 @@ batchServer <- function(id, rv) {
     observeEvent(input$run_batch, {
       req(rv$data_processed %||% rv$data, input$batch_method)
 
+      # Same fallback mod_estimation.R's run_estimation observer uses — data
+      # is usable as soon as it's imported (rv$data), even before a
+      # missing-data strategy has been explicitly applied in Step 1
+      # (rv$data_processed).
+      df_source <- rv$data_processed %||% rv$data
+
       selected_presets <- input$batch_presets
+
+      included <- if (!is.null(rv$var_manifest)) {
+        names(Filter(function(v) isTRUE(v$include), rv$var_manifest))
+      } else {
+        colnames(df_source)
+      }
+
+      withProgress(message = "Running batch estimation…", value = 0, {
+        for (i in seq_along(selected_presets)) {
+          preset_name <- selected_presets[i]
+          incProgress(1 / n, message = sprintf("Estimating '%s' (%d/%d)…", preset_name, i, n))
+
+          res <- tryCatch({
+            preset_vars <- resolve_preset_variables(rv, preset_name, available_vars = included)
+            dropped     <- attr(preset_vars, "dropped")
+            if (length(dropped) > 0) {
+              showNotification(
+                sprintf("Preset '%s': %d variable(s) not available in the current included set and were skipped: %s",
+                        preset_name, length(dropped), paste(dropped, collapse = ", ")),
+                type = "warning", duration = 8
+              )
+            }
+
+            df <- df_source[, intersect(preset_vars, colnames(df_source)), drop = FALSE]
+            df <- df[, sapply(df, is.numeric), drop = FALSE]
+            if (ncol(df) < 3) stop("Need at least 3 numeric variables to estimate a network.")
+
+            fit <- estimate_network_core(df, method, params_list)
+            wm  <- extract_weight_matrix(fit, method)
+            if (is.null(wm) || nrow(wm) != ncol(df) || ncol(wm) != ncol(df)) {
+              stop("Weight matrix extraction failed (unexpected size) — the fitted model may not have converged for this preset.")
+            }
+
+            node_names <- sapply(colnames(df), function(v) {
+              lbl <- if (!is.null(rv$var_manifest)) rv$var_manifest[[v]]$label %||% v else v
+              if (is.null(lbl) || nchar(trimws(as.character(lbl))) == 0) v else as.character(lbl)
+            })
+
+            # Force weight-matrix dimnames to the raw variable names (same
+            # order as node_names) so downstream matching (combined table,
+            # plot labels) can rely on positional/name alignment even for
+            # methods whose fitted object doesn't preserve column names.
+            dimnames(wm) <- list(names(node_names), names(node_names))
+
+            list(
+              weight_matrix = wm,
+              node_names    = node_names,
+              n             = nrow(df),
+              p             = ncol(df),
+              method        = method,
+              params        = params_list,
+              # Kept (small memory cost) so the optional "Full Analysis" pass
+              # below can run stability bootstraps (needs the bootnet
+              # estimateNetwork `fit` object, not just its weight matrix) and
+              # predictability/NCT (need the raw per-preset data frame)
+              # without re-fitting the network from scratch.
+              fit           = fit,
+              df            = df
+            )
+          }, error = function(e) {
+            errors[[preset_name]] <<- conditionMessage(e)
+            NULL
+          })
+
+          if (!is.null(res)) results[[preset_name]] <- res
+        }
+      })
+
+          if (!is.null(entry$bridge)) {
+            br <- entry$bridge$bridge
+            bridge_df <- data.frame(
+              Node = unname(results_nodes_for(pn)),
+              Community = entry$bridge$labels[entry$bridge$membership],
+              stringsAsFactors = FALSE
+            )
+            for (slot in names(BRIDGE_SLOTS)) {
+              vals <- br[[BRIDGE_SLOTS[[slot]]]]
+              if (!is.null(vals) && length(vals) == nrow(bridge_df)) bridge_df[[slot]] <- as.numeric(vals)
+            }
+            csv_path <- file.path(tmp_dir, paste0(safe, " - Bridge (", dl_date(), ").csv"))
+            write.csv(bridge_df, csv_path, row.names = FALSE)
+            files <- c(files, csv_path)
+
+            png_path <- file.path(tmp_dir, paste0(safe, " - Bridge (", dl_date(), ").png"))
+            grDevices::png(png_path, width = 7, height = 5, units = "in", res = 300)
+            print(build_bridge_ladder(
+              br = br, measures = c("bridge.strength", "bridge.expected.influence.1step"),
+              nodes = unname(results_nodes_for(pn)), sort_by = "alpha", sort_dir = "asc",
+              mode = "z", mode_ei = "z", text_size = 10, point_size = 2, line_width = 0.6,
+              community_membership = entry$bridge$membership, community_labels = entry$bridge$labels
+            ))
+            grDevices::dev.off()
+            files <- c(files, png_path)
+          }
+
+          if (!is.null(entry$predictability)) {
+            csv_path <- file.path(tmp_dir, paste0(safe, " - Predictability R2 (", dl_date(), ").csv"))
+            write.csv(data.frame(Node = names(entry$predictability),
+                                  R2 = round(entry$predictability, 4)),
+                      csv_path, row.names = FALSE)
+            files <- c(files, csv_path)
+
+            png_path <- file.path(tmp_dir, paste0(safe, " - Predictability R2 (", dl_date(), ").png"))
+            grDevices::png(png_path, width = 7, height = 5, units = "in", res = 300)
+            print(build_predictability_ladder(entry$predictability, text_size = 10, point_size = 2, line_width = 0.6))
+            grDevices::dev.off()
+            files <- c(files, png_path)
+          }
     }
     )
   }
