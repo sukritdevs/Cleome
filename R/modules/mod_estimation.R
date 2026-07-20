@@ -74,6 +74,28 @@ estimationServer <- function(id, rv) {
   moduleServer(id, function(input, output, session) {
     ns <- session$ns
 
+    # ── Variable subset (preset) selector ─────────────────────────────────────
+    # Lets a single run be scoped to a saved variable preset (Step 1) instead
+    # of always using every include = TRUE variable. Defaults to the full
+    # included set so existing behaviour is unchanged unless a preset is
+    # explicitly chosen.
+    output$var_preset_ui <- renderUI({
+      req(rv$var_manifest)
+      choices <- c("All included variables" = "__all__", preset_choices(rv))
+      card(
+        class = "mt-3",
+        card_header(tags$b("Variable Subset (optional)")),
+        card_body(
+          class = "p-2",
+          selectInput(ns("var_preset"), label = "Run this estimation on:",
+                      choices = choices, selected = isolate(input$var_preset) %||% "__all__"),
+          div(class = "small text-muted",
+              "Scopes this estimation run to a saved variable preset (from Step 1) ",
+              "instead of all currently included variables. Does not change your Step 1 selections.")
+        )
+      )
+    })
+
     # ── Data source banner ────────────────────────────────────────────────────
     output$data_source_banner <- renderUI({
       req(rv$data)
@@ -444,12 +466,61 @@ estimationServer <- function(id, rv) {
     })
 
     # ── Run estimation ────────────────────────────────────────────────────────
+    # The whole handler body is wrapped in an outer tryCatch (below) so that
+    # ANY uncaught error — not just a failure inside estimate_network_core()
+    # itself, which already has its own inner tryCatch/showNotification —
+    # always surfaces as a visible notification instead of aborting the
+    # observer silently. Shiny's default behaviour for an uncaught error in
+    # an observer is to log it to the R console and otherwise do nothing
+    # visible to the user; from the browser this is indistinguishable from
+    # "the button did nothing." This outer boundary turns every such failure
+    # into user-visible feedback (and a console message with the real cause,
+    # for diagnosis) instead of silence.
     observeEvent(input$run_estimation, {
-      req(rv$data)
+      if (is.null(rv$data)) {
+        showNotification(
+          "No data found — please import a dataset in Step 1 before estimating a network.",
+          type = "error", duration = NULL
+        )
+        return()
+      }
 
+      tryCatch({
+        run_estimation_body(input, output, session, rv, ns)
+      }, error = function(e) {
+        showNotification(
+          paste("Unexpected error while estimating the network:", conditionMessage(e),
+                "— check the R console/log for the full traceback."),
+          type = "error", duration = NULL
+        )
+        message("[mod_estimation] run_estimation observer error: ", conditionMessage(e))
+      })
+    })
+
+    # Body of the run_estimation handler, factored into its own function
+    # purely so the outer tryCatch above can wrap it as a single call — the
+    # logic itself is unchanged from before this safety net was added.
+    run_estimation_body <- function(input, output, session, rv, ns) {
       df <- rv$data_processed %||% rv$data
       if (!is.null(rv$var_manifest)) {
         included <- names(Filter(function(v) isTRUE(v$include), rv$var_manifest))
+
+        # If a variable preset was selected, scope this run to it (still
+        # bounded by the currently included set) instead of all included vars.
+        preset_sel <- input$var_preset %||% "__all__"
+        if (!identical(preset_sel, "__all__") && nchar(preset_sel) > 0) {
+          preset_vars <- resolve_preset_variables(rv, preset_sel, available_vars = included)
+          dropped     <- attr(preset_vars, "dropped")
+          if (length(dropped) > 0) {
+            showNotification(
+              sprintf("Preset '%s': %d variable(s) not available in the current included set and were skipped: %s",
+                      preset_sel, length(dropped), paste(dropped, collapse = ", ")),
+              type = "warning", duration = 8
+            )
+          }
+          included <- preset_vars
+        }
+
         df <- df[, intersect(included, colnames(df)), drop = FALSE]
       }
       df <- df[, sapply(df, is.numeric), drop = FALSE]
@@ -467,84 +538,24 @@ estimationServer <- function(id, rv) {
 
       withProgress(message = "Estimating network…", value = 0.1, {
 
+        # Params list mirrors exactly what the old inline switch() read from
+        # input$/rv$ for each method branch — see R/helpers/network_estimation_core.R
+        # for the full per-branch mapping.
+        params_list <- list(
+          gamma          = input$gamma,
+          cor_type_ebic  = input$cor_type_ebic,
+          nlambda        = input$nlambda,
+          alpha_pcor     = input$alpha_pcor,
+          ising_rule     = input$ising_rule,
+          missing_method = rv$missing_method,
+          mgm_k          = input$mgm_k,
+          var_manifest   = rv$var_manifest,
+          bggm_iter      = input$bggm_iter,
+          missing_arg    = missing_arg
+        )
+
         result <- tryCatch({
-          switch(input$method,
-
-            ebicglasso = {
-              incProgress(0.4, message = "Running EBICglasso…")
-              bootnet::estimateNetwork(
-                df,
-                default   = "EBICglasso",
-                corMethod = input$cor_type_ebic,
-                tuning    = input$gamma,
-                nlambda   = input$nlambda,
-                missing   = missing_arg
-              )
-            },
-
-            pcor = {
-              incProgress(0.4, message = "Running partial correlations…")
-              bootnet::estimateNetwork(
-                df,
-                default   = "pcor",
-                threshold = input$alpha_pcor,
-                missing   = missing_arg
-              )
-            },
-
-            ising = {
-              incProgress(0.4, message = "Running Ising model…")
-              # IsingFit cannot handle NAs — require complete data
-              if (any(is.na(df))) {
-                if (isTRUE(rv$missing_method == "mice_pmm") ||
-                    isTRUE(rv$missing_method == "mice_cart") ||
-                    isTRUE(rv$missing_method == "missforest") ||
-                    isTRUE(rv$missing_method == "mean")) {
-                  # data_processed should already be complete — use it (already assigned to df above)
-                } else {
-                  showNotification(
-                    "Ising model requires complete data. Applying listwise deletion automatically. Apply mice or missForest in Step 1 for less data loss.",
-                    type = "warning", duration = 8
-                  )
-                  df <- df[complete.cases(df), , drop = FALSE]
-                }
-              }
-              mat <- as.matrix(df)
-              mode(mat) <- "integer"
-              fit <- IsingFit::IsingFit(mat, AND = (input$ising_rule == "AND"),
-                                        plot = FALSE, progressbar = FALSE)
-              fit
-            },
-
-            mgm = {
-              incProgress(0.4, message = "Running MGM…")
-              # mgm rejects Inf/-Inf — convert to NA (mgm handles NA via pairwise deletion)
-              for (col in colnames(df)) {
-                df[[col]] <- ifelse(is.infinite(df[[col]]), NA_real_, df[[col]])
-              }
-              types <- if (!is.null(rv$var_manifest)) {
-                sapply(colnames(df), function(v) {
-                  t <- rv$var_manifest[[v]]$type
-                  switch(t %||% "continuous", continuous="g", ordinal="g", binary="b", categorical="c", "g")
-                })
-              } else rep("g", ncol(df))
-              levels <- sapply(colnames(df), function(v) {
-                if (types[v] %in% c("b", "c")) length(unique(na.omit(df[[v]]))) else 1
-              })
-              mgm::mgm(data = as.matrix(df), type = types, level = levels,
-                       k = input$mgm_k, verbatim = FALSE)
-            },
-
-            cor = {
-              incProgress(0.4, message = "Computing correlations…")
-              bootnet::estimateNetwork(df, default = "cor", corMethod = "cor")
-            },
-
-            bggm = {
-              incProgress(0.4, message = "Running Bayesian GGM…")
-              BGGM::explore(df, iter = input$bggm_iter)
-            }
-          )
+          estimate_network_core(df, input$method, params_list)
         }, error = function(e) {
           showNotification(paste("Estimation error:", e$message), type = "error", duration = NULL)
           NULL
@@ -618,7 +629,7 @@ estimationServer <- function(id, rv) {
           showNotification("Network estimated successfully!", type = "message")
         }
       })
-    })
+    }
 
     # ── Estimation status ─────────────────────────────────────────────────────
     output$estimation_status <- renderUI({
@@ -667,6 +678,13 @@ extract_weight_matrix <- function(result, method) {
         (wadj + t(wadj)) / 2
       },
       bggm = {
+        if (!requireNamespace("BGGM", quietly = TRUE)) {
+          showNotification(
+            "Bayesian GGM requires the 'BGGM' package, which is not installed.",
+            type = "error", duration = NULL
+          )
+          return(matrix(0))
+        }
         sel <- BGGM::select(result)
         as.matrix(sel$pcor_mat_zero)
       },
