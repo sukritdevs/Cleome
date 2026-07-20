@@ -1,4 +1,4 @@
-/* PsychoNet Studio — app-level UX enhancements
+/* Cleome — app-level UX enhancements
  * Dark mode, Bootstrap tooltip init, clipboard feedback, progress strip
  */
 
@@ -11,7 +11,7 @@
    * eye strain for prolonged reading; dark themes preferred for data-heavy UIs
    * in low-light conditions (Google Material Design 3 dark mode guidelines).
    */
-  var DARK_KEY = "psychonet_dark_mode";
+  var DARK_KEY = "cleome_dark_mode";
 
   function applyDarkClass(isDark) {
     if (isDark) {
@@ -21,9 +21,15 @@
     }
   }
 
-  // Restore preference on page load
+  // Restore preference on page load.
+  // NOTE: this script tag loads in <head> before <body> exists, so calling
+  // applyDarkClass() here directly throws "Cannot read properties of null
+  // (reading 'classList')" because document.body is still null. Deferring
+  // to DOMContentLoaded guarantees body exists first.
   var savedDark = localStorage.getItem(DARK_KEY) === "1";
-  applyDarkClass(savedDark);
+  document.addEventListener("DOMContentLoaded", function () {
+    applyDarkClass(savedDark);
+  });
 
   // Listen for Shiny input value sent from server via shinyjs
   $(document).on("shiny:sessioninitialized", function () {

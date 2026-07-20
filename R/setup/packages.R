@@ -49,13 +49,20 @@
 )
 
 # Optional — app runs without these but with reduced / disabled features
+# NOTE: pcalg is deliberately NOT listed here even though it's optional — it
+# lives on Bioconductor, not CRAN, so a plain install.packages() call always
+# fails for it silently. It gets its own dedicated Bioconductor install path
+# below (mirroring install_packages.R's manual-install logic) instead.
 .PN_OPTIONAL <- c(
   "missForest",              # alternative imputation method (Step 1)
   "naniar",                  # formal Little's MCAR chi-square test (Step 1)
   "doParallel",              # parallel missForest (Step 1)
   "NetworkComparisonTest",   # network comparison tests (Step 10)
   "BGGM",                    # Bayesian GGM estimation (Step 3)
-  "leiden"                   # Leiden community detection (Step 7)
+  "leiden",                  # Leiden community detection (Step 7)
+  "DiagrammeR",              # decision flow chart rendering (Decision Log tab)
+  "bnlearn",                 # Hill-climbing — DAG estimation (Step DAG); normal CRAN package
+  "huge"                     # Nonparanormal transformation (Step DAG); normal CRAN package
 )
 
 # ── Helpers ───────────────────────────────────────────────────────────────────

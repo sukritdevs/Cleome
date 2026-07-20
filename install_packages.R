@@ -25,12 +25,23 @@ pkgs_cran <- c(
   "mice", "missForest", "naniar", "doParallel",
   # Community detection
   "leiden",
+  # DAG estimation — hill-climbing (Step "DAG"); installs normally via CRAN.
+  # pcalg (the PC-algorithm counterpart) is NOT listed here — it lives on
+  # Bioconductor and is installed separately below via BiocManager.
+  "bnlearn",
+  # Nonparanormal transformation, optionally applied before DAG estimation
+  # (Step "DAG", both PC and hill-climbing branches); normal CRAN package.
+  "huge",
+  # Decision log flow chart (optional enhancement — falls back to HTML/CSS boxes)
+  "DiagrammeR",
   # Export
-  "openxlsx", "officer", "rmarkdown", "knitr", "glue", "zip",
+  "openxlsx", "officer", "flextable", "rmarkdown", "knitr", "glue", "zip",
   # Utilities
   "Cairo",
   # Normality tests (Anderson-Darling, Lilliefors/KS)
-  "nortest"
+  "nortest",
+  # Async / parallel bootstrap
+  "future", "promises"
 )
 
 installed <- rownames(installed.packages())

@@ -501,6 +501,20 @@ ui <- page_navbar(
     div(class = "container-fluid py-3", estimationUI("est"))
   ),
 
+  # ── DAG (Directed) — parallel/alternative analysis, not a renumbered step ──
+  nav_panel(
+    title = tags$span(bsicons::bs_icon("diagram-2-fill"), " DAG (Directed)"),
+    value = "dag",
+    div(class = "container-fluid py-3", dagUI("dag"))
+  ),
+
+  # ── Batch Networks — parallel/alternative analysis, not a renumbered step ──
+  nav_panel(
+    title = tags$span(bsicons::bs_icon("collection"), " Batch Networks"),
+    value = "batch",
+    div(class = "container-fluid py-3", batchUI("batch"))
+  ),
+
   nav_panel(
     title = tags$span(bsicons::bs_icon("eye"), " 4 Visualise"),
     value = "visualize",
