@@ -47,6 +47,30 @@
   div(class = "pn-flow-chart d-flex flex-column gap-2", blocks)
 }
 
+#' Build a Graphviz DOT string for the same sequence (DiagrammeR enhancement)
+.dl_flow_dot <- function(entries) {
+  esc <- function(x) gsub('"', '\\"', gsub("\\\\", "", x %||% ""), fixed = TRUE)
+  nodes <- vapply(seq_along(entries), function(i) {
+    e   <- entries[[i]]
+    lbl <- sprintf("%s\\n%s\\n\\n%s", esc(e$step), esc(e$decision), esc(e$choice))
+    sprintf('n%d [label = "%s"]', i, lbl)
+  }, character(1))
+  edges <- if (length(entries) > 1) {
+    vapply(seq_len(length(entries) - 1), function(i) sprintf("n%d -> n%d", i, i + 1), character(1))
+  } else character(0)
+
+  paste0(
+    "digraph decision_flow {\n",
+    "  graph [rankdir = TB, bgcolor = \"transparent\"]\n",
+    "  node [shape = box, style = \"rounded,filled\", fillcolor = \"#eaf4fc\", ",
+    "color = \"#3498db\", fontname = \"Helvetica\", fontsize = 11, margin = \"0.2,0.15\"]\n",
+    "  edge [color = \"#7f8c8d\", arrowsize = 0.7]\n  ",
+    paste(nodes, collapse = "\n  "), "\n  ",
+    paste(edges, collapse = "\n  "), "\n",
+    "}"
+  )
+}
+
 # ── Server ────────────────────────────────────────────────────────────────────
 
 decisionlogServer <- function(id, rv) {

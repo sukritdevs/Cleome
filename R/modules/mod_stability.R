@@ -1,6 +1,121 @@
 # Module 6 — Stability and Accuracy Assessment
 # Edge bootstrap (accuracy), difference testing, case-dropping (stability), CS-coefficients
 
+# ── Shared helpers (top-level — reused by the live tabs AND
+# mod_reporting.R's figure bundle, so bundle exports are pixel-consistent
+# with what's shown on screen instead of a separately-hardcoded look) ──────
+
+# Find CI column names robustly across bootnet versions.
+ci_cols <- function(summ) {
+  lo <- intersect(c("CI.lower", "CIlower", "q2.5%",  "quantile0.025"), colnames(summ))[1]
+  hi <- intersect(c("CI.upper", "CIupper", "q97.5%", "quantile0.975"), colnames(summ))[1]
+  list(lo = lo, hi = hi)
+}
+
+#' Edge-accuracy CI ladder plot (Tab 1). Promoted to top-level (was
+#' previously a closure nested inside stabilityServer) so it can also be
+#' called from mod_reporting.R's figure bundle — without this, the bundle
+#' had to re-implement its own simplified version using bootnet's generic
+#' plot(), which looked nothing like what Tab 1 actually shows on screen.
+draw_ci_plot <- function(b, show_only_nonzero = TRUE, text_size = 10,
+                          show_point = TRUE, show_bar = TRUE, show_ci = TRUE) {
+  summ <- tryCatch(summary(b), error = function(e) NULL)
+  if (is.null(summ)) {
+    plot.new(); text(0.5, 0.5, "Bootstrap summary unavailable.", cex = 0.9); return(invisible())
+  }
+  cc       <- ci_cols(summ)
+  type_col <- intersect(c("type", "Type"), colnames(summ))[1]
+  if (!is.na(type_col))
+    summ <- summ[!is.na(summ[[type_col]]) & summ[[type_col]] == "edge", ]
+  if (nrow(summ) == 0) {
+    plot.new(); text(0.5, 0.5, "No edge data in bootstrap result.", cex = 1); return(invisible())
+  }
+  if (isTRUE(show_only_nonzero) && "mean" %in% colnames(summ))
+    summ <- summ[!is.na(summ$mean) & abs(summ$mean) > 1e-6, ]
+  if ("mean" %in% colnames(summ)) summ <- summ[order(summ$mean), ]
+
+  id_col <- intersect(c("id", "node1"), colnames(summ))[1]
+  if (!is.na(id_col)) {
+    summ$edge_label <- if ("node2" %in% colnames(summ))
+      paste(summ[[id_col]], "—", summ$node2)
+    else summ[[id_col]]
+  } else {
+    summ$edge_label <- seq_len(nrow(summ))
+  }
+  summ$edge_label <- factor(summ$edge_label, levels = unique(summ$edge_label))
+
+  # text_size is taken exactly as passed in — always honoring the user's
+  # slider. An earlier version of this function silently clamped text_size
+  # down for dense networks (many edges), which is what made the "Plot text
+  # size" slider appear to stop responding once a network had more than ~25
+  # edges (moving the slider did nothing because the clamp always won). The
+  # density-aware default is now applied ONCE, as the slider's starting
+  # value when new bootstrap results load (see the observeEvent(boot_accuracy()
+  # ...) block in stabilityServer), so dense networks still get a sane
+  # starting size, but the user's own choice afterwards is never overridden.
+  n_edges       <- nrow(summ)
+  eff_text_size <- text_size
+
+  p <- ggplot(summ, aes(x = .data[["mean"]], y = edge_label))
+
+  if (isTRUE(show_bar))
+    p <- p + geom_col(fill = "#bdc3c7", alpha = 0.7, width = 0.5)
+
+  p <- p +
+    geom_vline(xintercept = 0, linetype = "dashed", color = "grey30") +
+    labs(x = "Mean bootstrapped edge weight", y = NULL,
+         title = paste0("Edge accuracy — 95% CI (B = ", length(b$boots), ")")) +
+    scale_x_continuous(expand = expansion(mult = 0.1)) +
+    theme_minimal(base_size = eff_text_size) +
+    theme(
+      axis.text.y = element_text(size = max(5, eff_text_size - 2), margin = margin(r = 6)),
+      axis.title.x = element_text(size = eff_text_size, margin = margin(t = 10)),
+      plot.title  = element_text(size = eff_text_size, face = "bold"),
+      # Generous margins on all sides — the previous default (ggplot's
+      # tiny 5.5pt margin) left long edge labels (e.g. "GAD1 — GAD3")
+      # crowded against the left edge of the plotOutput container and
+      # the x-axis title crowded against the bottom, which is why both
+      # were reported as illegible/cut off. plot.margin doesn't reserve
+      # space FOR axis text (ggplot's layout already auto-sizes that),
+      # but it does add breathing room around the whole panel so labels
+      # at the very edges of the device aren't flush against the border.
+      plot.margin = margin(t = 12, r = 20, b = 12, l = 12)
+    )
+
+  if (!is.na(cc$lo) && !is.na(cc$hi)) {
+    if (isTRUE(show_ci))
+      p <- p + geom_errorbarh(
+        aes(xmin = .data[[cc$lo]], xmax = .data[[cc$hi]]),
+        height = 0.3, color = "#2c3e50", linewidth = 0.5
+      )
+    if (isTRUE(show_point))
+      p <- p +
+        geom_point(aes(color = .data[[cc$lo]] > 0 | .data[[cc$hi]] < 0), size = 1.5) +
+        scale_color_manual(values = c("TRUE" = "#27ae60", "FALSE" = "#95a5a6"), guide = "none")
+  }
+  print(p)
+}
+
+#' Shared bootnet "difference" plot wrapper (top-level — reused by the live
+#' Tab 2 render AND mod_reporting.R's figure bundle). bootnet's
+#' plot(b, plot="difference", ...) builds and returns a ggplot object rather
+#' than drawing to the active device itself — callers MUST capture the
+#' return value and print() it (see the live call site's comment for the
+#' full story on why that matters). This wrapper additionally enlarges the
+#' axis text and left margin, since the left-hand edge labels were reported
+#' illegible at bootnet's own default sizing.
+draw_bootnet_difference_plot <- function(b, text_size = 11) {
+  p <- plot(b, plot = "difference", onlyNonZero = TRUE, order = "sample")
+  if (inherits(p, "ggplot")) {
+    p <- p + theme(
+      axis.text.y = element_text(size = text_size),
+      axis.text.x = element_text(size = text_size, angle = 45, hjust = 1),
+      plot.margin = margin(t = 10, r = 10, b = 10, l = max(60, text_size * 6))
+    )
+  }
+  p
+}
+
 # ── UI ────────────────────────────────────────────────────────────────────────
 
 stabilityUI <- function(id) {
@@ -341,6 +456,31 @@ stabilityServer <- function(id, rv) {
         boot_accuracy(boot)
         rv$boot_accuracy <- boot
         rv$stability_est_id <- rv$estimation_id %||% 0L
+
+        # Set a density-aware STARTING value for the "Plot text size" slider
+        # for this new set of results (many edges -> smaller default so
+        # labels aren't overlapping out of the box), without ever touching
+        # the slider again afterwards. This replaces the old behavior of
+        # silently re-clamping the slider's value on every single render,
+        # which is what made the slider appear broken/unresponsive for any
+        # network with more than ~25 edges (see draw_ci_plot()'s comment).
+        n_edges_new <- tryCatch({
+          s <- summary(boot)
+          tcol <- intersect(c("type", "Type"), colnames(s))[1]
+          if (!is.na(tcol)) sum(!is.na(s[[tcol]]) & s[[tcol]] == "edge") else nrow(s)
+        }, error = function(e) NA_integer_)
+        if (!is.na(n_edges_new)) {
+          suggested <- if (n_edges_new > 60) 6 else if (n_edges_new > 40) 7 else if (n_edges_new > 25) 8.5 else 10
+          updateSliderInput(session, "ci_plot_width", value = suggested)
+        }
+
+        log_decision(
+          rv, step = "Stability/Accuracy", decision = "Bootstrap type",
+          choice = sprintf("Non-parametric case bootstrapping — edge-weight accuracy (B = %d)", n_boots),
+          rationale = "Assesses precision (confidence intervals) of estimated edge weights.",
+          citation_keys = c("epskamp_bootnet")
+        )
+
         acc_running(FALSE)
         acc_start_time(NULL)
         shinyjs::enable("run_accuracy")
