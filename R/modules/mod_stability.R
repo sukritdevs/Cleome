@@ -600,14 +600,18 @@ stabilityServer <- function(id, rv) {
     })
 
     output$dl_ci_png <- downloadHandler(
-      filename = function() paste0("edge_accuracy_", Sys.Date(), ".png"),
+      filename = function() fig_filename(rv, "edge_accuracy", "Edge_Accuracy_CI", "png"),
       content  = function(file) {
         b <- boot_accuracy()
         req(b)
-        grDevices::png(file, width = 12, height = 10, units = "in", res = 300)
+        # Use the SAME text size the user has live on screen (was previously
+        # hardcoded to 11 regardless of the "Plot text size" slider) so the
+        # downloaded figure matches what's actually shown, not a different
+        # fixed look.
+        grDevices::png(file, width = 14, height = 13, units = "in", res = 300)
         draw_ci_plot(b,
           show_only_nonzero = isTRUE(input$show_only_nonzero),
-          text_size         = 11,
+          text_size         = input$ci_plot_width %||% 10,
           show_point        = isTRUE(input$show_sig_points %||% TRUE),
           show_bar          = isTRUE(input$show_mean_bar   %||% TRUE),
           show_ci           = isTRUE(input$show_ci_bars    %||% TRUE)
@@ -616,7 +620,7 @@ stabilityServer <- function(id, rv) {
       }
     )
     output$dl_ci_csv <- downloadHandler(
-      filename = function() paste0("edge_accuracy_", Sys.Date(), ".csv"),
+      filename = function() table_filename(rv, "edge_accuracy", "Edge_Accuracy_CI", "csv"),
       content  = function(file) write.csv(summary(boot_accuracy()), file, row.names = FALSE)
     )
 

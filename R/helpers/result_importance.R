@@ -131,6 +131,12 @@ RESULT_IMPORTANCE <- list(
     tier = 2, main_text_stat = NULL,
     note = "Bridge centrality (Jones et al., 2019) is standard supplementary material UNLESS comorbidity/bridge symptoms are the study's specific research question, in which case it belongs in Tier 1 — move it manually if so."
   ),
+
+  # ── Tier 3 — other results, most to least commonly reported ─────────────
+  edge_difference = list(
+    tier = 3, main_text_stat = NULL,
+    no_precedent_note = "Pairwise edge-weight difference testing is a useful diagnostic but is not a named element of Burger et al. (2023)'s checklist or common published practice — include only if a specific edge comparison is substantively relevant."
+  ),
   dag_bic = list(
     tier = 3, main_text_stat = NULL,
     no_precedent_note = "Directed-graph (DAG) estimation from cross-sectional data is exploratory; Ryan, Bringmann & Schuurman (2022) caution against causal interpretation without longitudinal/experimental data, so this is not standard main-text or even supplementary material unless the DAG is a stated, secondary/exploratory aim of the study."
@@ -155,4 +161,3 @@ result_importance_for <- function(key) {
     no_precedent_note = "Not classified against a specific reporting-standards recommendation — reviewed on a case-by-case basis."
   )
 }
-

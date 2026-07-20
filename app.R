@@ -602,6 +602,7 @@ server <- function(input, output, session) {
     data_name         = NULL,
     data_processed    = NULL,
     var_manifest      = NULL,
+    variable_presets  = list(),
     analysis_data     = NULL,
     missing_method    = "pairwise",
     mice_m            = 5,
@@ -616,6 +617,30 @@ server <- function(input, output, session) {
     node_names        = NULL,
     network_method    = NULL,
     estimation_params = NULL,
+
+    # DAG (Directed Acyclic Graph) — parallel/alternative analysis; distinct
+    # from network_object/weight_matrix above and NOT consumed by Steps 4-9.
+    dag_object        = NULL,
+    dag_adjacency     = NULL,
+    dag_method        = NULL,
+    dag_node_names    = NULL,
+    # Hill-climbing bootstrap extras (Briganti/Ganai procedure) — populated
+    # only when dag_method == "hc" and the bootstrap fitting procedure was
+    # used; NULL otherwise (PC algorithm and single-fit hill-climbing don't
+    # produce these). dag_hc_bootstrap flags which case is active so the UI
+    # knows whether to render the BIC-weighted / directional-probability-
+    # weighted plot pair or the original single DAG plot.
+    dag_hc_bootstrap  = FALSE,
+    dag_boot_strength = NULL,
+    dag_arc_strength  = NULL,
+    dag_layout        = NULL,
+    dag_seed_used     = NULL,
+    dag_cores_used    = NULL,
+
+    # Batch Networks — one network per selected variable preset, all using
+    # the same shared method/settings. Distinct from network_object/
+    # weight_matrix above and NOT consumed by Steps 4-9.
+    batch_networks    = list(),
 
     # Centrality
     centrality_df     = NULL,
@@ -649,6 +674,9 @@ server <- function(input, output, session) {
 
     # Alerts
     shown_alerts      = list(),
+
+    # Decision log (methodological justification trail — Step "Decision Log")
+    decision_log      = list(),
 
     # UX state tracking (stale-result detection)
     estimation_id        = 0L,

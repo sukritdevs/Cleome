@@ -65,6 +65,21 @@
   entries[[length(entries)]]
 }
 
+# ALL matching entries regardless of superseded status, in chronological
+# order. Used only for the bootstrap step: mod_stability.R logs both the
+# edge-accuracy bootstrap and the case-dropping stability bootstrap under the
+# identical step/decision pair ("Stability/Accuracy" / "Bootstrap type"), so
+# log_decision()'s idempotency rule marks the first as "superseded" when the
+# second runs — even though both descriptions are still substantively true
+# and both should be reported. decision_log_active() would only surface the
+# most recent of the two, so we deliberately read the raw log here instead.
+.apa_dlog_all <- function(rv, step, decision = NULL) {
+  log <- rv$decision_log %||% list()
+  Filter(function(e) identical(e$step, step) &&
+           (is.null(decision) || identical(e$decision, decision)),
+         log)
+}
+
 # ── Methods section text ───────────────────────────────────────────────────────
 
 #' Build the ordered list of Methods paragraphs for the Word report.
@@ -84,6 +99,17 @@ build_apa_methods_paragraphs <- function(rv) {
            if (nchar(md$rationale %||% "") > 0) paste0(" ", md$rationale) else "")
   } else NULL
 
+  # Network estimation — prefer the decision log (captures e.g. multiple-
+  # imputation pooling that the generator's hardcoded switch() does not),
+  # falling back to the existing generator logic when no entry exists yet.
+  est_entry <- .apa_dlog_latest(rv, "Network Estimation", "Estimation method")
+  est_sent <- if (!is.null(est_entry)) {
+    paste0("Networks were estimated using ", est_entry$choice, ".",
+           if (nchar(est_entry$rationale %||% "") > 0) paste0(" ", est_entry$rationale) else "")
+  } else {
+    methods_estimation_sentence(rv)
+  }
+
   # Centrality scaling (incl. Expected Influence scaling choice)
   cen_entry <- .apa_dlog_latest(rv, "Centrality", "Centrality measure scaling")
   centrality_sent <- if (!is.null(cen_entry)) {
@@ -100,6 +126,21 @@ build_apa_methods_paragraphs <- function(rv) {
   bridge_entry <- .apa_dlog_latest(rv, "Bridge Analysis", "Bridge centrality measure(s)")
   bridge_sent <- if (!is.null(bridge_entry)) {
     paste0("Bridge centrality was computed using: ", bridge_entry$choice, ".")
+  } else NULL
+
+  # Bootstrap — prefer actual decision-log entries (real B, CS-coefficients)
+  # over the generator's hardcoded "B = 1,000" text; combine both the
+  # edge-accuracy and case-dropping stability entries when both exist (see
+  # .apa_dlog_all()'s comment above for why raw log entries are used here).
+  boot_entries <- .apa_dlog_all(rv, "Stability/Accuracy", "Bootstrap type")
+  boot_sent <- if (length(boot_entries) > 0) {
+    choices <- unique(vapply(boot_entries, function(e) e$choice %||% "", character(1)))
+    paste(choices, collapse = " ")
+  } else if (!is.null(rv$boot_accuracy)) {
+    paste0(
+      "Edge weight accuracy was assessed using non-parametric case bootstrapping and centrality ",
+      "stability was evaluated using case-dropping subset bootstrapping (Epskamp et al., 2018)."
+    )
   } else NULL
 
   # Network comparison / NCT
@@ -545,6 +586,13 @@ build_apa_report_docx <- function(rv) {
   cs_df    <- build_stability_cs_apa_df(rv$cs_coefficients)
   bridge_df <- build_bridge_apa_df(rv$bridge_result, rv$node_names)
   pred_df  <- build_predictability_apa_df(rv$r2_values)
+
+  cen_df_fmt <- NULL
+  if (!is.null(cen_df)) {
+    num_cols <- vapply(cen_df, is.numeric, logical(1))
+    cen_df_fmt <- cen_df
+    cen_df_fmt[num_cols] <- lapply(cen_df[num_cols], function(v) vapply(v, apa_num, character(1), digits = 3))
+  }
 
   # key -> list(title=, df=, note=) — one entry per possible table, in the
   # SAME key-order as download_naming.R's TABLE_KEYS.

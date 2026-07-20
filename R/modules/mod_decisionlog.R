@@ -1,3 +1,24 @@
+# Module — Decision Log, Flow Chart & Reporting-Standards Compliance
+#
+# Renders the methodological justification trail accumulated via
+# log_decision() calls throughout the app (R/helpers/decision_log.R).
+# Three sub-tabs:
+#   A. Decision Log        — chronological table, downloadable as CSV
+#   B. Decision Flow Chart — visual sequence of steps taken (DiagrammeR if
+#                            available, otherwise a dependency-free HTML/CSS
+#                            fallback built with htmltools tags)
+#   C. Reporting-Standards Compliance — checklist modelled on Burger et al.
+#                            (2023) reporting standards, evaluated live
+#                            against the current session's rv state.
+
+# ── Helpers (module-local, no rv/ns needed) ───────────────────────────────────
+
+#' Render a citation as a link (or plain text if no DOI is on file)
+.dl_citation_tag <- function(key) {
+  ref <- REFS[[key]]
+  if (is.null(ref)) return(NULL)
+  if (is.na(ref[2])) tags$span(ref[1]) else tags$a(ref[1], href = ref[2], target = "_blank", rel = "noopener")
+}
 
 #' One flow-chart node + connecting arrow, as a fallback-safe HTML block.
 #' Used both as the always-available fallback AND underneath the DiagrammeR
@@ -68,6 +89,42 @@
     paste(nodes, collapse = "\n  "), "\n  ",
     paste(edges, collapse = "\n  "), "\n",
     "}"
+  )
+}
+
+#' One compliance-checklist card
+.dl_compliance_card <- function(status = c("pass", "warning", "fail", "na"),
+                                 title, explanation, detail = NULL,
+                                 citation_keys = character(0)) {
+  status <- match.arg(status)
+  icon_name <- switch(status,
+    pass    = "check-circle-fill",
+    warning = "exclamation-triangle-fill",
+    fail    = "x-circle-fill",
+    "dash-circle"
+  )
+  border_cls <- switch(status, pass = "success", warning = "warning", fail = "danger", "secondary")
+  icon_cls   <- switch(status, pass = "text-success", warning = "text-warning", fail = "text-danger", "text-secondary")
+
+  keys <- intersect(citation_keys, names(REFS))
+
+  div(
+    class = paste0("card mb-2 border-", border_cls),
+    div(
+      class = "card-body py-2 px-3 d-flex gap-2 align-items-start",
+      tags$i(class = paste0("bi bi-", icon_name, " ", icon_cls), style = "font-size:1.2rem; margin-top:2px;"),
+      div(
+        class = "flex-grow-1",
+        tags$b(title),
+        tags$p(class = "mb-1 small text-secondary", explanation),
+        if (!is.null(detail)) tags$p(class = "mb-1 small", detail),
+        if (length(keys) > 0)
+          tags$p(class = "mb-0 small",
+                 tagList(lapply(seq_along(keys), function(j) {
+                   tagList(.dl_citation_tag(keys[j]), if (j < length(keys)) tags$span(" · "))
+                 })))
+      )
+    )
   )
 }
 

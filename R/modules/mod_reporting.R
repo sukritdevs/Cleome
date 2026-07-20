@@ -57,9 +57,10 @@ reportingServer <- function(id, rv) {
               card_body(
                 uiOutput(ns("weight_matrix_preview")),
                 div(
-                  class = "d-flex gap-2 mt-2",
-                  downloadButton(ns("dl_wm_csv"),  "CSV",   class = "btn-sm btn-outline-secondary"),
-                  downloadButton(ns("dl_wm_xlsx"), "Excel", class = "btn-sm btn-outline-secondary")
+                  class = "d-flex gap-2 mt-2 flex-wrap",
+                  downloadButton(ns("dl_wm_csv"),   "CSV",   class = "btn-sm btn-outline-secondary"),
+                  downloadButton(ns("dl_wm_xlsx"),  "Excel", class = "btn-sm btn-outline-secondary"),
+                  downloadButton(ns("dl_wm_latex"), "LaTeX", class = "btn-sm btn-outline-secondary")
                 )
               )
             ),
@@ -78,8 +79,23 @@ reportingServer <- function(id, rv) {
             )
           ),
 
+          if (!is.null(rv$bridge_result)) {
+            card(
+              class = "mt-3",
+              card_header("Bridge Centrality"),
+              card_body(
+                div(class = "small text-muted mb-2", "Bridge centrality indices, ready for export."),
+                div(
+                  class = "d-flex gap-2 mt-2",
+                  downloadButton(ns("dl_bridge_latex"), "LaTeX", class = "btn-sm btn-outline-secondary")
+                )
+              )
+            )
+          },
+
           if (!is.null(rv$boot_accuracy)) {
             card(
+              class = "mt-3",
               card_header("Bootstrap CI Table (Edges)"),
               card_body(
                 downloadButton(ns("dl_boot_csv"), "Download Bootstrap CIs (.csv)",
@@ -420,12 +436,23 @@ reportingServer <- function(id, rv) {
       }
     )
     output$dl_wm_xlsx <- downloadHandler(
-      filename = function() paste0("weight_matrix_", Sys.Date(), ".xlsx"),
+      filename = function() table_filename(rv, "weight_matrix", "Weight_Matrix", "xlsx"),
       content  = function(file) {
         req(rv$weight_matrix)
         wm <- as.data.frame(round(rv$weight_matrix, 4))
         rownames(wm) <- colnames(wm) <- rv$node_names %||% colnames(wm)
         openxlsx::write.xlsx(cbind(Node = rownames(wm), wm), file)
+      }
+    )
+    output$dl_wm_latex <- downloadHandler(
+      filename = function() table_filename(rv, "weight_matrix", "Weight_Matrix", "tex"),
+      content  = function(file) {
+        req(rv$weight_matrix)
+        wm <- as.data.frame(round(rv$weight_matrix, 3))
+        rownames(wm) <- colnames(wm) <- rv$node_names %||% colnames(wm)
+        tbl <- knitr::kable(cbind(Node = rownames(wm), wm), format = "latex", booktabs = TRUE,
+                             row.names = FALSE)
+        writeLines(as.character(tbl), file)
       }
     )
 
@@ -459,17 +486,74 @@ reportingServer <- function(id, rv) {
       }
     )
     output$dl_boot_csv <- downloadHandler(
-      filename = function() paste0("bootstrap_CI_", Sys.Date(), ".csv"),
+      filename = function() table_filename(rv, "edge_accuracy", "Edge_Accuracy_CI", "csv"),
       content  = function(file) {
         req(rv$boot_accuracy)
         write.csv(summary(rv$boot_accuracy), file, row.names = FALSE)
       }
     )
+    output$dl_bridge_latex <- downloadHandler(
+      filename = function() table_filename(rv, "bridge", "Bridge_Centrality", "tex"),
+      content  = function(file) {
+        req(rv$bridge_result)
+        br_df <- build_bridge_apa_df(rv$bridge_result, rv$node_names)
+        req(br_df)
+        tbl <- knitr::kable(br_df, format = "latex", booktabs = TRUE, row.names = FALSE)
+        writeLines(as.character(tbl), file)
+      }
+    )
+
+    # ── APA-ready Word (.docx) export (R/helpers/apa_export.R) ───────────────
+    output$dl_apa_docx <- downloadHandler(
+      filename = function() plain_filename("APA_Network_Analysis_Report", "docx"),
+      content  = function(file) {
+        if (!requireNamespace("officer", quietly = TRUE)) {
+          showNotification(
+            "The 'officer' package is required to generate the Word report and is not installed.",
+            type = "error", duration = NULL
+          )
+          writeLines("The 'officer' package is required to generate this report but is not installed.", file)
+          return(invisible(NULL))
+        }
+        # build_apa_report_docx() previously had no error handling at all in
+        # this handler — any single failure anywhere inside it (a bad table,
+        # a missing rv field an internal helper didn't expect, an officer
+        # style-name issue on this machine's Word template) meant Shiny
+        # aborted the download with no file and often no visible message,
+        # which is indistinguishable from "the button does nothing." Wrap
+        # the whole build + write step so any failure surfaces as an actual
+        # error notification AND a .docx-named file the user can still open
+        # (as a plain-text explanation) rather than a silent no-op.
+        tryCatch({
+          doc <- build_apa_report_docx(rv)
+          print(doc, target = file)
+        }, error = function(e) {
+          msg <- conditionMessage(e)
+          showNotification(
+            paste("Word report generation failed:", msg),
+            type = "error", duration = NULL
+          )
+          # Still write something to `file` — downloadHandler has already
+          # committed to sending a response at this point; an empty/missing
+          # file at this path can otherwise manifest as a browser-side
+          # "failed - no file" download error with no indication why.
+          fallback <- officer::read_docx()
+          fallback <- officer::body_add_par(
+            fallback,
+            paste0("Word report generation failed: ", msg,
+                   ". Please report this error message so it can be fixed."),
+            style = "Normal"
+          )
+          print(fallback, target = file)
+        })
+      }
+    )
 
     # ── Full report (HTML — reliable, no LaTeX needed) ───────────────────────
     output$dl_full_report <- downloadHandler(
-      filename = function() paste0("nat_report_", Sys.Date(), ".html"),
+      filename = function() plain_filename("Network_Analysis_Full_Report", "html"),
       content  = function(file) {
+       tryCatch({
         sections <- input$report_sections %||% c("methods", "summary", "centrality")
         p <- rv$estimation_params %||% list()
 
@@ -477,7 +561,7 @@ reportingServer <- function(id, rv) {
         html_parts <- c(
           '<!DOCTYPE html><html><head>',
           '<meta charset="UTF-8">',
-          '<title>NetworkAutomationTool — Analysis Report</title>',
+          '<title>Cleome — Analysis Report</title>',
           '<style>body{font-family:Arial,sans-serif;max-width:900px;margin:40px auto;padding:0 20px;line-height:1.6;}',
           'h1{color:#2c3e50;border-bottom:2px solid #3498db;padding-bottom:8px;}',
           'h2{color:#34495e;margin-top:2em;}',
@@ -486,7 +570,7 @@ reportingServer <- function(id, rv) {
           'th{background:#f2f2f2;}tr:nth-child(even){background:#f9f9f9;}',
           '.footer{color:#999;font-size:0.85em;margin-top:3em;border-top:1px solid #eee;padding-top:1em;}',
           '</style></head><body>',
-          '<h1>NetworkAutomationTool — Analysis Report</h1>',
+          '<h1>Cleome — Analysis Report</h1>',
           paste0('<p><strong>Date:</strong> ', Sys.Date(), '</p>')
         )
 
@@ -506,7 +590,17 @@ reportingServer <- function(id, rv) {
             '</ul>')
         }
         if ("centrality" %in% sections && !is.null(rv$centrality_df)) {
-          df_r  <- round(rv$centrality_df, 3)
+          # round() cannot be called directly on a data.frame that contains
+          # a non-numeric column — rv$centrality_df's "Node" column is
+          # character, so `round(rv$centrality_df, 3)` threw immediately
+          # ("non-numeric argument to mathematical function"), aborting this
+          # entire downloadHandler with no file written and no visible
+          # error (before the tryCatch added below). Round only the numeric
+          # columns, same pattern already used correctly in apa_export.R's
+          # build_apa_report_docx().
+          df_r <- rv$centrality_df
+          num_cols <- vapply(df_r, is.numeric, logical(1))
+          df_r[num_cols] <- lapply(df_r[num_cols], round, digits = 3)
           thead <- paste0('<th>', colnames(df_r), '</th>', collapse = "")
           tbody <- paste(apply(df_r, 1, function(row)
             paste0('<tr><td>', paste(row, collapse = '</td><td>'), '</td></tr>')), collapse = "")
@@ -544,10 +638,28 @@ reportingServer <- function(id, rv) {
           paste0('<li>bootnet: ', v("bootnet"), '</li>'),
           paste0('<li>EGAnet: ', v("EGAnet"), '</li>'),
           '</ul>',
-          '<div class="footer">Generated by NetworkAutomationTool</div>',
+          '<div class="footer">Generated by Cleome</div>',
           '</body></html>')
 
         writeLines(html_parts, file)
+       }, error = function(e) {
+         # This handler previously had no error handling at all — a single
+         # failure anywhere while building html_parts (e.g. the round() on
+         # a non-numeric column bug just fixed above) meant the download
+         # aborted with no file and no visible explanation. Now any failure
+         # surfaces as a notification AND still writes a viewable .html
+         # explaining what broke, so a recurrence is diagnosable instead of
+         # just "the button does nothing".
+         msg <- conditionMessage(e)
+         showNotification(paste("HTML report generation failed:", msg),
+                           type = "error", duration = NULL)
+         writeLines(c(
+           "<!DOCTYPE html><html><body>",
+           paste0("<p>Report generation failed: ", htmltools::htmlEscape(msg), "</p>"),
+           "<p>Please report this error message so it can be fixed.</p>",
+           "</body></html>"
+         ), file)
+       })
       }
     )
 
