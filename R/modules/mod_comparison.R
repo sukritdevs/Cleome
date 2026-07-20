@@ -146,23 +146,67 @@ comparisonServer <- function(id, rv) {
 
           } else {  # subnet
             req(rv$var_manifest)
-            incl_vars <- names(Filter(function(v) isTRUE(v$include), rv$var_manifest))
+            incl_vars  <- names(Filter(function(v) isTRUE(v$include), rv$var_manifest))
             if (length(incl_vars) < 4) incl_vars <- colnames(rv$data)
+            preset_ch  <- c("— none —" = "", preset_choices(rv))
             tagList(
               tags$p(class = "small text-muted mb-2",
                      "Select two variable subsets to estimate as separate networks within the same sample. NCT is not applicable when variable sets differ."),
-              pickerInput(ns("subnet_a"), "Network A variables:", choices = incl_vars,
-                          selected = head(incl_vars, ceiling(length(incl_vars)/2)),
-                          multiple = TRUE, options = list(`live-search` = TRUE, `actions-box` = TRUE)),
-              pickerInput(ns("subnet_b"), "Network B variables:", choices = incl_vars,
-                          selected = tail(incl_vars, floor(length(incl_vars)/2)),
-                          multiple = TRUE, options = list(`live-search` = TRUE, `actions-box` = TRUE)),
+              layout_columns(
+                col_widths = c(8, 4),
+                pickerInput(ns("subnet_a"), "Network A variables:", choices = incl_vars,
+                            selected = head(incl_vars, ceiling(length(incl_vars)/2)),
+                            multiple = TRUE, options = list(`live-search` = TRUE, `actions-box` = TRUE)),
+                selectInput(ns("subnet_a_preset"), "Load from preset:", choices = preset_ch)
+              ),
+              layout_columns(
+                col_widths = c(8, 4),
+                pickerInput(ns("subnet_b"), "Network B variables:", choices = incl_vars,
+                            selected = tail(incl_vars, floor(length(incl_vars)/2)),
+                            multiple = TRUE, options = list(`live-search` = TRUE, `actions-box` = TRUE)),
+                selectInput(ns("subnet_b_preset"), "Load from preset:", choices = preset_ch)
+              ),
               uiOutput(ns("subnet_info"))
             )
           }
         )
       )
     })
+
+    # ── Sub-network mode: "Load from preset" pre-fills the pickers ────────────
+    # These do not replace the manual multi-select — they just set its
+    # selected values, so users can still hand-tweak afterwards.
+    observeEvent(input$subnet_a_preset, {
+      req(nchar(input$subnet_a_preset %||% "") > 0)
+      incl_vars <- names(Filter(function(v) isTRUE(v$include), rv$var_manifest))
+      if (length(incl_vars) < 4) incl_vars <- colnames(rv$data)
+      preset_vars <- resolve_preset_variables(rv, input$subnet_a_preset, available_vars = incl_vars)
+      dropped <- attr(preset_vars, "dropped")
+      if (length(dropped) > 0) {
+        showNotification(
+          sprintf("Preset '%s': %d variable(s) not available and were skipped: %s",
+                  input$subnet_a_preset, length(dropped), paste(dropped, collapse = ", ")),
+          type = "warning", duration = 8
+        )
+      }
+      updatePickerInput(session, "subnet_a", selected = preset_vars)
+    }, ignoreInit = TRUE)
+
+    observeEvent(input$subnet_b_preset, {
+      req(nchar(input$subnet_b_preset %||% "") > 0)
+      incl_vars <- names(Filter(function(v) isTRUE(v$include), rv$var_manifest))
+      if (length(incl_vars) < 4) incl_vars <- colnames(rv$data)
+      preset_vars <- resolve_preset_variables(rv, input$subnet_b_preset, available_vars = incl_vars)
+      dropped <- attr(preset_vars, "dropped")
+      if (length(dropped) > 0) {
+        showNotification(
+          sprintf("Preset '%s': %d variable(s) not available and were skipped: %s",
+                  input$subnet_b_preset, length(dropped), paste(dropped, collapse = ", ")),
+          type = "warning", duration = 8
+        )
+      }
+      updatePickerInput(session, "subnet_b", selected = preset_vars)
+    }, ignoreInit = TRUE)
 
     # ── Group size infos ──────────────────────────────────────────────────────
     output$group_size_info <- renderUI({
