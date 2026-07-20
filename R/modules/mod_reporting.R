@@ -176,75 +176,12 @@ reportingServer <- function(id, rv) {
     })
 
     # ── Methods paragraph ─────────────────────────────────────────────────────
-    # Plain-text version (for download)
+    # Plain-text version (for download). Logic lives in the top-level
+    # methods_paragraph_text()/methods_estimation_sentence() functions above
+    # (also reused by R/helpers/apa_export.R's Word export) so it isn't
+    # duplicated between this reactive and the .docx builder.
     methods_text_plain <- reactive({
-      p      <- rv$estimation_params %||% list()
-      method <- p$method %||% "EBICglasso"
-      n      <- p$n %||% "?"
-      pvar   <- p$p %||% "?"
-      gamma  <- p$gamma %||% 0.5
-      r_ver  <- paste(R.version$major, R.version$minor, sep = ".")
-      qg_ver <- tryCatch(as.character(packageVersion("qgraph")), error = function(e) "?")
-      bn_ver <- tryCatch(as.character(packageVersion("bootnet")), error = function(e) "?")
-
-      est_sent <- switch(method,
-        ebicglasso = paste0(
-          "Networks were estimated using the Extended Bayesian Information Criterion graphical LASSO ",
-          "(EBICglasso; Friedman et al., 2008; Foygel & Drton, 2010) with EBIC hyperparameter ",
-          "γ = ", gamma, ", the value recommended by Epskamp and Fried (2018) for psychological network ",
-          "analysis. EBICglasso applies L₁ regularisation to partial correlations, enforcing sparsity ",
-          "by shrinking weak connections to exactly zero, thus retaining only edges that survive ",
-          "penalisation when all other variables are controlled for."
-        ),
-        pcor = paste0(
-          "Networks were estimated as unregularized partial correlation networks. Non-significant ",
-          "edges were pruned using Holm-corrected p-values (Holm, 1979), controlling the family-wise ",
-          "error rate across all tested edges (Williams & Rast, 2020)."
-        ),
-        ising = paste0(
-          "Networks were estimated using the Ising model (van Borkulo et al., 2014) via nodewise ",
-          "logistic regression with LASSO regularisation (IsingFit), appropriate for binary ",
-          "symptom-present/absent data. The AND rule was applied such that an edge was retained ",
-          "only when both nodewise regressions agreed on its presence."
-        ),
-        mgm = paste0(
-          "Networks were estimated using a mixed graphical model (Haslbeck & Waldorp, 2020) to ",
-          "accommodate variables of mixed measurement levels within a unified framework."
-        ),
-        bggm = paste0(
-          "Networks were estimated using a Bayesian Gaussian Graphical Model (Williams et al., 2020) ",
-          "implemented in the BGGM package, yielding posterior inclusion probabilities for each edge."
-        ),
-        "Psychological network analysis was conducted."
-      )
-
-      boot_sent <- if (!is.null(rv$boot_accuracy)) {
-        "Edge weight accuracy was assessed using non-parametric case bootstrapping (B = 1,000) and centrality stability was evaluated using case-dropping subset bootstrapping (Epskamp et al., 2018). The case-stability (CS) coefficient was computed to indicate the proportion of data that can be removed while maintaining a Spearman rank-order correlation of ≥ 0.70 with the full-sample centrality order."
-      } else ""
-
-      pkg_sent <- paste0(
-        "All analyses were conducted in R (v", r_ver, "; R Core Team, 2024) using the ",
-        "qgraph (v", qg_ver, "; Epskamp et al., 2012) and bootnet (v", bn_ver, "; Epskamp et al., 2018) ",
-        "packages, implemented via the PsychoNet Studio platform."
-      )
-
-      refs <- paste(
-        "\nREFERENCES",
-        "Epskamp, S., Borsboom, D., & Fried, E. I. (2018). Estimating psychological networks and their accuracy: A tutorial paper. Behavior Research Methods, 50(1), 195-212. https://doi.org/10.3758/s13428-017-0862-1",
-        "Epskamp, S., Cramer, A. O. J., Waldorp, L. J., Schmittmann, V. D., & Borsboom, D. (2012). qgraph: Network visualizations of relationships in psychometric data. Journal of Statistical Software, 48(4), 1-18. https://doi.org/10.18637/jss.v048.i04",
-        "Epskamp, S., & Fried, E. I. (2018). A tutorial on regularized partial correlation networks. Psychological Methods, 23(4), 617-634. https://doi.org/10.1080/00273171.2018.1454823",
-        "Foygel, R., & Drton, M. (2010). Extended Bayesian information criteria for Gaussian graphical models. Advances in Neural Information Processing Systems, 23. https://proceedings.neurips.cc/paper/2010/hash/072b030ba126b2f4b2374f342be9ed44-Abstract.html",
-        "Friedman, J., Hastie, T., & Tibshirani, R. (2008). Sparse inverse covariance estimation with the graphical lasso. Biostatistics, 9(3), 432-441. https://doi.org/10.1093/biostatistics/kxm045",
-        sep = "\n"
-      )
-
-      paste0(
-        "Psychological network analysis was employed to examine the structure of associations among ",
-        pvar, " variables (N = ", n, "). ", est_sent, " ",
-        boot_sent, if (nchar(boot_sent) > 0) " " else "",
-        pkg_sent,
-        refs
-      )
+      methods_paragraph_text(rv)
     })
 
     # HTML version (for display in app, with hyperlinked citations)
