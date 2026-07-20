@@ -411,7 +411,7 @@ reportingServer <- function(id, rv) {
     })
 
     output$dl_wm_csv <- downloadHandler(
-      filename = function() paste0("weight_matrix_", Sys.Date(), ".csv"),
+      filename = function() table_filename(rv, "weight_matrix", "Weight_Matrix", "csv"),
       content  = function(file) {
         req(rv$weight_matrix)
         wm <- as.data.frame(round(rv$weight_matrix, 4))

@@ -989,7 +989,7 @@ comparisonServer <- function(id, rv) {
     output$side_by_side_plot <- renderPlot({ req(networks_ready()); draw_side_by_side() })
 
     output$dl_comparison_png <- downloadHandler(
-      filename = function() paste0("network_comparison_", Sys.Date(), ".png"),
+      filename = function() plain_filename(paste0("Network_Comparison_", slugify(label_A()), "_vs_", slugify(label_B())), "png"),
       content  = function(file) {
         p <- net_plot_params()
         grDevices::png(file, width = p$export_w, height = p$export_h, units = "in", res = 300)
@@ -997,7 +997,7 @@ comparisonServer <- function(id, rv) {
       }
     )
     output$dl_comparison_pdf <- downloadHandler(
-      filename = function() paste0("network_comparison_", Sys.Date(), ".pdf"),
+      filename = function() plain_filename(paste0("Network_Comparison_", slugify(label_A()), "_vs_", slugify(label_B())), "pdf"),
       content  = function(file) {
         p <- net_plot_params()
         grDevices::pdf(file, width = p$export_w, height = p$export_h)
