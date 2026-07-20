@@ -160,8 +160,94 @@ decisionlogServer <- function(id, rv) {
       )
     })
 
+      by_step <- function(step, decision = NULL) {
+        Filter(function(e) identical(e$step, step) &&
+                 (is.null(decision) || identical(e$decision, decision)), log)
+      }
+
+      # 1. Missing-data strategy explicitly chosen ------------------------------
+      miss_entries <- by_step("Missing Data")
+      check1 <- if (length(miss_entries) == 0) {
+        .dl_compliance_card(
+          "fail", "Missing-data strategy not yet applied",
+          "No missing-data handling strategy has been explicitly applied in Step 1 of this session.",
+          citation_keys = c("graham_missing", "schafer_graham")
+        )
+      } else {
+        latest <- miss_entries[[length(miss_entries)]]
+        .dl_compliance_card(
+          "pass", "Missing-data strategy explicitly chosen and logged",
+          "Burger et al. (2023) recommend explicitly reporting how missing data were handled, rather than relying on an unreported default.",
+          detail = paste0("Logged choice: ", latest$choice),
+          citation_keys = c("graham_missing", "schafer_graham")
+        )
+      }
+
       # 3. Centrality stability (CS-coefficients) -------------------------------
       cs <- rv$cs_coefficients
+
+      # 4. Raw AND z-scored Expected Influence both considered ------------------
+      # mod_centrality.R logs step="Centrality", decision="Centrality measure
+      # scaling" with a composite choice string like "Strength/Betweenness/
+      # Closeness: raw; Expected Influence (1-step & 2-step): z-standardised".
+      # Each re-run of Step 6 supersedes the prior entry (same step+decision),
+      # so read the RAW log here (not by_step(), which is filtered to active-
+      # only) to see every EI scaling the user has tried across the session.
+      cen_entries_all <- Filter(function(e) identical(e$step, "Centrality") &&
+                                   identical(e$decision, "Centrality measure scaling"),
+                                 log)
+      # mod_centrality.R's "Both (side by side)" mode logs a choice string
+      # like "...Expected Influence (1-step & 2-step): both raw and
+      # z-standardised shown" — a single such entry already satisfies both
+      # halves of this check on its own, so it must contribute BOTH labels
+      # here rather than only the first substring an if/else happens to hit.
+      ei_scalings_seen <- unique(unlist(lapply(cen_entries_all, function(e) {
+        txt <- e$choice %||% ""
+        seg <- regmatches(txt, regexpr("Expected Influence[^;]*", txt))
+        if (length(seg) == 0 || !nzchar(seg)) return(character(0))
+        out <- character(0)
+        if (grepl("both raw and z-standardised", seg)) out <- c(out, "raw", "z-standardised")
+        else if (grepl("z-standardised", seg))         out <- c(out, "z-standardised")
+        else if (grepl("raw", seg))                    out <- c(out, "raw")
+        out
+      })))
+      check4 <- if (length(cen_entries_all) == 0) {
+        .dl_compliance_card(
+          "na", "Expected Influence scaling not yet assessed",
+          "Centrality has not been computed yet (Step 6)."
+        )
+      } else if (all(c("raw", "z-standardised") %in% ei_scalings_seen)) {
+        .dl_compliance_card(
+          "pass", "Both raw and z-standardised Expected Influence considered",
+          "Burger et al. (2023) caution against reporting z-scores as the sole Expected Influence metric — this session examined both scalings.",
+          citation_keys = c("robinaugh_ei", "bringmann_centrality")
+        )
+      } else {
+        .dl_compliance_card(
+          "warning", "Only one Expected Influence scaling considered",
+          sprintf("Only %s Expected Influence was examined in this session. Burger et al. (2023) caution against reporting z-scored EI as the sole metric — toggle the EI standardisation option in Step 6 to compare both.",
+                  if (length(ei_scalings_seen) > 0) ei_scalings_seen[1] else "one form of"),
+          citation_keys = c("robinaugh_ei", "bringmann_centrality")
+        )
+      }
+
+      # 6. Formal network comparison test (not visual only) ---------------------
+      nct_entries <- by_step("Network Comparison")
+      check6 <- if (length(nct_entries) == 0) {
+        .dl_compliance_card(
+          "na", "No formal network comparison performed",
+          "No network comparison test has been logged in this session. If two networks were compared only visually, note that a formal statistical test (e.g., NCT) is recommended rather than visual comparison alone.",
+          citation_keys = c("van_borkulo_nct")
+        )
+      } else {
+        latest <- nct_entries[[length(nct_entries)]]
+        .dl_compliance_card(
+          "pass", "Formal difference test performed",
+          "A formal permutation-based Network Comparison Test was used rather than relying on visual comparison alone.",
+          detail = paste0("Logged: ", latest$choice),
+          citation_keys = c("van_borkulo_nct")
+        )
+      }
   }
   )
 }

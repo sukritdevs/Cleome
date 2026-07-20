@@ -27,7 +27,12 @@ comparisonServer <- function(id, rv) {
     label_A            <- reactiveVal("Network A")
     label_B            <- reactiveVal("Network B")
     nct_res            <- reactiveVal(NULL)
+    adj_cor_res        <- reactiveVal(NULL)
     bridge_compare_res <- reactiveVal(NULL)
+    centrality_compare_res <- reactiveVal(NULL)
+    bridge_compare_error      <- reactiveVal(NULL)
+    centrality_compare_error <- reactiveVal(NULL)
+    custom_perm_res    <- reactiveVal(NULL)
     networks_ready     <- reactiveVal(FALSE)
 
     # Multi-group state
@@ -72,6 +77,7 @@ comparisonServer <- function(id, rv) {
 
             uiOutput(ns("config_ui")),
             uiOutput(ns("estimation_ui")),
+            uiOutput(ns("comp_var_preset_ui")),
 
             card(
               class = "mt-2",
@@ -83,6 +89,7 @@ comparisonServer <- function(id, rv) {
             ),
 
             uiOutput(ns("bridge_compare_settings_ui")),
+            uiOutput(ns("centrality_compare_settings_ui")),
 
             div(
               class = "mt-3 d-grid",
@@ -93,6 +100,17 @@ comparisonServer <- function(id, rv) {
 
           # ── RIGHT: results ─────────────────────────────────────────────────
           uiOutput(ns("results_ui"))
+        ),
+
+        # ── Custom permutation test (ad hoc hypothesis, independent of the
+        #    two-network comparison workflow above — uses the Step 3 network
+        #    directly) ─────────────────────────────────────────────────────
+        card(
+          class = "mt-4",
+          card_header(tags$b("5. Custom Permutation Test (Advanced)")),
+          card_body(
+            uiOutput(ns("custom_perm_ui"))
+          )
         )
       )
     })
@@ -324,6 +342,26 @@ comparisonServer <- function(id, rv) {
       )
     })
 
+    # ── Variable subset (preset) selector — same pattern as DAG (Step "DAG") ──
+    output$comp_var_preset_ui <- renderUI({
+      req(rv$var_manifest)
+      choices <- c("All included variables" = "__all__", preset_choices(rv))
+      card(
+        class = "mt-2",
+        card_header(tags$b("Variable Subset (optional)")),
+        card_body(
+          class = "p-2",
+          selectInput(ns("comp_var_preset"), label = "Run this comparison on:",
+                      choices = choices, selected = isolate(input$comp_var_preset) %||% "__all__"),
+          div(class = "small text-muted",
+              "Scopes every network in this comparison to a saved variable preset (from Step 1) ",
+              "instead of all currently included variables. Does not change your Step 1 selections. ",
+              "Applied in addition to (not instead of) the sub-network variable pickers below, when using ",
+              tags$em("Compare two variable subsets"), ".")
+        )
+      )
+    })
+
     # ── Method checkboxes ─────────────────────────────────────────────────────
     output$method_checkboxes <- renderUI({
       req(input$comp_type)
@@ -361,7 +399,11 @@ comparisonServer <- function(id, rv) {
         if (nct_eligible && nt_avail && !comms_ready)
           div(class = "text-muted small mb-1",
               bsicons::bs_icon("info-circle"),
-              " Bridge comparison requires a fixed community partition — run Step 7 (Communities) first.")
+              " Bridge comparison requires a fixed community partition — run Step 7 (Communities) first."),
+        if (nct_eligible)
+          checkboxInput(ns("do_centrality_compare"),
+                        "Standard centrality comparison with permutation test (bootstrap CIs + Holm-corrected group difference)",
+                        value = FALSE)
       )
     })
 
@@ -431,6 +473,26 @@ comparisonServer <- function(id, rv) {
             sliderInput(ns("bc_nboot"), "Bootstrap resamples per group (CI):", 100, 1000, 250, 50),
             sliderInput(ns("bc_nperm"), "Permutations (group-difference test):", 100, 2000, 500, 100)
           ),
+          div(class = "small mb-2",
+              tags$dl(
+                class = "mb-2",
+                tags$dt("Bootstrap resamples (CI)"),
+                tags$dd("Each group's network is re-estimated on B resampled versions of that group's own data, ",
+                        "and the spread of bridge values across the B refits becomes the confidence interval. ",
+                        tags$a("Efron & Tibshirani (1993)", href = REFS$efron_bootstrap[2], target = "_blank"),
+                        " suggest ≥ 1000 resamples for stable percentile CIs in general, but every resample here ",
+                        "refits a full EBICglasso network, so applied network studies commonly trade some CI ",
+                        "precision for speed — 200–500 is a typical range for exploratory bridge-centrality work ",
+                        "(see ", tags$a("Jones, Ma & McNally, 2021", href = REFS$jones_bridge[2], target = "_blank"),
+                        "). Increase toward 1000 for a final/publication run if time allows."),
+                tags$dt("Permutations (difference test)"),
+                tags$dd("Group labels are shuffled and the bridge-value difference recomputed each time, building ",
+                        "a null distribution the observed difference is compared against. ",
+                        tags$a("van Borkulo et al. (2022)", href = REFS$van_borkulo_nct[2], target = "_blank"),
+                        "'s NCT — the standard permutation-based network-comparison test in this literature — uses ",
+                        "1000 permutations by default; this is the most common value reported in published network ",
+                        "comparisons, though 500 is sometimes used when many networks must be compared.")
+              )),
           div(class = "small text-muted",
               "Both loops re-estimate an EBICglasso network each iteration, so this is the slowest option here — ",
               "expect roughly ", tags$b(textOutput(ns("bc_time_est"), inline = TRUE)), " with current settings.")
@@ -445,6 +507,54 @@ comparisonServer <- function(id, rv) {
       if (secs < 60) sprintf("%ds", round(secs)) else sprintf("%.1f min", secs / 60)
     })
 
+    # ── Standard centrality comparison settings ──────────────────────────────
+    output$centrality_compare_settings_ui <- renderUI({
+      req(isTRUE(input$do_centrality_compare))
+      card(
+        class = "mt-2",
+        card_header(tags$b("Standard centrality comparison settings")),
+        card_body(
+          div(class = "small text-muted mb-2",
+              "Strength, Expected Influence, Betweenness, and Closeness are all computed in the ",
+              "same run — pick which one to view after results are ready, no need to re-run for each."),
+          layout_columns(
+            col_widths = c(6, 6),
+            sliderInput(ns("cc_nboot"), "Bootstrap resamples per group (CI):", 100, 1000, 250, 50),
+            sliderInput(ns("cc_nperm"), "Permutations (group-difference test):", 100, 2000, 500, 100)
+          ),
+          div(class = "small mb-2",
+              tags$dl(
+                class = "mb-2",
+                tags$dt("Bootstrap resamples (CI)"),
+                tags$dd("Each group's network is re-estimated on B resampled versions of that group's own data, ",
+                        "and the spread of centrality values across the B refits becomes the confidence interval. ",
+                        tags$a("Efron & Tibshirani (1993)", href = REFS$efron_bootstrap[2], target = "_blank"),
+                        " suggest ≥ 1000 resamples for stable percentile CIs in general, but every resample here ",
+                        "refits a full EBICglasso network, so applied network studies commonly trade some CI ",
+                        "precision for speed — 200–500 is a typical range for exploratory centrality-comparison work ",
+                        "(see ", tags$a("Epskamp et al., 2018", href = REFS$epskamp_bootnet[2], target = "_blank"),
+                        "). Increase toward 1000 for a final/publication run if time allows."),
+                tags$dt("Permutations (difference test)"),
+                tags$dd("Group labels are shuffled and the centrality difference recomputed each time, building ",
+                        "a null distribution the observed difference is compared against. ",
+                        tags$a("van Borkulo et al. (2022)", href = REFS$van_borkulo_nct[2], target = "_blank"),
+                        "'s NCT — the standard permutation-based network-comparison test in this literature — uses ",
+                        "1000 permutations by default; this is the most common value reported in published network ",
+                        "comparisons, though 500 is sometimes used when many networks must be compared.")
+              )),
+          div(class = "small text-muted",
+              "Both loops re-estimate an EBICglasso network each iteration, so this is slow — ",
+              "expect roughly ", tags$b(textOutput(ns("cc_time_est"), inline = TRUE)), " with current settings.")
+        )
+      )
+    })
+
+    output$cc_time_est <- renderText({
+      req(input$cc_nboot, input$cc_nperm)
+      secs <- (input$cc_nboot * 2 + input$cc_nperm * 2) * 0.15
+      if (secs < 60) sprintf("%ds", round(secs)) else sprintf("%.1f min", secs / 60)
+    })
+
     # ── Run comparison ────────────────────────────────────────────────────────
     observeEvent(input$run_comparison, {
       req(rv$data, input$comp_type)
@@ -452,7 +562,11 @@ comparisonServer <- function(id, rv) {
       net_matrix_A(NULL); net_matrix_B(NULL)
       raw_data_A(NULL);   raw_data_B(NULL)
       nct_res(NULL);      networks_ready(FALSE)
+      adj_cor_res(NULL)
       bridge_compare_res(NULL)
+      centrality_compare_res(NULL)
+      bridge_compare_error(NULL)
+      centrality_compare_error(NULL)
       net_matrices_multi(list()); raw_data_multi(list()); group_labels_multi(character())
 
       df_full <- rv$data_processed %||% rv$data
@@ -465,6 +579,27 @@ comparisonServer <- function(id, rv) {
           incl <- names(Filter(function(v) isTRUE(v$include), rv$var_manifest))
           df   <- df[, intersect(incl, colnames(df)), drop = FALSE]
         }
+
+        # Variable-preset restriction (optional) — mirrors DAG's "Variable
+        # Subset" card. Applied on top of whichever variable set comp_type
+        # already resolved to above, so it composes with subnet/multigroup's
+        # own "use all variables" behaviour rather than replacing it.
+        preset_sel <- input$comp_var_preset %||% "__all__"
+        if (!identical(preset_sel, "__all__") && nchar(preset_sel) > 0) {
+          preset_vars <- resolve_preset_variables(rv, preset_sel, available_vars = colnames(df))
+          dropped     <- attr(preset_vars, "dropped")
+          if (length(dropped) > 0) {
+            showNotification(
+              sprintf("Preset '%s': %d variable(s) not available in the current set and were skipped: %s",
+                      preset_sel, length(dropped), paste(dropped, collapse = ", ")),
+              type = "warning", duration = 8
+            )
+          }
+          if (length(preset_vars) > 0) {
+            df <- df[, intersect(preset_vars, colnames(df)), drop = FALSE]
+          }
+        }
+
         df[, sapply(df, is.numeric), drop = FALSE]
       }
 

@@ -1,5 +1,43 @@
 # Module 9 — Predictability (Node R²)
 
+#' Predictability (R²) ladder plot — same visual style as the Centrality and
+#' Bridge ladder plots (a connecting line + one point per node, sorted low to
+#' high), replacing the previous horizontal bar chart so all three "per-node
+#' index" plots in this app look consistent. Top-level (not nested inside
+#' predictabilityServer) so mod_reporting.R's figure bundle can call the
+#' exact same function used on screen instead of a separately-hardcoded
+#' look.
+build_predictability_ladder <- function(r2, text_size = 11, point_size = 2,
+                                         line_width = 0.7, line_colour = "#3498db") {
+  if (is.null(r2) || length(r2) == 0) return(NULL)
+  df <- data.frame(Node = names(r2), Value = as.numeric(r2), stringsAsFactors = FALSE)
+  df <- df[order(df$Value), ]
+  df$Node <- factor(df$Node, levels = df$Node)
+
+  ggplot(df, aes(x = Value, y = Node, group = 1)) +
+    geom_path(colour = line_colour, linewidth = line_width) +
+    geom_point(colour = line_colour, size = point_size) +
+    # Reference lines from Haslbeck & Fried (2017), matched to the same
+    # thresholds already stated in this tab's info card: > 0.30 = well-
+    # connected network; < 0.10 = sparse connections / possible measurement
+    # issues.
+    geom_vline(xintercept = 0.30, colour = "#27ae60", linewidth = 0.35, linetype = "dashed") +
+    geom_vline(xintercept = 0.10, colour = "#e67e22", linewidth = 0.35, linetype = "dotted") +
+    labs(x = "R² (Predictability)", y = NULL,
+         title    = "Node Predictability",
+         subtitle = "green dashed = 0.30 (well-connected)  ·  orange dotted = 0.10 (sparse)") +
+    theme_bw(base_size = text_size) +
+    theme(
+      panel.grid.major = element_blank(),
+      panel.grid.minor = element_blank(),
+      plot.title    = element_text(face = "bold", size = text_size, hjust = 0.5),
+      plot.subtitle = element_text(size = max(6, text_size - 3), hjust = 0.5, colour = "grey40"),
+      axis.text.y   = element_text(size = text_size - 1),
+      axis.text.x   = element_text(size = text_size - 1, margin = margin(t = 4)),
+      plot.margin   = margin(t = 6, r = 14, b = 12, l = 6)
+    )
+}
+
 predictabilityUI <- function(id) {
   ns <- NS(id)
   tagList(

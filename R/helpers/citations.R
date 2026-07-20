@@ -112,6 +112,10 @@ REFS <- list(
   ),
 
   # --- Network comparison ---
+  efron_bootstrap = c(
+    "Efron & Tibshirani (1993) — An Introduction to the Bootstrap",
+    "https://doi.org/10.1201/9780429246593"
+  ),
   van_borkulo_nct = c(
     "van Borkulo et al. (2022) — Comparing network structures on three aspects",
     "https://doi.org/10.1177/25152459211081396"
