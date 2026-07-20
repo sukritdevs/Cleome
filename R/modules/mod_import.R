@@ -556,13 +556,133 @@ importServer <- function(id, rv) {
       new_manifest  <- rv$var_manifest
       for (v in names(new_manifest)) {
         new_manifest[[v]]$type    <- isolate(input[[paste0("type_",  v)]]) %||% new_manifest[[v]]$type
-        new_manifest[[v]]$label   <- isolate(input[[paste0("label_", v)]]) %||% new_manifest[[v]]$label
+        new_manifest[[v]]$label   <- isolate(input[[paste0("label_", v)]]) %||ne% new_manifest[[v]]$label
         new_manifest[[v]]$group   <- isolate(input[[paste0("group_", v)]]) %||% new_manifest[[v]]$group
         new_manifest[[v]]$include <- v %in% included_vars
       }
       rv$var_manifest <- new_manifest
       rv$group_defs   <- group_defs()
       showNotification("Variable settings saved.", type = "message")
+    })
+
+    # ── Variable presets: save / manage / load ────────────────────────────────
+    # Reusable, named variable subsets so users can switch which variables are
+    # "active" (or scope a single Estimation/Comparison run) without manually
+    # re-checking boxes every time. Presets are stored in rv$variable_presets
+    # (see R/helpers/variable_presets.R) and are consumed by mod_estimation.R
+    # and mod_comparison.R as well.
+    output$preset_card <- renderUI({
+      req(rv$var_manifest)
+      card(
+        class = "mt-3",
+        card_header(tags$b(bsicons::bs_icon("bookmark-star"), " Variable Presets")),
+        card_body(
+          class = "p-3",
+          tags$p(class = "small text-muted mb-2",
+                 "Save your currently-included variables (the set saved above via ",
+                 tags$b("Save"), ") as a named preset. Presets can be reloaded here, or ",
+                 "used directly in Step 3 (Estimate) and Step 10 (Compare) to scope a run ",
+                 "without re-selecting variables each time."),
+          layout_columns(
+            col_widths = c(5, 5, 2),
+            textInput(ns("preset_name_input"), label = NULL, placeholder = "Preset name"),
+            textInput(ns("preset_desc_input"), label = NULL, placeholder = "Description (optional)"),
+            actionButton(ns("save_preset_btn"), "Save Preset", class = "btn-sm btn-outline-primary w-100")
+          ),
+          tags$hr(class = "my-2"),
+          uiOutput(ns("preset_list_ui"))
+        )
+      )
+    })
+
+    observeEvent(input$save_preset_btn, {
+      req(rv$var_manifest)
+      name <- trimws(input$preset_name_input %||% "")
+      if (nchar(name) == 0) {
+        showNotification("Enter a preset name before saving.", type = "warning")
+        return()
+      }
+      included_vars <- names(Filter(function(v) isTRUE(v$include), rv$var_manifest))
+      if (length(included_vars) == 0) {
+        showNotification("No variables are currently included — nothing to save. Check some variables and click Save first.", type = "warning", duration = 6)
+        return()
+      }
+      save_variable_preset(rv, name = name, variables = included_vars,
+                            description = input$preset_desc_input)
+      showNotification(sprintf("Preset '%s' saved (%d variables).", name, length(included_vars)), type = "message")
+      updateTextInput(session, "preset_name_input", value = "")
+      updateTextInput(session, "preset_desc_input", value = "")
+    })
+
+    # ── Preset management list ─────────────────────────────────────────────────
+    output$preset_list_ui <- renderUI({
+      presets <- rv$variable_presets %||% list()
+      if (length(presets) == 0) {
+        return(tags$p(class = "text-muted small mb-0", "No presets saved yet."))
+      }
+      rows <- lapply(names(presets), function(nm) {
+        p <- presets[[nm]]
+        n_vars <- length(p$variables %||% character(0))
+        div(
+          class = "d-flex align-items-center justify-content-between gap-2 py-1 px-2 border-bottom",
+          div(
+            class = "flex-grow-1",
+            tags$b(nm, class = "small"),
+            tags$span(class = "badge bg-secondary fw-normal ms-2", paste0(n_vars, " var", if (n_vars == 1) "" else "s")),
+            if (!is.null(p$description) && nchar(p$description) > 0)
+              div(class = "text-muted small", p$description)
+          ),
+          div(
+            class = "d-flex gap-1 flex-shrink-0",
+            tags$button(
+              type = "button", class = "btn btn-sm btn-outline-primary py-0",
+              title = "Load — mark this preset's variables as included",
+              onclick = sprintf("Shiny.setInputValue('%s', '%s', {priority:'event'}); return false;",
+                                ns("load_preset_click"), nm),
+              bsicons::bs_icon("box-arrow-in-down"), " Load"
+            ),
+            tags$button(
+              type = "button", class = "btn btn-sm btn-outline-danger py-0",
+              title = "Delete preset",
+              onclick = sprintf("Shiny.setInputValue('%s', '%s', {priority:'event'}); return false;",
+                                ns("delete_preset_click"), nm),
+              bsicons::bs_icon("trash")
+            )
+          )
+        )
+      })
+      tagList(rows)
+    })
+
+    # ── Load preset: mark its variables include = TRUE, all others FALSE ──────
+    observeEvent(input$load_preset_click, {
+      nm <- input$load_preset_click
+      req(rv$var_manifest, rv$variable_presets[[nm]])
+      preset_vars  <- rv$variable_presets[[nm]]$variables %||% character(0)
+      new_manifest <- rv$var_manifest
+      for (v in names(new_manifest)) {
+        new_manifest[[v]]$include <- v %in% preset_vars
+      }
+      rv$var_manifest <- new_manifest
+      dropped <- setdiff(preset_vars, names(rv$var_manifest))
+      if (length(dropped) > 0) {
+        showNotification(
+          sprintf("Preset '%s': %d variable(s) not found in the current dataset and were skipped: %s",
+                  nm, length(dropped), paste(dropped, collapse = ", ")),
+          type = "warning", duration = 8
+        )
+      }
+      showNotification(sprintf("Preset '%s' loaded — %d variable(s) now marked as included.",
+                                nm, length(intersect(preset_vars, names(rv$var_manifest)))),
+                        type = "message")
+    })
+
+    # ── Delete preset ───────────────────────────────────────────────────────────
+    observeEvent(input$delete_preset_click, {
+      nm <- input$delete_preset_click
+      req(nm)
+      delete_variable_preset(rv, nm)
+      showNotification(sprintf("Preset '%s' deleted.", nm), type = "message")
     })
 
     # ── Reactive: which variables are used in the missing data analysis ──────
