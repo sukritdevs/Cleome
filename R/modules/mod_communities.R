@@ -548,14 +548,29 @@ communitiesServer <- function(id, rv) {
               g <- igraph::graph_from_adjacency_matrix(
                 abs(wm), mode = "undirected", weighted = TRUE, diag = FALSE
               )
-              runs  <- lapply(seq_len(input$louvain_runs %||% 100), function(i)
+              raw_runs <- lapply(seq_len(input$louvain_runs %||% 100), function(i)
                 igraph::cluster_louvain(g)$membership)
-              modal <- apply(do.call(rbind, runs), 2, function(x)
+              # Louvain community labels are arbitrary/unaligned between
+              # independent runs (label-switching problem) — a naive per-node
+              # mode over raw integer labels does not reconstruct a valid
+              # consensus partition. Align every run to the first run's
+              # labeling via max-overlap matching before pooling.
+              ref_labels   <- raw_runs[[1]]
+              aligned_runs <- lapply(raw_runs, function(run)
+                align_labels_to_reference(run, ref_labels))
+              modal <- apply(do.call(rbind, aligned_runs), 2, function(x)
                 as.integer(names(sort(table(x), decreasing = TRUE)[1])))
               list(membership = modal)
             },
 
             leiden = {
+              if (!requireNamespace("leiden", quietly = TRUE)) {
+                showNotification(
+                  "Leiden community detection requires the 'leiden' package, which is not installed. Install it with install.packages('leiden') or choose a different algorithm.",
+                  type = "error"
+                )
+                return()
+              }
               g <- igraph::graph_from_adjacency_matrix(
                 abs(wm), mode = "undirected", weighted = TRUE, diag = FALSE
               )

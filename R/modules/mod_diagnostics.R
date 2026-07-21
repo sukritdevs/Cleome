@@ -26,6 +26,12 @@ diagnosticsUI <- function(id) {
       ),
 
       nav_panel(
+        "Normality Summary",
+        icon = bsicons::bs_icon("table"),
+        div(class = "p-3", uiOutput(ns("normality_summary_ui")))
+      ),
+
+      nav_panel(
         "Redundancy",
         icon = bsicons::bs_icon("layers-fill"),
         div(class = "p-3", uiOutput(ns("redundancy_ui")))
@@ -222,6 +228,105 @@ diagnosticsServer <- function(id, rv) {
         labs(x = "Theoretical Quantiles", y = "Sample Quantiles") +
         theme_minimal(base_size = 12)
     })
+
+    # ── Normality summary (all variables at once) ────────────────────────────
+    # The Distributions tab above already lets a researcher inspect one
+    # variable at a time (histogram/Q-Q/compute_dist_stats()'s full set of
+    # numbers). For a p = 10-30 variable dataset, clicking through each one
+    # individually to build a sense of "which variables are the problem
+    # children" is slow — this table puts skewness, kurtosis, and all three
+    # normality-test p-values for every variable side by side in one place,
+    # reusing compute_dist_stats() (already used per-variable above) so the
+    # numbers are guaranteed identical to what the Distributions tab shows.
+    normality_summary_df <- reactive({
+      req(rv$data)
+      df <- active_data()
+      req(ncol(df) > 0)
+
+      rows <- lapply(colnames(df), function(v) {
+        s <- compute_dist_stats(df[[v]])
+
+        # Flag 1 — skewness/kurtosis-based rule of thumb: |skew| <= 2 and
+        # |excess kurtosis| <= 7 is the same "severe" cutoff already used
+        # elsewhere in this module's warning banners (West, Finney &
+        # DiStefano's widely-cited continuous-data convention).
+        sk_ok <- !is.na(s$skew) && !is.na(s$kurt) && abs(s$skew) <= 2 && abs(s$kurt) <= 7
+        flag_skew_kurt <- if (is.na(s$skew) || is.na(s$kurt)) "Unable to assess" else if (sk_ok) "Yes" else "No"
+
+        # Flag 2 — formal-test-based: normal only if EVERY test that could
+        # actually be computed for this variable's N (see compute_dist_stats()
+        # for the N-based applicability of each test) failed to reject H0
+        # (p > .05). A test that returned NA because it wasn't applicable at
+        # this N is excluded rather than counted as a "fail".
+        p_vals <- c(SW = s$sw_p, KS = s$ks_p, AD = s$ad_p)
+        p_avail <- p_vals[!is.na(p_vals)]
+        flag_formal <- if (length(p_avail) == 0) "Unable to assess"
+                       else if (all(p_avail > 0.05)) "Yes" else "No"
+
+        data.frame(
+          Variable  = v, N = s$n,
+          Skewness  = round(s$skew, 3), Kurtosis = round(s$kurt, 3),
+          KS_p      = round(s$ks_p, 4), AD_p = round(s$ad_p, 4), SW_p = round(s$sw_p, 4),
+          Normal_SkewKurtosis = flag_skew_kurt,
+          Normal_FormalTests  = flag_formal,
+          stringsAsFactors = FALSE
+        )
+      })
+      do.call(rbind, rows)
+    })
+
+    output$normality_summary_ui <- renderUI({
+      req(rv$data)
+      tagList(
+        div(
+          class = "alert alert-light border mb-3", style = "font-size:0.85rem;",
+          tags$p(class = "mb-1",
+            tags$b("How to read this table: "),
+            "One row per variable. ", tags$b("KS"), " = Kolmogorov-Smirnov (Lilliefors correction when available), ",
+            tags$b("AD"), " = Anderson-Darling (more sensitive to tail departures — preferred for Likert/skewed ",
+            "data), ", tags$b("SW"), " = Shapiro-Wilk (best power for N ≤ 50; not computed above N = 5000). ",
+            "A blank p-value means that test isn't applicable at this variable's N (see the Distributions tab ",
+            "for the exact per-test N thresholds)."),
+          tags$p(class = "mb-1",
+            tags$b("Normal (Skew/Kurtosis)"), " = Yes when |skewness| ≤ 2 and |excess kurtosis| ≤ 7 — ",
+            "the same rule-of-thumb cutoff used for the severe-skewness warning elsewhere in this step."),
+          tags$p(class = "mb-0",
+            tags$b("Normal (Formal Tests)"), " = Yes only when every applicable formal test above returned ",
+            "p > .05 for that variable (fails to reject the null of normality). With larger samples, formal ",
+            "tests routinely flag trivial/inconsequential departures as \"significant\" — treat this flag as a ",
+            "secondary check alongside the skew/kurtosis flag and the Q-Q plots, not as a standalone verdict.")
+        ),
+        DTOutput(ns("normality_summary_table")),
+        div(class = "mt-2 d-flex gap-2",
+            downloadButton(ns("dl_normality_csv"),  "CSV",  class = "btn-sm btn-outline-secondary"),
+            downloadButton(ns("dl_normality_xlsx"), "XLSX", class = "btn-sm btn-outline-secondary"))
+      )
+    })
+
+    output$normality_summary_table <- renderDT({
+      df <- normality_summary_df()
+      req(df)
+      datatable(
+        df, rownames = FALSE,
+        colnames = c("Variable", "N", "Skewness", "Kurtosis", "KS p", "AD p", "SW p",
+                     "Normal (Skew/Kurtosis)", "Normal (Formal Tests)"),
+        options = list(pageLength = 25, dom = "ftip"),
+        class = "compact stripe hover"
+      ) |>
+        formatStyle("Normal_SkewKurtosis",
+                    color = styleEqual(c("Yes", "No", "Unable to assess"), c("#27ae60", "#e74c3c", "#7f8c8d"))) |>
+        formatStyle("Normal_FormalTests",
+                    color = styleEqual(c("Yes", "No", "Unable to assess"), c("#27ae60", "#e74c3c", "#7f8c8d")))
+    })
+
+    output$dl_normality_csv <- downloadHandler(
+      filename = function() plain_filename("Normality Summary (All Variables)", "csv"),
+      content  = function(file) write.csv(normality_summary_df(), file, row.names = FALSE)
+    )
+    output$dl_normality_xlsx <- downloadHandler(
+      filename = function() plain_filename("Normality Summary (All Variables)", "xlsx"),
+      content  = function(file) openxlsx::write.xlsx(normality_summary_df(), file)
+    )
 
     # ── Redundancy ────────────────────────────────────────────────────────────
     output$redundancy_ui <- renderUI({
