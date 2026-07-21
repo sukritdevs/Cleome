@@ -787,7 +787,7 @@ communitiesServer <- function(id, rv) {
     })
 
     output$dl_community_csv <- downloadHandler(
-      filename = function() paste0("communities_", Sys.Date(), ".csv"),
+      filename = function() table_filename(rv, "communities", "Community_Membership", "csv"),
       content  = function(file) {
         m     <- rv$community_membership
         nodes <- rv$node_names %||% paste0("V", seq_along(m))

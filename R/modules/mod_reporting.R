@@ -820,7 +820,7 @@ reportingServer <- function(id, rv) {
     })
 
     output$dl_methods_txt <- downloadHandler(
-      filename = function() paste0("methods_paragraph_", Sys.Date(), ".txt"),
+      filename = function() plain_filename("Methods_Paragraph", "txt"),
       content  = function(file) writeLines(methods_text_plain(), file)
     )
 
@@ -1257,7 +1257,7 @@ reportingServer <- function(id, rv) {
     })
 
     output$dl_all_zip <- downloadHandler(
-      filename = function() paste0("psychonet_results_", Sys.Date(), ".zip"),
+      filename = function() plain_filename("Cleome Results", "zip"),
       content  = function(file) {
         tmp_dir <- file.path(tempdir(), paste0("nat_all_", format(Sys.time(), "%H%M%S")))
         dir.create(tmp_dir, showWarnings = FALSE)
@@ -1265,13 +1265,13 @@ reportingServer <- function(id, rv) {
 
         # Methods text
         if (!is.null(rv$estimation_params)) {
-          p_file <- file.path(tmp_dir, "methods_paragraph.txt")
+          p_file <- file.path(tmp_dir, plain_filename("Methods_Paragraph", "txt"))
           writeLines(methods_text_plain(), p_file)
           files <- c(files, p_file)
         }
         # R script
         if (!is.null(rv$weight_matrix)) {
-          r_file <- file.path(tmp_dir, "replication_script.R")
+          r_file <- file.path(tmp_dir, plain_filename("Replication_Script", "R"))
           writeLines(r_script(), r_file)
           files <- c(files, r_file)
         }
@@ -1279,13 +1279,13 @@ reportingServer <- function(id, rv) {
         if (!is.null(rv$weight_matrix)) {
           wm <- as.data.frame(round(rv$weight_matrix, 4))
           rownames(wm) <- colnames(wm) <- rv$node_names %||% colnames(wm)
-          wm_file <- file.path(tmp_dir, "edge_weight_matrix.csv")
+          wm_file <- file.path(tmp_dir, table_filename(rv, "weight_matrix", "Weight_Matrix", "csv"))
           write.csv(wm, wm_file)
           files <- c(files, wm_file)
         }
         # Centrality
         if (!is.null(rv$centrality_df)) {
-          cen_file <- file.path(tmp_dir, "centrality_indices.csv")
+          cen_file <- file.path(tmp_dir, table_filename(rv, "centrality", "Centrality", "csv"))
           write.csv(round(rv$centrality_df, 4), cen_file, row.names = FALSE)
           files <- c(files, cen_file)
         }
@@ -1293,7 +1293,7 @@ reportingServer <- function(id, rv) {
         if (!is.null(rv$community_membership)) {
           m     <- rv$community_membership
           nodes <- rv$node_names %||% paste0("V", seq_along(m))
-          comm_file <- file.path(tmp_dir, "community_membership.csv")
+          comm_file <- file.path(tmp_dir, table_filename(rv, "communities", "Community_Membership", "csv"))
           write.csv(data.frame(Variable = nodes, Community = rv$community_labels[m]),
                     comm_file, row.names = FALSE)
           files <- c(files, comm_file)
@@ -1305,19 +1305,19 @@ reportingServer <- function(id, rv) {
           br_df <- data.frame(Node = nodes,
                               Bridge_Strength = br[["Bridge Strength"]] %||% NA,
                               Bridge_EI_1step = br[["Bridge Expected Influence (1-step)"]] %||% NA)
-          br_file <- file.path(tmp_dir, "bridge_centrality.csv")
+          br_file <- file.path(tmp_dir, table_filename(rv, "bridge", "Bridge_Centrality", "csv"))
           write.csv(round(br_df, 4), br_file, row.names = FALSE)
           files <- c(files, br_file)
         }
         # Predictability R²
         if (!is.null(rv$r2_values)) {
           r2 <- rv$r2_values
-          r2_file <- file.path(tmp_dir, "predictability_r2.csv")
+          r2_file <- file.path(tmp_dir, table_filename(rv, "predictability", "Predictability_R2", "csv"))
           write.csv(data.frame(Node = names(r2), R2 = round(r2, 4)), r2_file, row.names = FALSE)
           files <- c(files, r2_file)
         }
         # Session info
-        si_file <- file.path(tmp_dir, "session_info.txt")
+        si_file <- file.path(tmp_dir, plain_filename("Session_Info", "txt"))
         writeLines(capture.output(sessionInfo()), si_file)
         files <- c(files, si_file)
 
@@ -1327,18 +1327,18 @@ reportingServer <- function(id, rv) {
     )
 
     output$dl_bundle <- downloadHandler(
-      filename = function() paste0("nat_reproducibility_", Sys.Date(), ".zip"),
+      filename = function() plain_filename("Reproducibility_Bundle", "zip"),
       content  = function(file) {
         tmp_dir <- tempdir()
         files   <- c()
 
         if ("rscript" %in% input$bundle_contents) {
-          rscript_path <- file.path(tmp_dir, "replication_script.R")
+          rscript_path <- file.path(tmp_dir, plain_filename("Replication_Script", "R"))
           writeLines(r_script(), rscript_path)
           files <- c(files, rscript_path)
         }
         if ("session" %in% input$bundle_contents) {
-          session_path <- file.path(tmp_dir, "analysis_session.rds")
+          session_path <- file.path(tmp_dir, plain_filename("Analysis_Session", "rds"))
           saveRDS(list(
             weight_matrix      = rv$weight_matrix,
             node_names         = rv$node_names,
@@ -1350,12 +1350,27 @@ reportingServer <- function(id, rv) {
           files <- c(files, session_path)
         }
         if ("versions" %in% input$bundle_contents) {
-          vers_path <- file.path(tmp_dir, "session_info.txt")
+          vers_path <- file.path(tmp_dir, plain_filename("Session_Info", "txt"))
           writeLines(capture.output(sessionInfo()), vers_path)
           files <- c(files, vers_path)
         }
+        if ("figures" %in% input$bundle_contents) {
+          # Written directly into tmp_dir (not a subfolder) since the
+          # zip::zip() call below zips basename(files) relative to
+          # root = tmp_dir — a subfolder's contents would zip to the wrong
+          # relative path and silently fail to appear in the archive.
+          fig_files <- write_report_figures(rv, tmp_dir)
+          if (length(fig_files) > 0) {
+            files <- c(files, fig_files)
+          } else {
+            showNotification(
+              "No results computed yet — nothing to export as figures.",
+              type = "warning", duration = 6
+            )
+          }
+        }
         if (isTRUE(input$include_data) && !is.null(rv$data)) {
-          data_path <- file.path(tmp_dir, "data.csv")
+          data_path <- file.path(tmp_dir, plain_filename("Raw_Data", "csv"))
           write.csv(rv$data, data_path, row.names = FALSE)
           files <- c(files, data_path)
         }

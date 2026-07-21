@@ -285,8 +285,48 @@ decisionlogServer <- function(id, rv) {
         )
       }
 
+      # 2. Bootstrap edge-accuracy run ------------------------------------------
+      check2 <- if (is.null(rv$boot_accuracy)) {
+        .dl_compliance_card(
+          "fail", "Edge-weight accuracy not yet assessed",
+          "No bootstrapped edge-weight accuracy analysis has been run (Step 5).",
+          citation_keys = c("epskamp_bootnet")
+        )
+      } else {
+        .dl_compliance_card(
+          "pass", "Edge-weight accuracy bootstrapped",
+          "Non-parametric bootstrap confidence intervals for edge weights were computed, as recommended by Epskamp et al. (2018).",
+          citation_keys = c("epskamp_bootnet")
+        )
+      }
+
       # 3. Centrality stability (CS-coefficients) -------------------------------
       cs <- rv$cs_coefficients
+      check3 <- if (is.null(cs) || length(cs) == 0) {
+        .dl_compliance_card(
+          "fail", "Centrality stability not yet assessed",
+          "No case-dropping bootstrap has been run to compute CS-coefficients (Step 5).",
+          citation_keys = c("epskamp_bootnet")
+        )
+      } else {
+        cs_vals <- unlist(cs)
+        cs_txt  <- paste(sprintf("%s = %s", names(cs), round(cs_vals, 2)), collapse = ", ")
+        if (any(cs_vals < 0.25, na.rm = TRUE)) {
+          .dl_compliance_card(
+            "warning", "Centrality stability assessed — some coefficients below threshold",
+            "One or more CS-coefficients fall below the 0.25 threshold. Per this app's own stability_badge() thresholds and Epskamp et al. (2018), centrality rankings below this level should not be interpreted or reported.",
+            detail = paste0("CS-coefficients: ", cs_txt),
+            citation_keys = c("epskamp_bootnet")
+          )
+        } else {
+          .dl_compliance_card(
+            "pass", "Centrality stability assessed and adequate",
+            "All computed CS-coefficients meet or exceed the 0.25 minimum threshold.",
+            detail = paste0("CS-coefficients: ", cs_txt),
+            citation_keys = c("epskamp_bootnet")
+          )
+        }
+      }
 
       # 4. Raw AND z-scored Expected Influence both considered ------------------
       # mod_centrality.R logs step="Centrality", decision="Centrality measure
@@ -333,6 +373,29 @@ decisionlogServer <- function(id, rv) {
         )
       }
 
+      # 5. Bridge communities: a priori vs. data-driven -------------------------
+      check5 <- if (is.null(rv$bridge_result)) {
+        .dl_compliance_card(
+          "na", "Bridge analysis not run",
+          "Bridge centrality has not been computed in this session (Step 8)."
+        )
+      } else {
+        src <- rv$community_source %||% "unknown"
+        if (identical(src, "manual")) {
+          .dl_compliance_card(
+            "pass", "Communities defined a priori",
+            "Bridge centrality was computed over theory-driven (a priori) community definitions, which Jones et al. (2019) consider the most defensible basis for bridge interpretation.",
+            citation_keys = c("jones_bridge")
+          )
+        } else {
+          .dl_compliance_card(
+            "warning", "Communities were data-driven, not defined a priori",
+            sprintf("Bridge analysis used algorithmically detected communities (%s). Bridge centrality is most interpretable when communities reflect theoretically motivated, a priori groupings rather than purely data-driven clusters.", src),
+            citation_keys = c("jones_bridge")
+          )
+        }
+      }
+
       # 6. Formal network comparison test (not visual only) ---------------------
       nct_entries <- by_step("Network Comparison")
       check6 <- if (length(nct_entries) == 0) {
@@ -362,4 +425,3 @@ decisionlogServer <- function(id, rv) {
 
   })
 }
-

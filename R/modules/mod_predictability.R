@@ -70,9 +70,10 @@ predictabilityServer <- function(id, rv) {
           sidebar = sidebar(
             width = 260,
             selectInput(ns("pred_type"), "R² display:",
-                        choices = c("Bar chart"             = "bar",
+                        choices = c("Ladder plot"          = "bar",
                                     "Overlay on network"    = "overlay")),
-            sliderInput(ns("pred_bar_width"),  "Bar width:", 0.3, 1.0, 0.7, 0.05),
+            sliderInput(ns("pred_point_size"), "Point size:", 0.5, 5, 2, 0.5),
+            sliderInput(ns("pred_line_width"), "Line width:", 0.2, 2.0, 0.7, 0.1),
             sliderInput(ns("pred_text_size"),  "Text size:", 6, 18, 11, 1),
             tags$hr(),
             actionButton(ns("run_pred"), "Compute Predictability",
@@ -89,7 +90,7 @@ predictabilityServer <- function(id, rv) {
                     proportionally (select ‘Size nodes by: Predictability R²’).
                     High R² nodes are strongly predicted by their neighbours.")
             ),
-            plotOutput(ns("pred_plot"), height = "400px"),
+            plotOutput(ns("pred_plot"), height = "600px"),
             div(
               class = "mt-2 d-flex gap-2",
               downloadButton(ns("dl_pred_png"), "PNG", class = "btn-sm btn-outline-secondary"),
@@ -200,30 +201,40 @@ predictabilityServer <- function(id, rv) {
     draw_pred_plot <- function() {
       r2 <- pred_result()
       req(r2)
-      df <- data.frame(Node = names(r2), R2 = as.numeric(r2), stringsAsFactors = FALSE)
-      df <- df[order(df$R2, decreasing = FALSE), ]
-      df$Node <- factor(df$Node, levels = df$Node)
-      ggplot(df, aes(x = R2, y = Node)) +
-        geom_col(fill = "#3498DB", width = input$pred_bar_width %||% 0.7, alpha = 0.88) +
-        geom_text(aes(label = round(R2, 2)), hjust = -0.1, size = 3.2) +
-        scale_x_continuous(limits = c(0, max(df$R2, na.rm = TRUE) * 1.15)) +
-        labs(x = "R² (Predictability)", y = NULL) +
-        theme_minimal(base_size = input$pred_text_size %||% 11) +
-        theme(panel.grid.major.y = element_blank())
+      build_predictability_ladder(
+        r2,
+        text_size   = input$pred_text_size  %||% 11,
+        point_size  = input$pred_point_size %||% 2,
+        line_width  = input$pred_line_width %||% 0.7
+      )
     }
 
     output$pred_plot <- renderPlot(draw_pred_plot())
 
+    # Mirrors current display settings into rv so mod_reporting.R's figure
+    # bundle matches the live plot instead of a separately hardcoded look
+    # (same reasoning as the equivalent observers in mod_centrality.R /
+    # mod_bridge.R).
+    observe({
+      rv$predictability_display_settings <- list(
+        text_size  = input$pred_text_size  %||% 11,
+        point_size = input$pred_point_size %||% 2,
+        line_width = input$pred_line_width %||% 0.7
+      )
+    })
+
     output$dl_pred_png <- downloadHandler(
-      filename = function() paste0("predictability_", Sys.Date(), ".png"),
+      filename = function() fig_filename(rv, "predictability", "Predictability_R2", "png"),
       content  = function(file) {
-        grDevices::png(file, width = 8, height = 6, units = "in", res = 300)
+        r2 <- pred_result(); req(r2)
+        grDevices::png(file, width = 8, height = max(5, length(r2) * 0.25 + 1.5),
+                       units = "in", res = 300)
         print(draw_pred_plot())
         grDevices::dev.off()
       }
     )
     output$dl_pred_csv <- downloadHandler(
-      filename = function() paste0("predictability_", Sys.Date(), ".csv"),
+      filename = function() table_filename(rv, "predictability", "Predictability_R2", "csv"),
       content  = function(file) {
         r2 <- pred_result()
         write.csv(data.frame(Node = names(r2), R2 = round(r2, 4)), file, row.names = FALSE)
