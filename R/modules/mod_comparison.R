@@ -1902,6 +1902,284 @@ comparisonServer <- function(id, rv) {
       }
     )
 
+    # ── Standard centrality comparison (bootstrap + permutation), 2-group ────
+    # Structurally identical to the bridge_compare_* block above — same
+    # bootstrap-CI + Holm-corrected permutation-test presentation — just
+    # backed by centrality_compare_res() instead of bridge_compare_res().
+    output$centrality_compare_ui <- renderUI({
+      res <- centrality_compare_res()
+      if (is.null(res)) {
+        err <- centrality_compare_error()
+        if (!is.null(err)) return(err)
+        return(div(class = "text-muted p-3",
+                   "Standard centrality comparison was not run. Enable it in the Methods panel and re-run the comparison."))
+      }
+
+      measure_sel <- input$cc_view_measure %||% res$measures[1]
+      if (!measure_sel %in% res$measures) measure_sel <- res$measures[1]
+      n_sig <- sum(res$p_holm[, measure_sel] < 0.05, na.rm = TRUE)
+
+      tagList(
+        selectInput(ns("cc_view_measure"), "Measure to display:",
+                    choices = res$measures, selected = measure_sel, width = "100%"),
+
+        div(class = "alert alert-light border mb-3", style = "font-size:0.85rem;",
+            tags$b("How to read: "), "Each row is one node's selected measure. ",
+            "Points show the bootstrap estimate; bars are 95% bootstrap CIs (percentile method). ",
+            tags$b("p (Holm)"), " is a permutation test on the group difference — labels shuffled ",
+            format(res$n_perm, big.mark = ","), " times (", res$n_perm_ok, " succeeded), Holm-corrected across ",
+            length(res$nodes), " nodes, computed separately for each measure. Strength, Expected Influence, ",
+            "Betweenness, and Closeness were all computed in this one run — switch the dropdown above to compare ",
+            "them without re-running. ",
+            tags$a(REFS$bringmann_centrality[1], href = REFS$bringmann_centrality[2], target = "_blank"), "."),
+
+        layout_columns(col_widths = c(4, 4, 4),
+          value_box(title = sprintf("%s bootstrap", res$labA), value = sprintf("%d / %d OK", res$A$n_ok, res$A$n_boot),
+                    showcase = bsicons::bs_icon("arrow-repeat"), theme = if (res$A$n_ok < res$A$n_boot * 0.75) "warning" else "secondary"),
+          value_box(title = sprintf("%s bootstrap", res$labB), value = sprintf("%d / %d OK", res$B$n_ok, res$B$n_boot),
+                    showcase = bsicons::bs_icon("arrow-repeat"), theme = if (res$B$n_ok < res$B$n_boot * 0.75) "warning" else "secondary"),
+          value_box(title = "Nodes significant (Holm)", value = n_sig,
+                    showcase = bsicons::bs_icon("exclamation-triangle-fill"), theme = if (n_sig > 0) "danger" else "secondary")
+        ),
+
+        if (res$A$n_ok < res$A$n_boot * 0.75 || res$B$n_ok < res$B$n_boot * 0.75)
+          div(class = "alert alert-warning small", bsicons::bs_icon("exclamation-triangle"),
+              " A large share of bootstrap resamples failed for one or both groups — that group's centrality may not replicate reliably within its own resamples. Treat its CI/point estimate with caution, especially if it's the smaller group."),
+
+        plotOutput(ns("centrality_compare_plot"), height = paste0(max(300, length(res$nodes) * 28), "px")),
+        div(class = "mt-2 d-flex gap-2",
+            downloadButton(ns("dl_centrality_compare_png"), "PNG", class = "btn-sm btn-outline-secondary"),
+            downloadButton(ns("dl_centrality_compare_csv"), "CSV", class = "btn-sm btn-outline-secondary")),
+
+        card(class = "mt-3", card_header(tags$b("Per-node results")),
+             card_body(class = "p-0", DTOutput(ns("centrality_compare_table"))))
+      )
+    })
+
+    centrality_compare_slice <- function() {
+      res <- centrality_compare_res(); req(res)
+      m <- input$cc_view_measure %||% res$measures[1]
+      if (!m %in% res$measures) m <- res$measures[1]
+      list(
+        measure = m, nodes = res$nodes, labels = res$labels,
+        A_point = res$A$point[, m], A_lo = res$A$ci_lo[, m], A_hi = res$A$ci_hi[, m],
+        A_n_ok = res$A$n_ok, A_n_boot = res$A$n_boot,
+        B_point = res$B$point[, m], B_lo = res$B$ci_lo[, m], B_hi = res$B$ci_hi[, m],
+        B_n_ok = res$B$n_ok, B_n_boot = res$B$n_boot,
+        diff = res$diff[, m], p_raw = res$p_raw[, m], p_holm = res$p_holm[, m],
+        n_perm = res$n_perm, n_perm_ok = res$n_perm_ok, labA = res$labA, labB = res$labB
+      )
+    }
+
+    draw_centrality_compare <- function() {
+      s <- centrality_compare_slice()
+      ord       <- order(abs(s$diff))
+      nodes_ord <- s$labels[ord]
+      y_idx     <- seq_along(nodes_ord)
+
+      df <- data.frame(
+        y = y_idx, Node = nodes_ord,
+        A = s$A_point[ord], A_lo = s$A_lo[ord], A_hi = s$A_hi[ord],
+        B = s$B_point[ord], B_lo = s$B_lo[ord], B_hi = s$B_hi[ord],
+        Sig = !is.na(s$p_holm[ord]) & s$p_holm[ord] < 0.05
+      )
+      seg_df  <- data.frame(y = df$y, x = df$A, xend = df$B)
+      df_long <- data.frame(
+        y     = rep(df$y, 2) + rep(c(-0.15, 0.15), each = nrow(df)),
+        Group = rep(c(s$labA, s$labB), each = nrow(df)),
+        Value = c(df$A, df$B), Lo = c(df$A_lo, df$B_lo), Hi = c(df$A_hi, df$B_hi),
+        Sig   = rep(df$Sig, 2)
+      )
+
+      ggplot() +
+        geom_segment(data = seg_df, aes(x = x, xend = xend, y = y, yend = y),
+                     colour = "grey70", linewidth = 0.6) +
+        geom_errorbarh(data = df_long, aes(y = y, xmin = Lo, xmax = Hi, colour = Group),
+                       height = 0.15, alpha = 0.5) +
+        geom_point(data = df_long, aes(x = Value, y = y, colour = Group, shape = Sig), size = 3) +
+        scale_y_continuous(breaks = df$y, labels = df$Node, expand = expansion(add = 0.6)) +
+        scale_colour_manual(values = setNames(c(input$cent_col_a %||% "#2980b9", input$cent_col_b %||% "#e74c3c"),
+                                              c(s$labA, s$labB))) +
+        scale_shape_manual(values = c("TRUE" = 17, "FALSE" = 16), guide = "none") +
+        labs(x = s$measure, y = NULL, colour = NULL,
+             title = paste0("Centrality comparison — ", s$measure),
+             subtitle = "Triangles = Holm-significant group difference") +
+        theme_minimal(base_size = input$cent_font %||% 12) +
+        theme(legend.position = "top", panel.grid.minor = element_blank())
+    }
+
+    output$centrality_compare_plot <- renderPlot({ req(centrality_compare_res()); draw_centrality_compare() })
+
+    output$dl_centrality_compare_png <- downloadHandler(
+      filename = function() plain_filename(paste0("Centrality_Diff_Test_", slugify(label_A()), "_vs_", slugify(label_B())), "png"),
+      content  = function(file) {
+        res <- centrality_compare_res(); req(res)
+        grDevices::png(file, width = input$cent_export_w %||% 10,
+                       height = max(4, length(res$nodes) * 0.3), units = "in", res = 300)
+        print(draw_centrality_compare()); grDevices::dev.off()
+      }
+    )
+
+    output$centrality_compare_table <- renderDT({
+      s <- centrality_compare_slice()
+      df <- data.frame(
+        Node = s$labels,
+        A_est = round(s$A_point, 4), A_CI = sprintf("[%.3f, %.3f]", s$A_lo, s$A_hi),
+        B_est = round(s$B_point, 4), B_CI = sprintf("[%.3f, %.3f]", s$B_lo, s$B_hi),
+        Diff  = round(s$diff, 4),
+        p_Holm = round(s$p_holm, 4),
+        Significant = ifelse(is.na(s$p_holm), "—", ifelse(s$p_holm < 0.05, "Yes *", "No")),
+        stringsAsFactors = FALSE
+      )
+      df <- df[order(df$p_Holm, na.last = TRUE), ]
+      datatable(df, rownames = FALSE, class = "compact stripe hover",
+                options = list(pageLength = 15, dom = "ftp"),
+                colnames = c("Node", paste0(s$labA, " est."), paste0(s$labA, " 95% CI"),
+                             paste0(s$labB, " est."), paste0(s$labB, " 95% CI"),
+                             "Difference", "p (Holm)", "Significant?")) |>
+        formatStyle("Significant", backgroundColor = styleEqual("Yes *", "#fef9e7"))
+    })
+
+    output$dl_centrality_compare_csv <- downloadHandler(
+      filename = function() plain_filename(paste0("Centrality_Diff_Test_", slugify(label_A()), "_vs_", slugify(label_B())), "csv"),
+      content  = function(file) {
+        res <- centrality_compare_res(); req(res)
+        rows <- do.call(rbind, lapply(res$measures, function(m) {
+          data.frame(
+            Measure = m, Node = res$labels,
+            A_est = round(res$A$point[, m], 4), A_CI_lo = round(res$A$ci_lo[, m], 4), A_CI_hi = round(res$A$ci_hi[, m], 4),
+            B_est = round(res$B$point[, m], 4), B_CI_lo = round(res$B$ci_lo[, m], 4), B_CI_hi = round(res$B$ci_hi[, m], 4),
+            Diff = round(res$diff[, m], 4), p_raw = round(res$p_raw[, m], 4), p_Holm = round(res$p_holm[, m], 4),
+            stringsAsFactors = FALSE
+          )
+        }))
+        write.csv(rows, file, row.names = FALSE)
+      }
+    )
+
+    # ── Custom permutation test (ad hoc node-set hypothesis) ─────────────────
+    output$custom_perm_ui <- renderUI({
+      if (is.null(rv$weight_matrix)) {
+        return(div(class = "alert alert-info small",
+                   bsicons::bs_icon("info-circle"),
+                   " Estimate a network in Step 3 before running a custom permutation test."))
+      }
+      raw_nodes <- colnames(rv$weight_matrix)
+      disp      <- get_net_labels(raw_nodes)
+      choices   <- setNames(raw_nodes, disp)
+
+      tagList(
+        tags$p(class = "small text-muted mb-2",
+               "Test an arbitrary hypothesis about edge weights within/between two node sets from the ",
+               "currently estimated network (Step 3) — e.g. \"is the average edge weight within an anxiety-item ",
+               "subset different from the average edge weight within a depression-item subset?\" Node-to-set ",
+               "labels are randomly reshuffled (set sizes held fixed) to build a null distribution; this is a ",
+               "bespoke, ad hoc test — not a substitute for NCT or the difference tests above."),
+        layout_columns(col_widths = c(6, 6),
+          pickerInput(ns("custom_set_a"), "Set A (nodes):", choices = choices,
+                      multiple = TRUE, options = list(`live-search` = TRUE, `actions-box` = TRUE)),
+          pickerInput(ns("custom_set_b"), "Set B (nodes):", choices = choices,
+                      multiple = TRUE, options = list(`live-search` = TRUE, `actions-box` = TRUE))
+        ),
+        selectInput(ns("custom_stat"), "Statistic to compare:",
+                    choices = c(
+                      "Mean edge weight within set"                  = "within",
+                      "Mean edge weight between sets"                = "between",
+                      "Difference: within-Set-A minus within-Set-B"  = "diff_within"
+                    ), selected = "diff_within", width = "100%"),
+        uiOutput(ns("custom_within_set_ui")),
+        numericInput(ns("custom_nperm"), "Number of permutations:", 1000, min = 100, max = 20000, step = 100),
+        div(class = "d-grid mt-2",
+            actionButton(ns("run_custom_perm"), "Run Test", class = "btn-outline-primary", icon = icon("play"))),
+        uiOutput(ns("custom_perm_results_ui"))
+      )
+    })
+
+    output$custom_within_set_ui <- renderUI({
+      req(identical(input$custom_stat, "within"))
+      radioButtons(ns("custom_within_set"), "\"Within set\" refers to:",
+                   choices = c("Set A" = "A", "Set B" = "B"), selected = "A", inline = TRUE)
+    })
+
+    observeEvent(input$run_custom_perm, {
+      req(rv$weight_matrix, input$custom_stat)
+      set_a <- input$custom_set_a
+      set_b <- input$custom_set_b
+
+      if (length(set_a) == 0 || length(set_b) == 0) {
+        showNotification("Select at least one node for both Set A and Set B.", type = "error", duration = NULL)
+        return()
+      }
+      if (length(intersect(set_a, set_b)) > 0) {
+        showNotification("Set A and Set B must not overlap — remove shared nodes from one set.", type = "error", duration = NULL)
+        return()
+      }
+      needs_within <- input$custom_stat %in% c("within", "diff_within")
+      if (needs_within && (length(set_a) < 2 || length(set_b) < 2)) {
+        showNotification("Each set needs at least 2 nodes to compute a within-set mean edge weight.", type = "error", duration = NULL)
+        return()
+      }
+
+      n_perm <- input$custom_nperm %||% 1000
+      within_set <- input$custom_within_set %||% "A"
+
+      withProgress(message = "Running custom permutation test…", value = 0.2, {
+        mat <- as.matrix(rv$weight_matrix)
+        res <- tryCatch(
+          custom_permutation_test(mat, set_a, set_b, input$custom_stat, within_set, n_perm),
+          error = function(e) { showNotification(paste("Permutation test error:", e$message), type = "error", duration = NULL); NULL }
+        )
+        incProgress(0.8, "Done")
+
+        if (!is.null(res)) {
+          custom_perm_res(res)
+          log_decision(
+            rv, step = "Network Comparison", decision = "Custom permutation test",
+            choice = sprintf("Set A = {%s} vs Set B = {%s}; statistic = %s; %d permutations; observed = %.4f, p = %.4f",
+                              paste(get_net_labels(set_a), collapse = ", "),
+                              paste(get_net_labels(set_b), collapse = ", "),
+                              custom_stat_label(input$custom_stat, within_set),
+                              n_perm, res$observed, res$p_value),
+            rationale = "Ad hoc permutation test for a user-defined hypothesis about edge-weight differences between two node sets, not covered by NCT or the standard centrality/bridge difference tests.",
+            citation_keys = character(0)
+          )
+        }
+      })
+    })
+
+    output$custom_perm_results_ui <- renderUI({
+      res <- custom_perm_res()
+      if (is.null(res)) return(NULL)
+      sig <- !is.na(res$p_value) && res$p_value < 0.05
+      tagList(
+        tags$hr(),
+        layout_columns(col_widths = c(6, 6),
+          value_box(title = "Observed statistic", value = sprintf("%.4f", res$observed),
+                    showcase = bsicons::bs_icon("calculator"), theme = "secondary"),
+          value_box(title = "Permutation p-value", value = sprintf("p = %.4f", res$p_value),
+                    showcase = bsicons::bs_icon(if (sig) "exclamation-triangle-fill" else "check-circle"),
+                    theme = if (sig) "danger" else "secondary")
+        ),
+        plotOutput(ns("custom_perm_plot"), height = "320px"),
+        div(class = "small text-muted mt-1",
+            sprintf("Null distribution built from %d permutations of node-to-set labels (set sizes fixed at %d and %d nodes). Two-sided p-value = proportion of null-distribution values at least as extreme as the observed statistic (deviation from the null distribution's own mean).",
+                    res$n_perm, res$nA, res$nB))
+      )
+    })
+
+    output$custom_perm_plot <- renderPlot({
+      res <- custom_perm_res(); req(res)
+      df <- data.frame(Value = res$null_vals)
+      ggplot(df, aes(x = Value)) +
+        geom_histogram(bins = 40, fill = "#2980b9", alpha = 0.75, colour = "white") +
+        geom_vline(xintercept = res$observed, colour = "#e74c3c", linewidth = 1, linetype = "dashed") +
+        labs(x = res$stat_label, y = "Count",
+             title = "Null distribution (permuted node-to-set labels)",
+             subtitle = sprintf("Observed value = %.4f (dashed line), p = %.4f", res$observed, res$p_value)) +
+        theme_bw(base_size = 12) +
+        theme(panel.grid.minor = element_blank(), panel.grid.major = element_blank())
+    })
+
   })
 }
 
