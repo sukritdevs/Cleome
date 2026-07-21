@@ -778,10 +778,24 @@ batchServer <- function(id, rv) {
       })
 
       rv$batch_full_results <- out
+
+      comm_txt <- if ("bridge" %in% extras) {
+        if (identical(comm_method, "step7")) "; communities: reused from Step 7"
+        else sprintf("; communities: auto (%s)", comm_algo)
+      } else ""
       nct_txt <- if ("nct" %in% extras) {
         if (is.null(nct_group_vec)) "; NCT: random split-half"
         else sprintf("; NCT: split by '%s'", nct_group_col %||% "?")
       } else ""
+
+      log_decision(
+        rv, step = "Batch Estimation", decision = "Full analysis run",
+        choice = sprintf("Extra analyses [%s] run on %d preset%s (B = %d bootstraps/permutations, seed = %d)%s%s",
+                          paste(extras, collapse = ", "), length(presets),
+                          if (length(presets) == 1) "" else "s", n_boots, seed, comm_txt, nct_txt),
+        rationale = "Extends per-preset batch estimation with the same stability/centrality/bridge/predictability procedures used for a single network in Steps 5-9, plus an NCT robustness/group-comparison check per preset, so multiple variable subsets can be fully characterised without repeating Steps 3-10 by hand for each one.",
+        citation_keys = c("epskamp_bootnet", "robinaugh_ei", "van_borkulo_nct")
+      )
 
       showNotification("Full analysis complete.", type = "message")
       invisible(out)

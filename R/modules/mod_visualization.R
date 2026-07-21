@@ -363,9 +363,7 @@ visualizationServer <- function(id, rv) {
           # Use user-defined colors (manual communities)
           node_df$color.background <- rv$community_colors[rv$community_labels[rv$community_membership]]
         } else {
-          pal <- RColorBrewer::brewer.pal(
-            max(3, length(unique(rv$community_membership))), input$palette %||% "Pastel1"
-          )
+          pal <- resolve_group_colors(input$palette, length(unique(rv$community_membership)))
           node_df$color.background <- pal[rv$community_membership]
         }
       } else {
@@ -425,6 +423,8 @@ visualizationServer <- function(id, rv) {
       }
 
       # Build edges df
+      edge_cols  <- resolve_edge_colors(input$palette, input$pos_color, input$neg_color)
+      opacity    <- input$edge_opacity %||% 0.8
       edges_list <- list()
       for (i in 1:(nrow(wm) - 1)) {
         for (j in (i + 1):ncol(wm)) {
@@ -606,7 +606,7 @@ visualizationServer <- function(id, rv) {
     })
 
     output$dl_heatmap <- downloadHandler(
-      filename = function() paste0("weight_matrix_", Sys.Date(), ".png"),
+      filename = function() plain_filename("Edge_Weight_Heatmap", "png"),
       content  = function(file) {
         req(rv$weight_matrix)
         grDevices::png(file, width = 10, height = 9, units = "in", res = 300)

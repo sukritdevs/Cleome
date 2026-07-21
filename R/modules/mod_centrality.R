@@ -482,14 +482,46 @@ centralityServer <- function(id, rv) {
 
     outputOptions(output, "stability_banner", suspendWhenHidden = FALSE)
 
-    # ── Compute centrality (reactive, auto-runs when network changes) ─────────
-    centrality_data <- reactive({
+    # ── Compute centrality (button-triggered) ─────────────────────────────────
+    # Previously an auto-firing reactive() that recomputed silently whenever
+    # rv$network_object changed. Converted to the same explicit Run/Calculate
+    # pattern already used by Steps 5, 7, and 9 (reactiveVal + observeEvent)
+    # so it's unambiguous whether centrality has been computed yet, and any
+    # failure surfaces as a visible notification + status message rather than
+    # an invisible reactive that silently never fires or silently re-fires.
+    # centrality_data() is still called exactly like a reactive() by every
+    # downstream consumer (node_order_r, centrality_plot, centrality_table,
+    # download handlers) — reactiveVal's getter has the same call syntax, so
+    # no other code below needed to change.
+    centrality_data <- reactiveVal(NULL)
+
+    output$centrality_status <- renderUI({
+      if (is.null(centrality_data())) {
+        div(class = "text-muted small mt-2", "Not calculated yet.")
+      } else {
+        div(class = "alert alert-success small mt-2 p-2",
+            icon("check"), " Centrality computed.")
+      }
+    })
+
+    observeEvent(input$run_centrality, {
       req(rv$network_object)
       wm    <- rv$weight_matrix
       nodes <- rv$node_names %||% colnames(wm)
 
       tryCatch({
-        cen <- qgraph::centrality_auto(rv$network_object)
+        # Use the already-extracted plain weight matrix (wm, above), NOT
+        # rv$network_object directly. rv$network_object is the raw per-method
+        # fitted object — a bootnet::estimateNetwork list for ebicglasso/
+        # pcor/cor, an IsingFit list for ising, an mgm fit for mgm, a BGGM
+        # fit for bggm (see mod_estimation.R's extract_weight_matrix(), which
+        # already unpacks every one of these into a plain matrix). qgraph::
+        # centrality_auto() expects a qgraph object or a plain adjacency
+        # matrix — feeding it the raw fitted object instead of the matrix
+        # that's already sitting in `wm` is why this could error or return
+        # garbage depending on which estimation method was used, even though
+        # the network itself estimated successfully.
+        cen <- qgraph::centrality_auto(wm)
         nc  <- cen$node.centrality
 
         get_col <- function(nc, ...) {
@@ -526,12 +558,37 @@ centralityServer <- function(id, rv) {
 
         rv$centrality_df    <- df
         rv$centrality_est_id <- rv$estimation_id %||% 0L
-        df
+
+        # Use isolate() so the COMPUTATION itself doesn't newly depend on
+        # scale_mode / scale_mode_ei — it should only re-run on button click.
+        # The decision-LOG entry, however, is re-written by the separate
+        # observeEvent(list(input$scale_mode, input$scale_mode_ei), ...)
+        # below every time the user toggles the raw/z/both display — not just
+        # here at compute time — so the compliance check in mod_decisionlog.R
+        # (which reads this exact log entry) reflects every scaling the user
+        # has actually looked at in this session, not just whichever one was
+        # selected the moment the Calculate button was last clicked.
+        log_centrality_scaling_choice(rv, input)
+
+        centrality_data(df)
+        showNotification("Centrality computed.", type = "message")
       }, error = function(e) {
         showNotification(paste("Centrality error:", e$message), type = "error", duration = NULL)
-        NULL
+        centrality_data(NULL)
       })
     })
+
+    # Re-write the "Centrality measure scaling" decision-log entry every time
+    # the user toggles the raw/z/both display, not just when Calculate
+    # Centrality is (re-)run. Gated on centrality_data() already existing so
+    # this never logs a scaling choice before there's any centrality to
+    # describe. See log_centrality_scaling_choice()'s comment for why this
+    # observer exists (root cause of the false "only one EI scaling
+    # considered" compliance warning).
+    observeEvent(list(input$scale_mode, input$scale_mode_ei), {
+      req(centrality_data())
+      log_centrality_scaling_choice(rv, input)
+    }, ignoreInit = TRUE)
 
     # ── Resolved node order (reactive — depends on sort inputs) ───────────────
     node_order_r <- reactive({
@@ -696,15 +753,32 @@ centralityServer <- function(id, rv) {
       )
     }
 
+    # Actual rendered panel count — "Both" mode draws TWO panels (raw + z)
+    # for whichever measure(s) use it, so a plain length(input$measures)
+    # undercounts panels whenever "Both" is active, which previously left
+    # the downloaded PNG/SVG too narrow and squeezed/cut the extra panels.
+    dl_panel_count <- function(all_measures) {
+      sum(vapply(all_measures, function(m) {
+        is_ei    <- m %in% EI_MEASURES
+        fam_mode <- if (is_ei) (input$scale_mode_ei %||% "z") else (input$scale_mode %||% "z")
+        if (fam_mode == "both") 2L else 1L
+      }, integer(1)))
+    }
+
     output$dl_centrality_png <- downloadHandler(
-      filename = function() paste0("centrality_", Sys.Date(), ".png"),
+      filename = function() fig_filename(rv, "centrality", "Centrality", "png"),
       content  = function(file) {
         p <- make_dl_centrality(); req(p)
         n  <- nrow(centrality_data())
-        nm <- length(input$measures %||% 2)
+        all_measures <- intersect(
+          c(input$measures %||% c("Strength", "ExpectedInfluence"),
+            if (isTRUE(input$show_advanced)) input$advanced_measures),
+          colnames(centrality_data())
+        )
+        nm <- max(1L, dl_panel_count(all_measures))
         grDevices::png(file,
                        width  = 3.5 * nm + 2,
-                       height = max(5, n * 0.25 + 1.5),
+                       height = max(5, n * 0.25 + 2.2),
                        units  = "in", res = 300)
         print(p); grDevices::dev.off()
       }

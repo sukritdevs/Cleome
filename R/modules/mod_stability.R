@@ -142,14 +142,25 @@ stabilityServer <- function(id, rv) {
     })
 
     output$stability_content <- renderUI({
+      # NOTE: this renders the static 4-tab structure once per NEW network
+      # estimation — its only reactive dependency is rv$network_object.
+      # The "stale results" check used to be computed inline here, which
+      # made this renderUI (and every plotOutput/uiOutput nested inside it,
+      # across all 4 tabs) also depend on rv$boot_accuracy and
+      # rv$stability_est_id. Both of those are written at the exact moment
+      # a bootstrap finishes — the same moment that bootstrap's own
+      # renderPlot() is invalidated — so the whole tab structure (including
+      # the just-populated plot's DOM container) was torn down and rebuilt
+      # in the same reactive flush that pushed the plot image to the
+      # client. The image arrived for a binding that had just been
+      # destroyed/recreated, leaving the Edge Difference and Case-Dropping
+      # plots permanently blank. The staleness check now lives in its own
+      # independent uiOutput (stale_banner, below) so this structural
+      # renderUI stays stable across bootstrap runs.
       req(rv$network_object)
 
-      stale <- !is.null(rv$boot_accuracy) &&
-               !is.null(rv$stability_est_id) &&
-               rv$stability_est_id != (rv$estimation_id %||% 0L)
-
       tagList(
-        if (stale) stale_banner("Stability results") else NULL,
+        uiOutput(ns("stale_banner")),
         navset_card_tab(
 
         # ── Tab 1: Edge accuracy ─────────────────────────────────────────────
@@ -234,7 +245,26 @@ stabilityServer <- function(id, rv) {
           "Edge Difference Tests",
           icon = bsicons::bs_icon("arrows-collapse"),
 
-          uiOutput(ns("diff_test_ui")),
+          uiOutput(ns("diff_test_banner")),
+          div(
+            class = "d-flex align-items-center gap-2 mb-2",
+            style = "max-width:320px;",
+            tags$span(class = "small text-muted flex-shrink-0", "Plot text size:"),
+            sliderInput(ns("diff_text_size"), NULL, 6, 20, 12, 1, width = "100%")
+          ),
+          # Static container — always present in the DOM from first render.
+          # This used to be generated dynamically inside output$diff_test_ui,
+          # recreated every time boot_accuracy() changed — the same moment
+          # output$diff_plot (which also depends on boot_accuracy()) was
+          # invalidated. The container was torn down/rebuilt in the same
+          # tick the plot image was pushed to it, so the image never landed.
+          # Keeping it static removes the race; only its content changes now.
+          plotOutput(ns("diff_plot"), height = "900px"),
+          div(
+            class = "mt-2 d-flex gap-2",
+            downloadButton(ns("dl_diff_png"), "Download",
+                           class = "btn-sm btn-outline-secondary")
+          ),
           card(
             class = "mt-3 border-0 bg-light",
             card_body(
@@ -355,6 +385,16 @@ stabilityServer <- function(id, rv) {
       next_step_card("Centrality Analysis", "centrality",
                      "Run centrality measures (Strength, Expected Influence) on your network.")
       )  # end tagList
+    })
+
+    # Independent from stability_content on purpose (see note above) — this
+    # can freely re-render whenever a bootstrap finishes without tearing
+    # down the plot containers built by stability_content.
+    output$stale_banner <- renderUI({
+      stale <- !is.null(rv$boot_accuracy) &&
+               !is.null(rv$stability_est_id) &&
+               rv$stability_est_id != (rv$estimation_id %||% 0L)
+      if (stale) stale_banner("Stability results") else NULL
     })
 
     # ── Core count control ────────────────────────────────────────────────────
@@ -579,44 +619,86 @@ stabilityServer <- function(id, rv) {
     )
 
     # ── Edge difference tests ─────────────────────────────────────────────────
-    output$diff_test_ui <- renderUI({
+    output$diff_test_banner <- renderUI({
       b <- boot_accuracy()
       if (is.null(b)) {
         return(div(class = "alert alert-warning",
                    "Run the Edge Accuracy bootstrap first (Tab 1)."))
       }
-      tagList(
-        div(class = "mb-3 text-muted small",
-            "Heatmap below shows which pairs of edges differ significantly. ",
-            tags$b("Black = significant difference"), "; grey = no significant difference. ",
-            "The colour gradient on the diagonal reflects CI width (not significance). ",
-            "Only edges present (non-zero) in the sample are tested."),
-        plotOutput(ns("diff_plot"), height = "500px"),
-        downloadButton(ns("dl_diff_png"), "Download",
-                       class = "btn-sm btn-outline-secondary mt-2")
-      )
+      div(class = "mb-3 text-muted small",
+          "Heatmap below shows which pairs of edges differ significantly. ",
+          tags$b("Black = significant difference"), "; grey = no significant difference. ",
+          "The colour gradient on the diagonal reflects CI width (not significance). ",
+          "Only edges present (non-zero) in the sample are tested.")
     })
 
     output$diff_plot <- renderPlot({
       b <- boot_accuracy()
-      req(b)
+      if (is.null(b)) {
+        plot.new()
+        text(0.5, 0.5, "Run the Edge Accuracy bootstrap first (Tab 1).",
+             cex = 1.1, col = "grey40")
+        return(invisible())
+      }
+
+      # Guard against bootnet's difference plot silently rendering an
+      # essentially-blank grid when there are fewer than 2 non-zero edges to
+      # compare pairwise (onlyNonZero=TRUE) — surface an explicit message
+      # instead of a blank panel in that edge case.
+      summ <- tryCatch(summary(b), error = function(e) NULL)
+      if (!is.null(summ)) {
+        type_col <- intersect(c("type", "Type"), colnames(summ))[1]
+        edge_rows <- if (!is.na(type_col)) summ[!is.na(summ[[type_col]]) & summ[[type_col]] == "edge", ] else summ
+        n_nonzero <- if ("mean" %in% colnames(edge_rows)) sum(!is.na(edge_rows$mean) & abs(edge_rows$mean) > 1e-6) else nrow(edge_rows)
+        if (is.na(n_nonzero) || n_nonzero < 2) {
+          plot.new()
+          text(0.5, 0.5,
+               "Fewer than 2 non-zero edges in this network — nothing to compare pairwise.",
+               cex = 1, col = "grey40")
+          return(invisible())
+        }
+      }
+
       withProgress(message = "Computing edge differences...", value = 0.5, {
-        tryCatch(
-          plot(b, plot = "difference", onlyNonZero = TRUE, order = "sample"),
+        # bootnet's plot(..., plot="difference") BUILDS a ggplot object and
+        # returns it — it does not draw to the active device itself (confirmed
+        # by output$stability_plot below, which correctly does
+        # `p <- plot(b, ...); print(p)` for the same generic). Calling this
+        # as a non-final statement inside a block whose last statement is
+        # something else (setProgress(1) here) constructs the ggplot and
+        # discards it unprinted — see draw_bootnet_difference_plot() above,
+        # which captures and (for readability) restyles the returned object;
+        # callers just need to print() what it returns.
+        result <- tryCatch(
+          draw_bootnet_difference_plot(b, text_size = input$diff_text_size %||% 12),
           error = function(e) {
-            plot.new(); text(0.5, 0.5, "Difference plot failed.", cex = 1.2)
+            plot.new()
+            text(0.5, 0.5, paste("Difference plot failed:", conditionMessage(e)), cex = 1)
+            NULL
           }
         )
         setProgress(1)
+        if (!is.null(result) && inherits(result, "ggplot")) print(result)
       })
-    })
+    },
+    height = 900)
 
     output$dl_diff_png <- downloadHandler(
-      filename = function() paste0("edge_differences_", Sys.Date(), ".png"),
+      filename = function() fig_filename(rv, "edge_difference", "Edge_Difference_Test", "png"),
       content  = function(file) {
-        req(boot_accuracy())
-        grDevices::png(file, width = 10, height = 9, units = "in", res = 300)
-        plot(boot_accuracy(), plot = "difference", onlyNonZero = TRUE)
+        b <- boot_accuracy(); req(b)
+        grDevices::png(file, width = 12, height = 11, units = "in", res = 300)
+        # Same bug the live plot had — plot(b, plot="difference", ...)
+        # returns a ggplot rather than drawing itself; this download handler
+        # was calling it as the last statement of the content function,
+        # which for a PNG device does NOT auto-print (there's no "top level"
+        # here, it's a function body), so every downloaded copy of this
+        # figure was a blank image regardless of what appeared on screen.
+        result <- tryCatch(
+          draw_bootnet_difference_plot(b, text_size = input$diff_text_size %||% 12),
+          error = function(e) NULL
+        )
+        if (!is.null(result) && inherits(result, "ggplot")) print(result)
         grDevices::dev.off()
       }
     )
@@ -758,7 +840,7 @@ stabilityServer <- function(id, rv) {
     })
 
     output$dl_stab_png <- downloadHandler(
-      filename = function() paste0("centrality_stability_", Sys.Date(), ".png"),
+      filename = function() fig_filename(rv, "stability", "Centrality_Stability", "png"),
       content  = function(file) {
         req(boot_stability())
         measures <- input$stab_measures
@@ -784,7 +866,7 @@ stabilityServer <- function(id, rv) {
       }
     )
     output$dl_stab_csv <- downloadHandler(
-      filename = function() paste0("centrality_stability_", Sys.Date(), ".csv"),
+      filename = function() table_filename(rv, "stability", "Centrality_Stability_CS_Coefficients", "csv"),
       content  = function(file) {
         cs <- rv$cs_coefficients
         if (!is.null(cs))
@@ -851,7 +933,7 @@ stabilityServer <- function(id, rv) {
     })
 
     output$dl_stability_report <- downloadHandler(
-      filename = function() paste0("stability_report_", Sys.Date(), ".html"),
+      filename = function() plain_filename("Stability_Accuracy_Report", "html"),
       content  = function(file) {
         cs    <- rv$cs_coefficients %||% list()
         p     <- rv$estimation_params %||% list()
@@ -867,11 +949,11 @@ stabilityServer <- function(id, rv) {
 
         html <- c(
           '<!DOCTYPE html><html><head><meta charset="UTF-8">',
-          '<title>NetworkAutomationTool — Stability Report</title>',
+          '<title>Cleome — Stability Report</title>',
           '<style>body{font-family:Arial,sans-serif;max-width:800px;margin:40px auto;padding:0 20px;}',
           'table{border-collapse:collapse;width:100%;}th,td{border:1px solid #ddd;padding:8px;}',
           'th{background:#f2f2f2;}</style></head><body>',
-          '<h1>NetworkAutomationTool — Stability Report</h1>',
+          '<h1>Cleome — Stability Report</h1>',
           paste0('<p>Date: ', Sys.Date(), '</p>'),
           '<h2>Bootstrap Parameters</h2><ul>',
           paste0('<li>Method: ', p$method %||% "Unknown", '</li>'),
@@ -885,7 +967,7 @@ stabilityServer <- function(id, rv) {
           '</tbody></table>',
           '<p><em>CS ≥ 0.50: Excellent | CS 0.25–0.50: Adequate | CS < 0.25: Do not interpret</em></p>',
           '<div style="color:#999;font-size:0.85em;margin-top:2em;border-top:1px solid #eee;padding-top:1em;">',
-          'Generated by NetworkAutomationTool</div></body></html>')
+          'Generated by Cleome</div></body></html>')
 
         writeLines(html, file)
       }

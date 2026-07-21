@@ -409,6 +409,14 @@ communitiesServer <- function(id, rv) {
       rv$community_source     <- "manual"
       rv$communities_est_id   <- rv$estimation_id %||% 0L
       rv$manual_communities   <- as.list(setNames(labels, nodes))
+
+      log_decision(
+        rv, step = "Community Detection", decision = "Algorithm",
+        choice = sprintf("Manual (a priori) assignment — %d communities", length(unique_comms)),
+        rationale = "Communities defined a priori from theory/prior research rather than detected algorithmically.",
+        citation_keys = character(0)
+      )
+
       showNotification(paste0("Applied ", length(unique_comms), " communities."), type = "message")
     })
 
@@ -619,6 +627,29 @@ communitiesServer <- function(id, rv) {
           rv$community_source     <- input$algo
           rv$ega_result           <- if (input$algo == "ega") result$ega else NULL
           rv$communities_est_id   <- rv$estimation_id %||% 0L
+
+          algo_label <- switch(input$algo,
+            walktrap  = sprintf("Walktrap (steps=%d)", input$walktrap_steps %||% 4),
+            ega       = "Exploratory Graph Analysis (EGA, glasso model)",
+            louvain   = sprintf("Louvain (%d runs, modal solution)", input$louvain_runs %||% 100),
+            leiden    = sprintf("Leiden (resolution=%s)", input$leiden_res %||% 1),
+            spinglass = sprintf("Spinglass (spins=%d)", input$spinglass_spins %||% 25),
+            input$algo
+          )
+          algo_citations <- switch(input$algo,
+            walktrap  = c("pons_walktrap"),
+            ega       = c("golino_ega"),
+            louvain   = c("blondel_louvain"),
+            leiden    = c("traag_leiden"),
+            spinglass = character(0),
+            character(0)
+          )
+          log_decision(
+            rv, step = "Community Detection", decision = "Algorithm",
+            choice = paste0(algo_label, " — ", n_comms, " communities detected"),
+            rationale = "Data-driven community detection on the estimated network.",
+            citation_keys = algo_citations
+          )
 
           showNotification(
             paste0("Detected ", length(unique(membership)), " communities via ", input$algo, "."),
