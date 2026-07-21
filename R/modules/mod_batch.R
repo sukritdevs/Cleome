@@ -523,6 +523,39 @@ batchServer <- function(id, rv) {
       } else {
         rv$batch_full_results <- NULL
       }
+    })
+
+    # ── Full-analysis compute helpers ─────────────────────────────────────────
+    # Reuse the exact plot-building functions the single-network Steps 6/8/9
+    # use on screen (build_centrality_ladder / build_bridge_ladder /
+    # build_predictability_ladder — all promoted to top-level in their own
+    # module files earlier this session precisely so they ARE callable from
+    # here) rather than re-implementing separate batch-only visuals.
+
+    batch_compute_centrality <- function(wm, nodes) {
+      cen <- tryCatch(qgraph::centrality_auto(wm), error = function(e) NULL)
+      if (is.null(cen)) return(NULL)
+      nc <- cen$node.centrality
+      get_col <- function(...) {
+        col <- intersect(names(nc), c(...))[1]
+        if (length(col) == 1 && !is.na(col)) nc[[col]] else rep(NA_real_, length(nodes))
+      }
+      df <- data.frame(
+        Node              = nodes,
+        Strength          = get_col("Strength", "strength"),
+        ExpectedInfluence = get_col("OutExpectedInfluence", "ExpectedInfluence", "expectedInfluence"),
+        Betweenness       = get_col("Betweenness", "betweenness"),
+        Closeness         = get_col("Closeness", "closeness"),
+        stringsAsFactors  = FALSE
+      )
+      ei1 <- df$ExpectedInfluence
+      if (nrow(wm) == length(nodes) && !all(is.na(ei1))) {
+        df$ExpectedInfluence2step <- as.numeric(wm %*% matrix(ei1, ncol = 1))
+      } else {
+        df$ExpectedInfluence2step <- rep(NA_real_, length(nodes))
+      }
+      df
+    }
 
     # Community detection for Bridge. Either auto-detects per preset (choice
     # of algorithm mirrors Step 7's own choices, including a lightweight
@@ -733,6 +766,13 @@ batchServer <- function(id, rv) {
           incProgress(1 / n, message = sprintf("Full analysis: '%s' (%d/%d)…", pn, i, n))
 
           entry <- list()
+
+          if ("centrality" %in% extras) {
+            entry$centrality <- tryCatch(
+              batch_compute_centrality(res$weight_matrix, unname(res$node_names)),
+              error = function(e) NULL
+            )
+          }
 
           if ("bridge" %in% extras) {
             preset_vars   <- names(res$node_names)
@@ -1313,7 +1353,4 @@ batchServer <- function(id, rv) {
     )
 
   })
-}
-
-  )
 }

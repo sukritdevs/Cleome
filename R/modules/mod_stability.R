@@ -766,6 +766,21 @@ stabilityServer <- function(id, rv) {
         rv$boot_stability    <- result$boot
         rv$cs_coefficients   <- result$cs
         rv$stability_est_id  <- rv$estimation_id %||% 0L
+
+        cs_txt <- if (!is.null(result$cs) && length(result$cs) > 0) {
+          paste(sprintf("%s = %s", names(result$cs), round(unlist(result$cs), 2)), collapse = ", ")
+        } else "not computed"
+        log_decision(
+          rv, step = "Stability/Accuracy", decision = "Bootstrap type",
+          choice = sprintf("Case-dropping subset bootstrapping — centrality stability (B = %d); CS-coefficients: %s",
+                            n_boots, cs_txt),
+          rationale = "CS-coefficient indicates the proportion of the sample that can be dropped while centrality rankings remain stable (correlation >= 0.70). CS < 0.25 is considered unacceptable stability.",
+          citation_keys = c("epskamp_bootnet"),
+          warning = if (!is.null(result$cs) && any(unlist(result$cs) < 0.25, na.rm = TRUE))
+            "One or more CS-coefficients are below 0.25 — centrality rankings from this network should not be interpreted or reported."
+          else NULL
+        )
+
         stab_running(FALSE)
         stab_start_time(NULL)
         shinyjs::enable("run_stability")
@@ -879,55 +894,94 @@ stabilityServer <- function(id, rv) {
       b_acc  <- boot_accuracy()
       b_stab <- boot_stability()
       cs     <- rv$cs_coefficients
+      p      <- rv$estimation_params %||% list()
 
-      tagList(
-        h5("Bootstrap Stability Summary"),
-
-        if (is.null(b_acc) && is.null(b_stab)) {
+      if (is.null(b_acc) && is.null(b_stab)) {
+        return(tagList(
+          h5("Bootstrap Stability Summary"),
           div(class = "alert alert-info",
-              "Run both bootstraps (Tabs 1 and 3) to see the full dashboard.")
-        } else layout_columns(
-          col_widths = c(6, 6),
+              "Run both bootstraps (Tabs 1 and 3) to see the full APA-style summary and reporting recommendations.")
+        ))
+      }
 
-          card(
-            card_header(tags$b("Edge Accuracy")),
-            card_body(
-              if (is.null(b_acc)) {
-                "Not run."
-              } else {
-                summ <- tryCatch(summary(b_acc), error = function(e) NULL)
-                if (is.null(summ)) {
-                  div(class = "text-muted small", "Summary unavailable.")
-                } else {
-                  cc    <- ci_cols(summ)
-                  width <- if (!is.na(cc$lo) && !is.na(cc$hi))
-                    mean(abs(summ[[cc$hi]] - summ[[cc$lo]]), na.rm = TRUE) else NA
-                  div(
-                    if (!is.na(width))
-                      value_box("Mean CI Width", round(width, 3),
-                                 theme = if (width < 0.2) "success" else if (width < 0.4) "warning" else "danger"),
-                    div(class = "small text-muted mt-2",
-                        if (is.na(width)) "CI width unavailable."
-                        else if (width < 0.2) "Edges are estimated with good precision."
-                        else if (width < 0.4) "Moderate uncertainty. Note in manuscript."
-                        else "Wide CIs — edge estimates are highly uncertain.")
-                  )
-                }
-              }
-            )
-          ),
+      # ── Table 1 (APA style): Edge-weight bootstrap accuracy summary ─────────
+      acc_table <- if (is.null(b_acc)) {
+        div(class = "text-muted small mb-3", "Edge-accuracy bootstrap not run.")
+      } else {
+        summ <- tryCatch(summary(b_acc), error = function(e) NULL)
+        if (is.null(summ)) {
+          div(class = "text-muted small mb-3", "Edge-accuracy summary unavailable.")
+        } else {
+          cc <- ci_cols(summ)
+          type_col <- intersect(c("type", "Type"), colnames(summ))[1]
+          edge_rows <- if (!is.na(type_col)) summ[!is.na(summ[[type_col]]) & summ[[type_col]] == "edge", ] else summ
+          n_edges_est   <- nrow(edge_rows)
+          n_edges_nz    <- if ("mean" %in% colnames(edge_rows)) sum(!is.na(edge_rows$mean) & abs(edge_rows$mean) > 1e-6) else NA
+          width_vec     <- if (!is.na(cc$lo) && !is.na(cc$hi)) abs(edge_rows[[cc$hi]] - edge_rows[[cc$lo]]) else NA
+          mean_width    <- mean(width_vec, na.rm = TRUE)
+          range_width   <- range(width_vec, na.rm = TRUE)
 
-          card(
-            card_header(tags$b("Centrality Stability")),
-            card_body(
-              if (is.null(cs)) "Not run." else
-                tagList(lapply(names(cs), function(m)
-                  div(class = "mb-2",
-                      tags$b(m, ": "),
-                      stability_badge(cs[[m]]),
-                      tags$small(class = "d-block text-muted", cs_interpretation(cs[[m]])))))
+          apa_table_html(
+            title  = "Table 1",
+            caption = "Bootstrapped Edge-Weight Accuracy Summary",
+            headers = c("Statistic", "Value"),
+            rows = list(
+              c("N (participants)",            as.character(p$n %||% "—")),
+              c("Nodes",                       as.character(p$p %||% "—")),
+              c("Estimation method",            as.character(p$method %||% "—")),
+              c("Bootstrap resamples (B)",      as.character(input$n_boots_acc %||% "—")),
+              c("Edges estimated (total)",       as.character(n_edges_est)),
+              c("Edges non-zero in sample",      as.character(n_edges_nz %||% "—")),
+              c("Mean 95% CI width",             sprintf("%.3f", mean_width)),
+              c("Range of 95% CI width",         sprintf("[%.3f, %.3f]", range_width[1], range_width[2]))
+            ),
+            note = paste0(
+              "Note. CI = bootstrapped percentile confidence interval. Non-parametric bootstrap ",
+              "following Epskamp, Borsboom, & Fried (2018). Narrower CIs indicate more precisely ",
+              "estimated edge weights; wide, overlapping CIs across many edges caution against ",
+              "over-interpreting the precise rank order of edge weights."
             )
           )
+        }
+      }
+
+      # ── Table 2 (APA style): Centrality stability (CS-coefficients) ─────────
+      cs_table <- if (is.null(cs) || length(cs) == 0) {
+        div(class = "text-muted small mb-3", "Case-dropping stability bootstrap not run.")
+      } else {
+        apa_table_html(
+          title  = "Table 2",
+          caption = "Correlation Stability (CS) Coefficients by Centrality Measure",
+          headers = c("Centrality measure", "CS-coefficient", "Interpretation"),
+          rows = lapply(names(cs), function(m)
+            c(m, sprintf("%.3f", cs[[m]]), cs_interpretation(cs[[m]]))),
+          note = paste0(
+            "Note. CS-coefficient = the maximum proportion of cases that can be dropped such that the ",
+            "correlation between original- and subsample-based centrality orderings remains ≥ .70 (average ",
+            "over ", input$n_boots_stab %||% "?", " case-dropping resamples), following Epskamp, Borsboom, & ",
+            "Fried (2018). CS ≥ .50 = excellent stability; .25–.49 = adequate, interpret with caution; ",
+            "< .25 = do not interpret or report these rankings."
+          )
+        )
+      }
+
+      # ── Reporting recommendations (Burger et al., 2023) ─────────────────────
+      recs <- .stability_burger_recommendations(rv, b_acc, cs, input)
+
+      tagList(
+        h5("Bootstrap Stability Summary (APA-Style)"),
+        card(
+          class = "mb-3",
+          card_body(acc_table)
+        ),
+        card(
+          class = "mb-3",
+          card_body(cs_table)
+        ),
+        card(
+          class = "mb-3 border-primary",
+          card_header(tags$b("Recommendations for Reporting — Burger et al. (2023)")),
+          card_body(recs)
         )
       )
     })
