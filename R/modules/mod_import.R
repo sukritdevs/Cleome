@@ -61,7 +61,8 @@ importUI <- function(id) {
       # ── Right column: preview + variable setup ─────────────────────────────
       tagList(
         uiOutput(ns("preview_card")),
-        uiOutput(ns("var_type_card"))
+        uiOutput(ns("var_type_card")),
+        uiOutput(ns("preset_card"))
       )
     )
   )
@@ -618,7 +619,7 @@ importServer <- function(id, rv) {
           div(style = "font-size:0.82rem;",
             textInput(
               ns(paste0("label_", v)), label = NULL,
-              value       = info$label %||% v,
+              value       = info$label %||ne% v,
               placeholder = v,
               width       = "100%"
             )
@@ -1353,7 +1354,7 @@ importServer <- function(id, rv) {
 
     # ── Download: missingness pattern ─────────────────────────────────────────
     output$dl_miss_pattern <- downloadHandler(
-      filename = function() paste0("missingness_pattern_", Sys.Date(), ".png"),
+      filename = function() plain_filename("Missingness_Pattern", "png"),
       content  = function(file) {
         df   <- miss_df_filtered()
         cols <- length(names(which(colSums(is.na(df)) > 0)))
@@ -1366,7 +1367,7 @@ importServer <- function(id, rv) {
 
     # ── Download: missingness correlation ─────────────────────────────────────
     output$dl_miss_cor <- downloadHandler(
-      filename = function() paste0("missingness_correlation_", Sys.Date(), ".png"),
+      filename = function() plain_filename("Missingness_Correlation", "png"),
       content  = function(file) {
         df   <- miss_df_filtered()
         cols <- length(names(which(colSums(is.na(df)) > 0)))
@@ -1399,7 +1400,7 @@ importServer <- function(id, rv) {
     })
 
     output$dl_miss_pattern_modal <- downloadHandler(
-      filename = function() paste0("missingness_pattern_", Sys.Date(), ".png"),
+      filename = function() plain_filename("Missingness_Pattern", "png"),
       content  = function(file) {
         df   <- miss_df_filtered()
         cols <- length(names(which(colSums(is.na(df)) > 0)))
@@ -1431,7 +1432,7 @@ importServer <- function(id, rv) {
     })
 
     output$dl_miss_cor_modal <- downloadHandler(
-      filename = function() paste0("missingness_correlation_", Sys.Date(), ".png"),
+      filename = function() plain_filename("Missingness_Correlation", "png"),
       content  = function(file) {
         df   <- miss_df_filtered()
         cols <- length(names(which(colSums(is.na(df)) > 0)))
@@ -1989,7 +1990,7 @@ importServer <- function(id, rv) {
     })
 
     output$dl_sensitivity_csv <- downloadHandler(
-      filename = function() paste0("imputation_sensitivity_", Sys.Date(), ".csv"),
+      filename = function() plain_filename("Imputation_Sensitivity", "csv"),
       content  = function(file) {
         res <- imp_sens_result()
         req(res)
@@ -2011,9 +2012,9 @@ importServer <- function(id, rv) {
     output$dl_imputed_data <- downloadHandler(
       filename = function() {
         if (!is.null(rv$mice_imp_list) && length(rv$mice_imp_list) > 1)
-          paste0("imputed_datasets_", Sys.Date(), ".xlsx")
+          plain_filename("Imputed_Datasets", "xlsx")
         else
-          paste0("imputed_data_", Sys.Date(), ".csv")
+          plain_filename("Imputed_Data", "csv")
       },
       content = function(file) {
         imp_list <- rv$mice_imp_list
@@ -2069,6 +2070,3 @@ hex_alpha <- function(hex, alpha = 0.15) {
   paste0("rgba(", r, ",", g, ",", b, ",", alpha, ")")
 }
 
-# NOTE: this file uses the null-or-empty variant (%||ne% in utils.R).
-# Shadowing %||% here keeps downstream code consistent without renaming every call.
-`%||%` <- function(a, b) if (!is.null(a) && !identical(a, "")) a else b

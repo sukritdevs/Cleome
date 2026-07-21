@@ -541,7 +541,7 @@ centralityServer <- function(id, rv) {
       compute_node_order(
         nodes              = nodes,
         df_wide            = df,
-        sort_by            = input$sort_by   %||% "Strength",
+        sort_by            = input$sort_by   %||% "none",
         sort_dir           = input$sort_dir  %||% "asc",
         community_membership = rv$community_membership,
         community_labels     = rv$community_labels
@@ -710,23 +710,28 @@ centralityServer <- function(id, rv) {
       }
     )
     output$dl_centrality_svg <- downloadHandler(
-      filename = function() paste0("centrality_", Sys.Date(), ".svg"),
+      filename = function() fig_filename(rv, "centrality", "Centrality", "svg"),
       content  = function(file) {
         p <- make_dl_centrality(); req(p)
         n  <- nrow(centrality_data())
-        nm <- length(input$measures %||% 2)
+        all_measures <- intersect(
+          c(input$measures %||% c("Strength", "ExpectedInfluence"),
+            if (isTRUE(input$show_advanced)) input$advanced_measures),
+          colnames(centrality_data())
+        )
+        nm <- max(1L, dl_panel_count(all_measures))
         svglite::svglite(file,
                          width  = 3.5 * nm + 2,
-                         height = max(5, n * 0.25 + 1.5))
+                         height = max(5, n * 0.25 + 2.2))
         print(p); grDevices::dev.off()
       }
     )
     output$dl_centrality_csv <- downloadHandler(
-      filename = function() paste0("centrality_", Sys.Date(), ".csv"),
+      filename = function() table_filename(rv, "centrality", "Centrality", "csv"),
       content  = function(file) write.csv(centrality_data(), file, row.names = FALSE)
     )
     output$dl_centrality_xlsx <- downloadHandler(
-      filename = function() paste0("centrality_", Sys.Date(), ".xlsx"),
+      filename = function() table_filename(rv, "centrality", "Centrality", "xlsx"),
       content  = function(file) openxlsx::write.xlsx(centrality_data(), file)
     )
 

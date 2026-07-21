@@ -892,7 +892,9 @@ comparisonServer <- function(id, rv) {
               tagList(
                 div(class = "mb-2 d-flex gap-3 align-items-center flex-wrap",
                     checkboxInput(ns("same_scale"),    "Same edge weight scale for both", value = TRUE),
-                    checkboxInput(ns("fixed_layout"), "Independent spring layouts", value = TRUE)),
+                    checkboxInput(ns("fixed_layout"),
+                                  "Independent spring layouts (uncheck for a shared qgraph::averageLayout(), as used in the manuscript's Figure 6)",
+                                  value = FALSE)),
                 plotOutput(ns("side_by_side_plot"), height = "500px"),
                 div(class = "mt-2 d-flex gap-2",
                     downloadButton(ns("dl_comparison_png"), "PNG 300 DPI", class = "btn-sm btn-outline-secondary"),
@@ -923,6 +925,12 @@ comparisonServer <- function(id, rv) {
             div(class = "p-3", uiOutput(ns("bridge_compare_ui")))
           ) else NULL,
 
+        # ── Standard centrality difference test (2-group only) ────────────────
+        if (!is_multi)
+          nav_panel("Centrality Diff. Test", icon = bsicons::bs_icon("bar-chart-steps"),
+            div(class = "p-3", uiOutput(ns("centrality_compare_ui")))
+          ) else NULL,
+
         # ── Centrality ────────────────────────────────────────────────────────
         nav_panel("Centrality", icon = bsicons::bs_icon("star"),
           div(class = "p-3",
@@ -938,7 +946,14 @@ comparisonServer <- function(id, rv) {
                 div(class = "small text-muted mt-1",
                     bsicons::bs_icon("exclamation-triangle"),
                     " Betweenness and closeness have poor stability. Prefer Strength or Expected Influence. See ",
-                    tags$a("Bringmann et al. (2019)", href = REFS$bringmann_centrality[2], target = "_blank"), ".")
+                    tags$a("Bringmann et al. (2019)", href = REFS$bringmann_centrality[2], target = "_blank"), "."),
+                checkboxInput(ns("cent_standardized"),
+                              "Standardized (z-score) — supplementary companion to the raw comparison",
+                              value = FALSE),
+                div(class = "small text-muted",
+                    "Raw values are the primary/main-text comparison. Burger et al. (2023) caution that ",
+                    "z-scoring can inflate apparent differences between nodes — the standardized version is ",
+                    "intended as a supplementary companion figure, not a replacement.")
             ),
             uiOutput(ns("centrality_header")),
             plotOutput(ns("centrality_comparison_plot"), height = "420px"),
@@ -1070,6 +1085,14 @@ comparisonServer <- function(id, rv) {
     }
 
     # ── Side-by-side network plot ─────────────────────────────────────────────
+    # NOTE: when input$fixed_layout is FALSE (the default — matching the
+    # manuscript), both panels share ONE node layout computed by
+    # qgraph::averageLayout() across both matrices, so node positions are
+    # directly comparable between groups (per Figure 6's caption: "plotted
+    # with the same node layout (averageLayout)"). When TRUE, each panel
+    # gets its own independent spring layout instead (useful when the two
+    # networks are structurally very different and a shared layout would
+    # look cramped/misleading).
     draw_side_by_side <- function() {
       req(net_matrix_A(), net_matrix_B())
       nA <- net_matrix_A(); nB <- net_matrix_B()
@@ -1077,12 +1100,23 @@ comparisonServer <- function(id, rv) {
       max_w    <- if (isTRUE(input$same_scale)) max(c(abs(nA), abs(nB)), na.rm = TRUE) else NULL
       lbls_A   <- get_net_labels(colnames(nA)); colors_A <- get_node_colors(colnames(nA))
       lbls_B   <- get_net_labels(colnames(nB)); colors_B <- get_node_colors(colnames(nB))
+
+      shared_layout <- NULL
+      if (!isTRUE(input$fixed_layout) && identical(colnames(nA), colnames(nB))) {
+        shared_layout <- tryCatch(
+          qgraph::averageLayout(nA, nB),
+          error = function(e) NULL
+        )
+      }
+      layout_A <- shared_layout %||% "spring"
+      layout_B <- shared_layout %||% "spring"
+
       par(mfrow = c(1, 2), mar = c(1, 1, 3, 1))
-      qgraph::qgraph(nA, layout = "spring", labels = lbls_A, title = label_A(),
+      qgraph::qgraph(nA, layout = layout_A, labels = lbls_A, title = label_A(),
                      maximum = max_w, color = if (!is.null(colors_A)) colors_A else "#D5D5D5",
                      posCol = p$pos_col, negCol = p$neg_col,
                      vsize = p$vsize, esize = p$esize, label.cex = p$lbl_cex, mar = c(2,2,3,2))
-      qgraph::qgraph(nB, layout = "spring", labels = lbls_B, title = label_B(),
+      qgraph::qgraph(nB, layout = layout_B, labels = lbls_B, title = label_B(),
                      maximum = max_w, color = if (!is.null(colors_B)) colors_B else "#D5D5D5",
                      posCol = p$pos_col, negCol = p$neg_col,
                      vsize = p$vsize, esize = p$esize, label.cex = p$lbl_cex, mar = c(2,2,3,2))
@@ -1140,7 +1174,7 @@ comparisonServer <- function(id, rv) {
       }
     )
     output$dl_multi_png <- downloadHandler(
-      filename = function() paste0("multigroup_networks_", Sys.Date(), ".png"),
+      filename = function() plain_filename("Multi_Group_Network_Comparison", "png"),
       content  = function(file) {
         p <- net_plot_params(); n <- length(net_matrices_multi())
         nrows <- ceiling(n / min(3, n))
@@ -1149,7 +1183,7 @@ comparisonServer <- function(id, rv) {
       }
     )
     output$dl_multi_pdf <- downloadHandler(
-      filename = function() paste0("multigroup_networks_", Sys.Date(), ".pdf"),
+      filename = function() plain_filename("Multi_Group_Network_Comparison", "pdf"),
       content  = function(file) {
         n <- length(net_matrices_multi()); nrows <- ceiling(n / min(3, n))
         grDevices::pdf(file, width = min(3, n) * 6, height = nrows * 5)
@@ -1291,7 +1325,7 @@ comparisonServer <- function(id, rv) {
     })
 
     output$dl_nct_csv <- downloadHandler(
-      filename = function() paste0("nct_results_", Sys.Date(), ".csv"),
+      filename = function() plain_filename(paste0("NCT_Summary_", slugify(label_A()), "_vs_", slugify(label_B())), "csv"),
       content  = function(file) {
         res <- nct_res(); req(res)
         summary_df <- data.frame(
@@ -1399,20 +1433,67 @@ comparisonServer <- function(id, rv) {
         cent_A <- compute_centrality(nA, measure)
         cent_B <- compute_centrality(nB, measure)
         if (same_vars) {
-          nodes   <- colnames(nA)
-          df_long <- data.frame(
-            Node    = rep(nodes, 2),
-            Network = rep(c(label_A(), label_B()), each = length(nodes)),
-            Value   = c(cent_A, cent_B)
+          # ── Dumbbell/slope comparison, matching the manuscript's Figure 7
+          # ("Expected Influence Comparison, Clinical vs. Non-Clinical") —
+          # circle/triangle points per group connected by a line per node,
+          # faceted by community (if Step 7 community membership is
+          # available), with a dashed reference line at zero. Standardized
+          # (z-score) values are an optional supplementary companion
+          # (input$cent_standardized), matching the manuscript's S2-style
+          # relationship between a raw main-text figure and its z-scored
+          # supplementary counterpart.
+          nodes    <- colnames(nA)
+          std_mode <- isTRUE(input$cent_standardized)
+          valA <- if (std_mode) as.numeric(scale(cent_A)) else cent_A
+          valB <- if (std_mode) as.numeric(scale(cent_B)) else cent_B
+
+          comm_idx    <- map_communities_to_nodes(nodes)
+          comm_labels <- rv$community_labels
+          facet_lbl   <- if (!is.null(comm_idx) && !is.null(comm_labels)) {
+            ifelse(comm_idx >= 1 & comm_idx <= length(comm_labels), comm_labels[comm_idx], "Ungrouped")
+          } else rep("All nodes", length(nodes))
+
+          ord_key <- (valA + valB) / 2
+          node_lbls <- get_net_labels(nodes)
+
+          df <- data.frame(
+            Node = node_lbls, Community = facet_lbl,
+            A = valA, B = valB, order_key = ord_key,
+            stringsAsFactors = FALSE
           )
-          ggplot(df_long, aes(x = reorder(Node, Value), y = Value, fill = Network)) +
-            geom_col(position = "dodge", alpha = 0.85, width = 0.7) +
-            scale_fill_manual(values = setNames(c(col_a, col_b), c(label_A(), label_B()))) +
-            coord_flip() +
-            labs(x = NULL, y = y_label,
-                 title = paste0("Centrality Comparison — ", y_label), fill = NULL) +
+          # Order nodes within each community facet by their combined value,
+          # matching the manuscript figures' within-community ordering.
+          df <- df[order(df$Community, df$order_key), ]
+          df$Node <- factor(df$Node, levels = unique(df$Node))
+
+          df_long <- data.frame(
+            Node      = rep(df$Node, 2),
+            Community = rep(df$Community, 2),
+            Group     = rep(c(label_A(), label_B()), each = nrow(df)),
+            Value     = c(df$A, df$B)
+          )
+          seg_df <- data.frame(Node = df$Node, Community = df$Community, x = df$A, xend = df$B)
+
+          x_lab <- if (std_mode) paste0(y_label, " (standardized, z-score)") else y_label
+          title_lab <- if (std_mode)
+            paste0(y_label, " Comparison (Standardized) — Supplementary companion")
+          else
+            paste0(y_label, " Comparison, ", label_A(), " vs. ", label_B())
+
+          p <- ggplot() +
+            geom_vline(xintercept = 0, linetype = "dashed", colour = "grey60") +
+            geom_segment(data = seg_df, aes(x = x, xend = xend, y = Node, yend = Node),
+                         colour = "grey70", linewidth = 0.6) +
+            geom_point(data = df_long, aes(x = Value, y = Node, colour = Group, shape = Group), size = 2.6) +
+            scale_colour_manual(values = setNames(c(col_a, col_b), c(label_A(), label_B()))) +
+            scale_shape_manual(values = setNames(c(16, 17), c(label_A(), label_B()))) +
+            labs(x = x_lab, y = NULL, colour = "Group", shape = "Group", title = title_lab) +
             theme_minimal(base_size = base_sz) +
             theme(legend.position = "top", panel.grid.minor = element_blank())
+
+          if (length(unique(df$Community)) > 1)
+            p <- p + facet_grid(rows = vars(Community), scales = "free_y", space = "free_y")
+          p
         } else {
           pA <- ggplot(data.frame(Node = names(cent_A), Value = cent_A), aes(x = reorder(Node, Value), y = Value)) +
             geom_col(fill = col_a, alpha = 0.85) + coord_flip() +
@@ -1428,7 +1509,12 @@ comparisonServer <- function(id, rv) {
     output$centrality_comparison_plot <- renderPlot({ req(networks_ready()); draw_centrality_plot() })
 
     output$dl_centrality_png <- downloadHandler(
-      filename = function() paste0("centrality_comparison_", Sys.Date(), ".png"),
+      filename = function() {
+        std <- if (isTRUE(input$cent_standardized)) "_Standardized_Supplementary" else ""
+        is_multi <- isolate(input$comp_type) == "multigroup"
+        grp <- if (is_multi) "Multi_Group" else paste0(slugify(label_A()), "_vs_", slugify(label_B()))
+        plain_filename(paste0("Centrality_Comparison_", slugify(input$cent_measure %||% "strength"), std, "_", grp), "png")
+      },
       content  = function(file) {
         w <- input$cent_export_w %||% 10
         grDevices::png(file, width = w, height = 6, units = "in", res = 300)
@@ -1436,7 +1522,11 @@ comparisonServer <- function(id, rv) {
       }
     )
     output$dl_centrality_csv <- downloadHandler(
-      filename = function() paste0("centrality_comparison_", Sys.Date(), ".csv"),
+      filename = function() {
+        is_multi <- isolate(input$comp_type) == "multigroup"
+        grp <- if (is_multi) "Multi_Group" else paste0(slugify(label_A()), "_vs_", slugify(label_B()))
+        plain_filename(paste0("Centrality_Comparison_", slugify(input$cent_measure %||% "strength"), "_", grp), "csv")
+      },
       content  = function(file) {
         is_multi <- isolate(input$comp_type) == "multigroup"
         measure  <- input$cent_measure %||% "strength"
@@ -1532,7 +1622,7 @@ comparisonServer <- function(id, rv) {
     output$multi_bridge_plot <- renderPlot({ req(networks_ready()); draw_multi_bridge() })
 
     output$dl_bridge_png <- downloadHandler(
-      filename = function() paste0("bridge_comparison_", Sys.Date(), ".png"),
+      filename = function() plain_filename(paste0("Multi_Group_Bridge_Comparison_", slugify(input$bridge_measure %||% "Bridge_Strength")), "png"),
       content  = function(file) {
         grDevices::png(file, width = input$cent_export_w %||% 10, height = 6, units = "in", res = 300)
         print(draw_multi_bridge()); grDevices::dev.off()
@@ -1547,9 +1637,12 @@ comparisonServer <- function(id, rv) {
       if (is.null(rv$community_membership))
         return(div(class = "text-muted p-3", bsicons::bs_icon("info-circle"),
                    " Run Step 7 (Communities) first to fix a partition, then enable Bridge Comparison in the Methods panel and re-run."))
-      if (is.null(res))
+      if (is.null(res)) {
+        err <- bridge_compare_error()
+        if (!is.null(err)) return(err)
         return(div(class = "text-muted p-3",
                    "Bridge comparison was not run. Enable it in the Methods panel and re-run the comparison."))
+      }
 
       measure_sel <- input$bc_view_measure %||% "Bridge Expected Influence (1-step)"
       if (!measure_sel %in% res$measures) measure_sel <- res$measures[1]
@@ -1558,6 +1651,9 @@ comparisonServer <- function(id, rv) {
       tagList(
         selectInput(ns("bc_view_measure"), "Measure to display:",
                     choices = res$measures, selected = measure_sel, width = "100%"),
+        checkboxInput(ns("bc_standardized"),
+                      "Standardized (z-score) — supplementary companion to the raw comparison",
+                      value = FALSE),
 
         div(class = "alert alert-light border mb-3", style = "font-size:0.85rem;",
             tags$b("How to read: "), "Each row is one node's selected measure, computed relative to the fixed ",
@@ -1652,7 +1748,11 @@ comparisonServer <- function(id, rv) {
     output$bridge_compare_plot <- renderPlot({ req(bridge_compare_res()); draw_bridge_compare() })
 
     output$dl_bridge_compare_png <- downloadHandler(
-      filename = function() paste0("bridge_comparison_2group_", Sys.Date(), ".png"),
+      filename = function() {
+        std <- if (isTRUE(input$bc_standardized)) "_Standardized_Supplementary" else ""
+        m   <- slugify(input$bc_view_measure %||% "Bridge_EI")
+        plain_filename(paste0("Bridge_Comparison_", m, std, "_", slugify(label_A()), "_vs_", slugify(label_B())), "png")
+      },
       content  = function(file) {
         res <- bridge_compare_res(); req(res)
         grDevices::png(file, width = input$cent_export_w %||% 10,
@@ -1682,7 +1782,7 @@ comparisonServer <- function(id, rv) {
     })
 
     output$dl_bridge_compare_csv <- downloadHandler(
-      filename = function() paste0("bridge_comparison_2group_", Sys.Date(), ".csv"),
+      filename = function() plain_filename(paste0("Bridge_Comparison_", slugify(label_A()), "_vs_", slugify(label_B())), "csv"),
       content  = function(file) {
         res <- bridge_compare_res(); req(res)
         # Long format across all measures (Strength, Betweenness, EI 1-step, EI 2-step)
