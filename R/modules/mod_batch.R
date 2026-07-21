@@ -352,12 +352,38 @@ batchServer <- function(id, rv) {
       df_source <- rv$data_processed %||% rv$data
 
       selected_presets <- input$batch_presets
+      if (length(selected_presets) < 2) {
+        showNotification("Select at least 2 presets to run a batch.", type = "error", duration = NULL)
+        return()
+      }
+
+      method      <- input$batch_method
+      missing_arg <- if (isTRUE(rv$missing_method == "listwise")) "listwise" else "pairwise"
+
+      # Same param-list construction as Step 3's run_estimation observer —
+      # see R/helpers/network_estimation_core.R for the per-branch mapping.
+      params_list <- list(
+        gamma          = input$batch_gamma,
+        cor_type_ebic  = input$batch_cor_type_ebic,
+        nlambda        = input$batch_nlambda,
+        alpha_pcor     = input$batch_alpha_pcor,
+        ising_rule     = input$batch_ising_rule,
+        missing_method = rv$missing_method,
+        mgm_k          = input$batch_mgm_k,
+        var_manifest   = rv$var_manifest,
+        bggm_iter      = input$batch_bggm_iter,
+        missing_arg    = missing_arg
+      )
 
       included <- if (!is.null(rv$var_manifest)) {
         names(Filter(function(v) isTRUE(v$include), rv$var_manifest))
       } else {
         colnames(df_source)
       }
+
+      results <- list()
+      errors  <- list()
+      n       <- length(selected_presets)
 
       withProgress(message = "Running batch estimation…", value = 0, {
         for (i in seq_along(selected_presets)) {
@@ -420,6 +446,732 @@ batchServer <- function(id, rv) {
         }
       })
 
+      rv$batch_networks <- results
+
+      n_ok  <- length(results)
+      n_tot <- length(selected_presets)
+
+      if (length(errors) > 0) {
+        err_txt <- paste(sprintf("'%s' — %s", names(errors), unlist(errors)), collapse = "; ")
+        showNotification(
+          sprintf("%d of %d networks estimated successfully. Failed: %s", n_ok, n_tot, err_txt),
+          type = if (n_ok > 0) "warning" else "error", duration = NULL
+        )
+      } else {
+        showNotification(
+          sprintf("Batch complete — all %d networks estimated successfully.", n_ok),
+          type = "message"
+        )
+      }
+
+      # ── Optional Full Analysis pass ─────────────────────────────────────────
+      # Runs centrality / bridge / predictability / stability / NCT for every
+      # successfully-estimated preset above, using the exact fit/df kept in
+      # `results`. Deliberately a second, separate loop (rather than folded
+      # into the estimation loop above) so a slow or failing extra analysis
+      # for one preset can never prevent the fast, always-wanted network
+      # estimation from completing for the others.
+      extras <- input$batch_extra
+      if (n_ok > 0 && length(extras) > 0) {
+        nct_group_vec <- NULL
+        nct_group_col <- NULL
+        if ("nct" %in% extras && identical(input$batch_nct_mode, "column") &&
+            !is.null(input$batch_nct_group_col) && nchar(input$batch_nct_group_col) > 0 &&
+            input$batch_nct_group_col %in% colnames(df_source)) {
+          nct_group_vec <- df_source[[input$batch_nct_group_col]]
+          nct_group_col <- input$batch_nct_group_col
+        }
+        run_full_batch_analysis(results, extras,
+                                 n_boots = input$batch_nboots %||% 500,
+                                 seed    = input$batch_seed   %||% 42,
+                                 n_cores = rv$n_cores %||% 1L,
+                                 var_manifest  = rv$var_manifest,
+                                 comm_method   = input$batch_comm_method %||% "auto",
+                                 comm_algo     = input$batch_comm_algo   %||% "walktrap",
+                                 nct_group_vec = nct_group_vec,
+                                 nct_group_col = nct_group_col)
+      } else {
+        rv$batch_full_results <- NULL
+      }
+
+    # Community detection for Bridge. Either auto-detects per preset (choice
+    # of algorithm mirrors Step 7's own choices, including a lightweight
+    # 25-run Louvain consensus reusing Step 7's max-overlap label alignment)
+    # or, when `override_comm` is supplied, reuses an already-decided
+    # community structure (e.g. Step 7's manual/theory-driven assignment)
+    # instead of detecting anything at all.
+    batch_compute_bridge <- function(wm, nodes, algo = "walktrap", override_comm = NULL) {
+      if (!is.null(override_comm)) {
+        membership <- as.integer(override_comm$membership)
+        labels     <- override_comm$labels
+      } else {
+        g <- igraph::graph_from_adjacency_matrix(abs(wm), mode = "undirected", weighted = TRUE, diag = FALSE)
+        result <- tryCatch({
+          switch(algo,
+            walktrap  = igraph::cluster_walktrap(g, steps = 4),
+            louvain   = {
+              raw_runs <- lapply(seq_len(25), function(i) igraph::cluster_louvain(g)$membership)
+              ref_labels   <- raw_runs[[1]]
+              aligned_runs <- lapply(raw_runs, function(run) align_labels_to_reference(run, ref_labels))
+              modal <- apply(do.call(rbind, aligned_runs), 2, function(x)
+                as.integer(names(sort(table(x), decreasing = TRUE)[1])))
+              list(membership = modal)
+            },
+            leiden    = {
+              if (!requireNamespace("leiden", quietly = TRUE)) stop("leiden package not installed")
+              list(membership = leiden::leiden(g, resolution_parameter = 1))
+            },
+            spinglass = {
+              if (!igraph::is.connected(g)) stop("network is not fully connected — spinglass requires connectivity")
+              igraph::cluster_spinglass(g, spins = 25)
+            },
+            igraph::cluster_walktrap(g, steps = 4)
+          )
+        }, error = function(e) NULL)
+        if (is.null(result)) return(NULL)
+
+        membership <- if (is.list(result) && "membership" %in% names(result)) {
+          result$membership
+        } else if (inherits(result, "communities")) {
+          igraph::membership(result)
+        } else {
+          result
+        }
+        membership <- as.integer(membership)
+        n_comms    <- max(membership, na.rm = TRUE)
+        if (is.na(n_comms) || n_comms < 2) return(NULL)   # bridge needs >= 2 communities
+        labels <- paste0("Community ", seq_len(n_comms))
+      }
+
+      comm <- unname(as.character(membership))
+      if (length(unique(comm)) < 2) return(NULL)
+      br <- tryCatch(networktools::bridge(wm, communities = comm), error = function(e) NULL)
+      if (is.null(br)) return(NULL)
+      list(bridge = br, membership = membership, labels = labels)
+    }
+
+    batch_compute_predictability <- function(df, var_manifest) {
+      df <- df[, sapply(df, is.numeric), drop = FALSE]
+      df[] <- lapply(df, function(x) { x[!is.finite(x)] <- NA_real_; x })
+      df   <- df[rowSums(!is.na(df)) > 0, , drop = FALSE]
+      sd_ok <- sapply(df, function(x) { s <- sd(x, na.rm = TRUE); !is.na(s) && s > 0 })
+      if (!all(sd_ok)) df <- df[, sd_ok, drop = FALSE]
+      if (ncol(df) < 3) return(NULL)
+
+      types <- if (!is.null(var_manifest)) {
+        sapply(colnames(df), function(v)
+          switch(var_manifest[[v]]$type %||% "continuous",
+                 continuous = "g", ordinal = "g", binary = "b", categorical = "c", "g"))
+      } else rep("g", ncol(df))
+      levels <- sapply(seq_along(types), function(i)
+        if (types[i] %in% c("b", "c")) length(unique(na.omit(df[[i]]))) else 1)
+
+      fit <- tryCatch(mgm::mgm(data = as.matrix(df), type = types, level = levels, k = 2, verbatim = FALSE),
+                       error = function(e) NULL)
+      if (is.null(fit)) return(NULL)
+      pred <- tryCatch(
+        predict(fit, data = as.matrix(df)),
+        error = function(e) tryCatch(mgm:::predict.mgm(fit, data = as.matrix(df)), error = function(e2) NULL)
+      )
+      if (is.null(pred)) return(NULL)
+
+      err    <- pred$errors
+      r2_col <- intersect(c("R2", "R2.1", "Accuracy", "accuracy"), colnames(err))[1]
+      r2     <- if (!is.na(r2_col)) err[, r2_col] else rep(NA_real_, ncol(df))
+      acc_col <- intersect(c("Accuracy", "accuracy"), colnames(err))[1]
+      if (!is.na(acc_col) && all(is.na(r2))) r2 <- err[, acc_col]
+      names(r2) <- colnames(df)
+      r2
+    }
+
+    # Edge accuracy + case-dropping bootstraps on the kept bootnet `fit`
+    # object — only possible for methods that produce a bootnet
+    # estimateNetwork object (ebicglasso/pcor/cor); ising/mgm/bggm fits are
+    # skipped with a per-preset note (same limitation bootnet itself has).
+    batch_compute_stability <- function(fit, n_boots, n_cores) {
+      acc <- tryCatch(
+        bootnet::bootnet(fit, nBoots = n_boots, nCores = n_cores, type = "nonparametric",
+                          statistics = c("edge", "strength", "expectedInfluence"), verbose = FALSE),
+        error = function(e) NULL
+      )
+      stab <- tryCatch(
+        bootnet::bootnet(fit, nBoots = n_boots, nCores = n_cores, type = "case",
+                          statistics = c("strength", "expectedInfluence"), verbose = FALSE),
+        error = function(e) NULL
+      )
+      cs <- if (!is.null(stab)) tryCatch(bootnet::corStability(stab, verbose = FALSE), error = function(e) NULL) else NULL
+      list(accuracy = acc, case_drop = stab, cs = cs)
+    }
+
+    # NCT, per preset. Two modes:
+    #   group_vec = NULL   -> split-half: randomly halves THIS preset's own
+    #                         cases and tests whether its network structure/
+    #                         global strength replicate across the two
+    #                         halves (a per-preset robustness check).
+    #   group_vec supplied -> real 2-group comparison (e.g. gender, site):
+    #                         group_vec must be the SAME length/row-order as
+    #                         `df` (the full pre-filter column, aligned by
+    #                         position — batch never row-subsets `df` before
+    #                         this point, only column-subsets it, so this
+    #                         holds). Rows are matched to df by position, NA/
+    #                         non-finite rows dropped from both together, and
+    #                         the two most-frequent remaining levels become
+    #                         groups A/B.
+    # Comparing two DIFFERENT variable-subset networks against each other
+    # (preset vs preset) is deliberately NOT offered — that isn't a valid NCT
+    # use case (NCT assumes the same node set in both networks); Step 10
+    # already covers proper 2-group comparisons on a shared variable set.
+    # Returns list(result = <NCT object or NULL>, error = <string or NULL>).
+    batch_compute_nct <- function(df, n_it, group_vec = NULL) {
+      if (!requireNamespace("NetworkComparisonTest", quietly = TRUE))
+        return(list(result = NULL, error = "NetworkComparisonTest package not installed."))
+
+      if (!is.null(group_vec)) {
+        if (length(group_vec) != nrow(df))
+          return(list(result = NULL, error = "Grouping column length doesn't match this preset's data — skipped."))
+        ok  <- complete.cases(df) & !is.na(group_vec)
+        df2 <- df[ok, , drop = FALSE]
+        g2  <- as.character(group_vec[ok])
+        fin <- apply(df2, 1, function(r) all(is.finite(r)))
+        df2 <- df2[fin, , drop = FALSE]
+        g2  <- g2[fin]
+
+        lv_tab <- sort(table(g2), decreasing = TRUE)
+        if (length(lv_tab) < 2)
+          return(list(result = NULL, error = sprintf("Grouping column has only %d level(s) among complete cases (need >= 2).", length(lv_tab))))
+        lv <- names(lv_tab)[1:2]   # two most frequent levels, in case the column has >2
+
+        d1 <- df2[g2 == lv[1], , drop = FALSE]
+        d2 <- df2[g2 == lv[2], , drop = FALSE]
+        if (nrow(d1) < 10 || nrow(d2) < 10)
+          return(list(result = NULL,
+                      error = sprintf("Fewer than 10 complete cases in one group ('%s': n=%d, '%s': n=%d).",
+                                       lv[1], nrow(d1), lv[2], nrow(d2))))
+
+        res <- tryCatch(
+          NetworkComparisonTest::NCT(d1, d2, it = n_it, binary.data = FALSE,
+                                     test.edges = FALSE, p.adjust.methods = "holm", progressbar = FALSE),
+          error = function(e) NULL
+        )
+        return(list(result = res, error = if (is.null(res)) "NCT computation failed (see console)." else NULL,
+                    group_labels = lv, group_n = c(nrow(d1), nrow(d2))))
+      }
+
+      df <- df[complete.cases(df), , drop = FALSE]
+      df <- df[apply(df, 1, function(r) all(is.finite(r))), , drop = FALSE]
+      if (nrow(df) < 20)
+        return(list(result = NULL, error = "Fewer than 20 complete cases available for a 50/50 split."))
+      idx  <- sample(seq_len(nrow(df)))
+      half <- floor(nrow(df) / 2)
+      d1   <- df[idx[seq_len(half)], , drop = FALSE]
+      d2   <- df[idx[(half + 1):nrow(df)], , drop = FALSE]
+      res <- tryCatch(
+        NetworkComparisonTest::NCT(d1, d2, it = n_it, binary.data = FALSE,
+                                   test.edges = FALSE, p.adjust.methods = "holm", progressbar = FALSE),
+        error = function(e) NULL
+      )
+      list(result = res, error = if (is.null(res)) "NCT computation failed (see console)." else NULL)
+    }
+
+    # `comm_method`/`comm_algo` control Bridge's community source ("auto" +
+    # an algorithm, or "step7" to reuse whatever's currently in
+    # rv$community_membership/rv$community_labels — manual/theory-driven or
+    # algorithmic, whichever the user set in Step 7). `nct_group_vec`/
+    # `nct_group_col` control NCT's grouping (NULL = random split-half,
+    # otherwise a real 2-group split on that data column).
+    run_full_batch_analysis <- function(results, extras, n_boots, seed, n_cores, var_manifest,
+                                         comm_method = "auto", comm_algo = "walktrap",
+                                         nct_group_vec = NULL, nct_group_col = NULL) {
+      set.seed(seed)
+      presets <- names(results)
+      n       <- length(presets)
+      out     <- list()
+
+      # Precompute the Step 7 reuse map once (raw variable name -> community
+      # integer), rather than per-preset — Step 7's community_membership is
+      # aligned to rv$node_names' column order (see mod_communities.R).
+      step7_map <- NULL
+      if (identical(comm_method, "step7") && !is.null(rv$community_membership) && !is.null(rv$node_names) &&
+          length(rv$community_membership) == length(rv$node_names)) {
+        step7_map <- setNames(as.integer(rv$community_membership), names(rv$node_names))
+      }
+
+      withProgress(message = "Running full analysis…", value = 0, {
+        for (i in seq_along(presets)) {
+          pn  <- presets[i]
+          res <- results[[pn]]
+          incProgress(1 / n, message = sprintf("Full analysis: '%s' (%d/%d)…", pn, i, n))
+
+          entry <- list()
+
+          if ("bridge" %in% extras) {
+            preset_vars   <- names(res$node_names)
+            override_comm <- NULL
+            if (identical(comm_method, "step7")) {
+              if (is.null(step7_map)) {
+                entry$bridge_note <- sprintf(
+                  "'%s': Step 7 community assignment unavailable (run Step 7 on the full variable set first) — fell back to auto-detection (%s).",
+                  pn, comm_algo
+                )
+              } else if (!all(preset_vars %in% names(step7_map))) {
+                entry$bridge_note <- sprintf(
+                  "'%s': Step 7's community assignment doesn't cover every variable in this preset — fell back to auto-detection (%s).",
+                  pn, comm_algo
+                )
+              } else {
+                mem <- unname(step7_map[preset_vars])
+                if (length(unique(mem)) >= 2) {
+                  override_comm <- list(membership = mem, labels = rv$community_labels)
+                  entry$bridge_note <- sprintf("'%s': reused Step 7's community assignment (source: %s).",
+                                                pn, rv$community_source %||% "unknown")
+                } else {
+                  entry$bridge_note <- sprintf(
+                    "'%s': Step 7's assignment collapses to a single community for this preset's variables — fell back to auto-detection (%s).",
+                    pn, comm_algo
+                  )
+                }
+              }
+            }
+            entry$bridge <- tryCatch(
+              batch_compute_bridge(res$weight_matrix, unname(res$node_names),
+                                    algo = comm_algo, override_comm = override_comm),
+              error = function(e) NULL
+            )
+          }
+
+          if ("predictability" %in% extras) {
+            entry$predictability <- tryCatch(
+              batch_compute_predictability(res$df, var_manifest),
+              error = function(e) NULL
+            )
+          }
+
+          if ("stability" %in% extras) {
+            if (res$method %in% c("ebicglasso", "pcor", "cor")) {
+              entry$stability <- tryCatch(
+                batch_compute_stability(res$fit, n_boots, n_cores),
+                error = function(e) NULL
+              )
+            } else {
+              entry$stability_skipped <- sprintf(
+                "Stability skipped for '%s' — bootnet bootstrapping is only supported for EBICglasso/partial-correlation/correlation networks in this batch tool (method used: %s).",
+                pn, res$method
+              )
+            }
+          }
+
+          if ("nct" %in% extras) {
+            nct_out <- tryCatch(
+              batch_compute_nct(res$df, n_boots, group_vec = nct_group_vec),
+              error = function(e) list(result = NULL, error = conditionMessage(e))
+            )
+            entry$nct       <- nct_out$result
+            entry$nct_error <- nct_out$error
+            entry$nct_meta  <- list(
+              mode      = if (is.null(nct_group_vec)) "random split-half" else sprintf("split by '%s'", nct_group_col %||% "?"),
+              group_labels = nct_out$group_labels, group_n = nct_out$group_n
+            )
+          }
+
+          out[[pn]] <- entry
+        }
+      })
+
+      rv$batch_full_results <- out
+      nct_txt <- if ("nct" %in% extras) {
+        if (is.null(nct_group_vec)) "; NCT: random split-half"
+        else sprintf("; NCT: split by '%s'", nct_group_col %||% "?")
+      } else ""
+
+      showNotification("Full analysis complete.", type = "message")
+      invisible(out)
+    }
+
+    # ── Per-preset Strength centrality (feeds the combined comparison table) ──
+    # Computed directly on each preset's weight matrix (same approach as
+    # mod_centrality.R's qgraph::centrality_auto() call), since batch results
+    # store only the weight matrix, not the full fitted network object.
+    compute_strength <- function(wm) {
+      if (is.null(wm) || ncol(wm) == 0) return(numeric(0))
+      cen <- tryCatch(qgraph::centrality_auto(wm), error = function(e) NULL)
+      if (is.null(cen)) return(setNames(rep(NA_real_, ncol(wm)), colnames(wm)))
+      nc   <- cen$node.centrality
+      col  <- intersect(names(nc), c("Strength", "strength"))[1]
+      vals <- if (length(col) == 1 && !is.na(col)) nc[[col]] else rep(NA_real_, ncol(wm))
+      setNames(vals, colnames(wm))
+    }
+
+    combined_table <- reactive({
+      nets <- rv$batch_networks
+      req(length(nets) > 0)
+
+      presets  <- names(nets)
+      all_vars <- unique(unlist(lapply(nets, function(r) names(r$node_names))))
+
+      label_map <- setNames(rep(NA_character_, length(all_vars)), all_vars)
+      for (v in all_vars) {
+        for (pn in presets) {
+          nn <- nets[[pn]]$node_names
+          if (v %in% names(nn)) { label_map[v] <- nn[[v]]; break }
+        }
+      }
+
+      mat <- matrix(NA_real_, nrow = length(all_vars), ncol = length(presets),
+                    dimnames = list(all_vars, presets))
+      for (pn in presets) {
+        str_vals <- compute_strength(nets[[pn]]$weight_matrix)
+        common   <- intersect(names(str_vals), all_vars)
+        mat[common, pn] <- str_vals[common]
+      }
+
+      df <- data.frame(
+        Variable = unname(label_map[all_vars]),
+        round(mat, 3),
+        check.names = FALSE, stringsAsFactors = FALSE
+      )
+      rownames(df) <- NULL
+      df
+    })
+
+    # ── Results grid — one panel per successfully-estimated preset ───────────
+    output$batch_results_ui <- renderUI({
+      nets <- rv$batch_networks
+      if (is.null(nets) || length(nets) == 0) return(NULL)
+
+      presets <- names(nets)
+      n       <- length(presets)
+      ncols   <- if (n <= 2) n else if (n <= 4) 2 else 3
+      col_w   <- max(2, floor(12 / ncols))
+
+      panels <- lapply(presets, function(pn) {
+        res     <- nets[[pn]]
+        n_edges <- sum(res$weight_matrix != 0, na.rm = TRUE) / 2
+        card(
+          card_header(tags$b(pn)),
+          card_body(
+            class = "p-2",
+            plotOutput(ns(paste0("batch_plot_", make_safe_id(pn))), height = "320px"),
+            div(class = "small text-muted mt-2",
+                sprintf("N = %d  |  Variables = %d  |  Edges = %d", res$n, res$p, n_edges))
+          )
+        )
+      })
+
+      tagList(
+        h5("Batch Results", class = "mt-4"),
+        do.call(layout_columns, c(list(col_widths = rep(col_w, n)), panels))
+      )
+    })
+
+    # Register (or re-register) a renderPlot for each preset's plot output
+    # whenever batch_networks changes — dynamic-output pattern mirroring
+    # mod_comparison.R's multi-group network grid, but one plotOutput per
+    # preset (per the layout_columns grid spec) rather than one shared
+    # par(mfrow=...) device.
+    observe({
+      nets <- rv$batch_networks
+      req(length(nets) > 0)
+      for (pn in names(nets)) {
+        local({
+          preset_name <- pn
+          res <- nets[[preset_name]]
+          out_id <- paste0("batch_plot_", make_safe_id(preset_name))
+          output[[out_id]] <- renderPlot({
+            qgraph::qgraph(
+              res$weight_matrix, layout = "spring",
+              labels = unname(res$node_names),
+              vsize = 8, label.cex = 0.85,
+              title = preset_name, mar = c(2, 2, 3, 2)
+            )
+          })
+        })
+      }
+    })
+
+    # ── Combined centrality comparison table ──────────────────────────────────
+    output$batch_table_ui <- renderUI({
+      req(length(rv$batch_networks) > 0)
+      tagList(
+        h5("Combined Centrality Comparison (Strength)", class = "mt-4"),
+        div(class = "small text-muted mb-2",
+            "Strength centrality for every variable across all selected presets — blank where a variable was not part of that preset's network."),
+        DTOutput(ns("batch_centrality_table")),
+        div(class = "mt-2",
+            downloadButton(ns("dl_batch_zip"), "Download All Results (.zip)",
+                           class = "btn-sm btn-outline-secondary"))
+      )
+    })
+
+    output$batch_centrality_table <- renderDT({
+      df <- combined_table()
+      req(df)
+      datatable(df, rownames = FALSE, options = list(pageLength = 30, dom = "ft"),
+                class = "compact stripe hover")
+    })
+
+    # ── Full-analysis results UI ──────────────────────────────────────────────
+    output$batch_full_results_ui <- renderUI({
+      full <- rv$batch_full_results
+      if (is.null(full) || length(full) == 0) return(NULL)
+
+      panels <- lapply(names(full), function(pn) {
+        entry <- full[[pn]]
+        safe  <- make_safe_id(pn)
+        body_items <- list()
+
+        if (!is.null(entry$centrality)) {
+          body_items <- c(body_items, list(div(
+            class = "mb-3",
+            tags$b("Centrality"),
+            plotOutput(ns(paste0("bf_cent_", safe)), height = "320px")
+          )))
+        }
+
+        if (!is.null(entry$bridge)) {
+          body_items <- c(body_items, list(div(
+            class = "mb-3",
+            tags$b("Bridge"),
+            div(class = "small text-muted",
+                entry$bridge_note %||%
+                  sprintf("%d communities (%s).", length(entry$bridge$labels),
+                          if (identical(input$batch_comm_method, "step7")) "Step 7" else (input$batch_comm_algo %||% "walktrap"))),
+            plotOutput(ns(paste0("bf_bridge_", safe)), height = "320px")
+          )))
+        } else if ("bridge" %in% (input$batch_extra %||% character(0))) {
+          body_items <- c(body_items, list(div(
+            class = "small text-muted mb-3",
+            entry$bridge_note %||% "Bridge skipped — fewer than 2 communities were detected for this preset."
+          )))
+        }
+
+        if (!is.null(entry$predictability)) {
+          body_items <- c(body_items, list(div(
+            class = "mb-3",
+            tags$b("Predictability (R²)"),
+            plotOutput(ns(paste0("bf_pred_", safe)), height = "320px")
+          )))
+        }
+
+        if (!is.null(entry$stability)) {
+          cs     <- entry$stability$cs
+          cs_txt <- if (!is.null(cs) && length(cs) > 0)
+            paste(sprintf("%s = %.2f", names(cs), unlist(cs)), collapse = ", ")
+          else "not available (bootstrap may have failed — see console)"
+          body_items <- c(body_items, list(div(
+            class = "mb-3",
+            tags$b("Stability"),
+            div(class = "small mb-1",
+                paste0("CS-coefficient(s): ", cs_txt, "  (≥ 0.25 acceptable, ≥ 0.50 good)")),
+            if (!is.null(entry$stability$accuracy))
+              plotOutput(ns(paste0("bf_acc_", safe)), height = "360px")
+          )))
+        } else if (!is.null(entry$stability_skipped)) {
+          body_items <- c(body_items, list(div(class = "small text-muted mb-3", entry$stability_skipped)))
+        }
+
+        if (!is.null(entry$nct)) {
+          res  <- entry$nct
+          meta <- entry$nct_meta
+          gs_p <- tryCatch(round(res$glstrinv.pval, 3), error = function(e) NA)
+          ns_p <- tryCatch(round(res$nwinv.pval, 3),   error = function(e) NA)
+          grp_txt <- if (!is.null(meta) && !is.null(meta$group_labels))
+            sprintf(" (%s: n=%d vs %s: n=%d)", meta$group_labels[1], meta$group_n[1], meta$group_labels[2], meta$group_n[2])
+          else ""
+          body_items <- c(body_items, list(div(
+            class = "mb-3",
+            tags$b(sprintf("NCT — %s", meta$mode %||% "split-half invariance")),
+            div(class = "small",
+                sprintf("Network structure invariance p = %s; Global strength invariance p = %s%s",
+                        if (is.na(ns_p)) "NA" else ns_p,
+                        if (is.na(gs_p)) "NA" else gs_p,
+                        grp_txt))
+          )))
+        } else if (!is.null(entry$nct_error)) {
+          body_items <- c(body_items, list(div(class = "small text-muted mb-3", paste("NCT skipped —", entry$nct_error))))
+        } else if ("nct" %in% (input$batch_extra %||% character(0))) {
+          body_items <- c(body_items, list(div(
+            class = "small text-muted mb-3",
+            "NCT skipped for this preset."
+          )))
+        }
+
+        if (length(body_items) == 0)
+          body_items <- list(div(class = "small text-muted", "No full-analysis results for this preset."))
+
+        accordion_panel(title = pn, do.call(tagList, body_items))
+      })
+
+      tagList(
+        h5("Full Analysis Results", class = "mt-4"),
+        do.call(accordion, c(list(id = ns("batch_full_accordion"), open = FALSE), panels)),
+        div(class = "mt-2",
+            downloadButton(ns("dl_batch_full_zip"), "Download Full Analysis Results (.zip)",
+                           class = "btn-sm btn-outline-secondary"))
+      )
+    })
+
+    # Register (or re-register) the dynamic per-preset plot outputs whenever
+    # batch_full_results changes — same dynamic-output pattern as the network
+    # grid above (one real plotOutput per preset/measure combination).
+    observe({
+      full <- rv$batch_full_results
+      req(length(full) > 0)
+      for (pn in names(full)) {
+        local({
+          preset_name <- pn
+          entry       <- full[[preset_name]]
+          safe        <- make_safe_id(preset_name)
+
+          if (!is.null(entry$centrality)) {
+            out_id <- paste0("bf_cent_", safe)
+            output[[out_id]] <- renderPlot({
+              nodes    <- entry$centrality$Node
+              measures <- intersect(input$batch_cent_measures %||% c("Strength", "ExpectedInfluence"),
+                                     colnames(entry$centrality))
+              if (length(measures) == 0) measures <- "Strength"
+              mode_now <- input$batch_cent_mode %||% "z"
+              build_centrality_ladder(
+                df_wide     = entry$centrality,
+                measures    = measures,
+                node_order  = compute_node_order(nodes, entry$centrality, "Strength", "asc", NULL, NULL),
+                mode        = mode_now, mode_ei = mode_now,
+                text_size = 10, point_size = 2, line_width = 0.6
+              )
+            })
+          }
+
+          if (!is.null(entry$bridge)) {
+            out_id <- paste0("bf_bridge_", safe)
+            output[[out_id]] <- renderPlot({
+              br    <- entry$bridge$bridge
+              nodes <- unname(results_nodes_for(preset_name))
+              build_bridge_ladder(
+                br = br,
+                measures = c("bridge.strength", "bridge.expected.influence.1step"),
+                nodes = nodes,
+                sort_by = "alpha", sort_dir = "asc",
+                mode = "z", mode_ei = "z",
+                text_size = 10, point_size = 2, line_width = 0.6,
+                community_membership = entry$bridge$membership,
+                community_labels     = entry$bridge$labels
+              )
+            })
+          }
+
+          if (!is.null(entry$predictability)) {
+            out_id <- paste0("bf_pred_", safe)
+            output[[out_id]] <- renderPlot({
+              build_predictability_ladder(entry$predictability, text_size = 10, point_size = 2, line_width = 0.6)
+            })
+          }
+
+          if (!is.null(entry$stability) && !is.null(entry$stability$accuracy)) {
+            out_id <- paste0("bf_acc_", safe)
+            output[[out_id]] <- renderPlot({
+              draw_ci_plot(entry$stability$accuracy, text_size = 9)
+            })
+          }
+        })
+      }
+    })
+
+    # Small lookup used only by the bridge-plot renderer above: bridge()'s
+    # node ordering matches the weight matrix's column order, which is what
+    # rv$batch_networks[[preset]]$node_names is keyed/ordered by.
+    results_nodes_for <- function(preset_name) {
+      nets <- rv$batch_networks
+      if (is.null(nets) || is.null(nets[[preset_name]])) return(character(0))
+      nets[[preset_name]]$node_names
+    }
+
+    # ── Download all results (.zip) ───────────────────────────────────────────
+    output$dl_batch_zip <- downloadHandler(
+      filename = function() plain_filename("Batch_Networks_Results", "zip"),
+      content  = function(file) {
+        nets <- rv$batch_networks
+        req(length(nets) > 0)
+
+        tmp_dir <- file.path(tempdir(), paste0("batch_", format(Sys.time(), "%H%M%S")))
+        dir.create(tmp_dir, showWarnings = FALSE)
+        files <- c()
+
+        for (pn in names(nets)) {
+          res  <- nets[[pn]]
+          # `slugify(pn)` here (Title_Case, filesystem-safe) — NOT
+          # make_safe_id(pn) — since this is a FILE name, not a Shiny output
+          # id. The two must stay independent: renderPlot/plotOutput ids
+          # elsewhere in this module still use make_safe_id() and must not
+          # change, or the dynamic per-preset outputs would stop matching.
+          safe <- slugify(pn)
+
+          png_path <- file.path(tmp_dir, paste0(safe, " - Network (", dl_date(), ").png"))
+          grDevices::png(png_path, width = 7, height = 7, units = "in", res = 300)
+          qgraph::qgraph(
+            res$weight_matrix, layout = "spring",
+            labels = unname(res$node_names),
+            vsize = 8, label.cex = 0.85, title = pn, mar = c(2, 2, 3, 2)
+          )
+          grDevices::dev.off()
+          files <- c(files, png_path)
+
+          wm_df <- as.data.frame(round(res$weight_matrix, 4))
+          rownames(wm_df) <- colnames(wm_df) <- unname(res$node_names)
+          wm_path <- file.path(tmp_dir, paste0(safe, " - Weight Matrix (", dl_date(), ").csv"))
+          write.csv(wm_df, wm_path)
+          files <- c(files, wm_path)
+        }
+
+        cen_df <- combined_table()
+        if (!is.null(cen_df)) {
+          cen_path <- file.path(tmp_dir, plain_filename("Combined_Centrality_Comparison", "csv"))
+          write.csv(cen_df, cen_path, row.names = FALSE)
+          files <- c(files, cen_path)
+        }
+
+        zip::zip(file, files = basename(files), root = tmp_dir)
+        unlink(tmp_dir, recursive = TRUE)
+      }
+    )
+
+    # ── Download full-analysis results (.zip) ─────────────────────────────────
+    output$dl_batch_full_zip <- downloadHandler(
+      filename = function() plain_filename("Batch_Full_Analysis_Results", "zip"),
+      content  = function(file) {
+        full <- rv$batch_full_results
+        req(length(full) > 0)
+
+        tmp_dir <- file.path(tempdir(), paste0("batch_full_", format(Sys.time(), "%H%M%S")))
+        dir.create(tmp_dir, showWarnings = FALSE)
+        files <- c()
+
+        for (pn in names(full)) {
+          entry <- full[[pn]]
+          # slugify(), not make_safe_id() — see the identical comment in
+          # dl_batch_zip above; this `safe` only ever touches file paths.
+          safe  <- slugify(pn)
+
+          if (!is.null(entry$centrality)) {
+            csv_path <- file.path(tmp_dir, paste0(safe, " - Centrality (", dl_date(), ").csv"))
+            write.csv(entry$centrality, csv_path, row.names = FALSE)
+            files <- c(files, csv_path)
+
+            png_path <- file.path(tmp_dir, paste0(safe, " - Centrality (", dl_date(), ").png"))
+            grDevices::png(png_path, width = 7, height = 5, units = "in", res = 300)
+            nodes    <- entry$centrality$Node
+            measures <- intersect(input$batch_cent_measures %||% c("Strength", "ExpectedInfluence"),
+                                   colnames(entry$centrality))
+            if (length(measures) == 0) measures <- "Strength"
+            mode_now <- input$batch_cent_mode %||% "z"
+            print(build_centrality_ladder(
+              df_wide    = entry$centrality,
+              measures   = measures,
+              node_order = compute_node_order(nodes, entry$centrality, "Strength", "asc", NULL, NULL),
+              mode = mode_now, mode_ei = mode_now, text_size = 10, point_size = 2, line_width = 0.6
+            ))
+            grDevices::dev.off()
+            files <- c(files, png_path)
+          }
+
           if (!is.null(entry$bridge)) {
             br <- entry$bridge$bridge
             bridge_df <- data.frame(
@@ -460,8 +1212,64 @@ batchServer <- function(id, rv) {
             grDevices::dev.off()
             files <- c(files, png_path)
           }
-    }
+
+          if (!is.null(entry$stability)) {
+            cs <- entry$stability$cs
+            txt_path <- file.path(tmp_dir, paste0(safe, " - Stability Summary (", dl_date(), ").txt"))
+            writeLines(c(
+              paste("Preset:", pn),
+              paste("CS-coefficients:",
+                    if (!is.null(cs) && length(cs) > 0)
+                      paste(sprintf("%s = %.3f", names(cs), unlist(cs)), collapse = "; ")
+                    else "not available"),
+              "(>= 0.25 acceptable, >= 0.50 good — Epskamp, Borsboom & Fried, 2018)"
+            ), txt_path)
+            files <- c(files, txt_path)
+
+            if (!is.null(entry$stability$accuracy)) {
+              png_path <- file.path(tmp_dir, paste0(safe, " - Edge Accuracy (", dl_date(), ").png"))
+              grDevices::png(png_path, width = 7, height = 8, units = "in", res = 300)
+              draw_ci_plot(entry$stability$accuracy, text_size = 9)
+              grDevices::dev.off()
+              files <- c(files, png_path)
+            }
+          }
+
+          if (!is.null(entry$nct)) {
+            res  <- entry$nct
+            meta <- entry$nct_meta
+            grp_line <- if (!is.null(meta) && !is.null(meta$group_labels))
+              sprintf("  Groups: %s (n=%d) vs %s (n=%d)", meta$group_labels[1], meta$group_n[1], meta$group_labels[2], meta$group_n[2])
+            else NULL
+            txt_path <- file.path(tmp_dir, paste0(safe, " - NCT (", dl_date(), ").txt"))
+            writeLines(c(
+              paste("Preset:", pn),
+              paste0("NCT (", meta$mode %||% "split-half", "):"),
+              grp_line,
+              paste("  Network structure invariance p =", tryCatch(round(res$nwinv.pval, 4), error = function(e) NA)),
+              paste("  Global strength invariance p   =", tryCatch(round(res$glstrinv.pval, 4), error = function(e) NA))
+            ), txt_path)
+            files <- c(files, txt_path)
+          } else if (!is.null(entry$nct_error)) {
+            txt_path <- file.path(tmp_dir, paste0(safe, " - NCT (", dl_date(), ").txt"))
+            writeLines(c(paste("Preset:", pn), paste("NCT skipped:", entry$nct_error)), txt_path)
+            files <- c(files, txt_path)
+          }
+        }
+
+        if (length(files) == 0) {
+          placeholder <- file.path(tmp_dir, "No Results.txt")
+          writeLines("No full-analysis results were available to export.", placeholder)
+          files <- placeholder
+        }
+
+        zip::zip(file, files = basename(files), root = tmp_dir)
+        unlink(tmp_dir, recursive = TRUE)
+      }
     )
-  }
+
+  })
+}
+
   )
 }
