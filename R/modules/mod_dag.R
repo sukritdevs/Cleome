@@ -1091,6 +1091,27 @@ dagServer <- function(id, rv) {
       }
     )
 
+    output$dl_dag_csv <- downloadHandler(
+      filename = function() table_filename(rv, "dag", "DAG_Edges", "csv"),
+      content  = function(file) {
+        # A short "# " commented metadata header (seed, cores, method) above
+        # the actual edge table, for reporting/reproducibility — write.csv()
+        # ignores lines starting with "#" by default on re-import, and most
+        # spreadsheet software either skips or visibly flags them, so this
+        # doesn't corrupt the table itself.
+        meta <- c(
+          sprintf("# DAG method: %s%s", rv$dag_method %||% "NA",
+                   if (isTRUE(rv$dag_hc_bootstrap)) " (hill-climbing, bootstrap-averaged)" else ""),
+          sprintf("# Random seed: %s", rv$dag_seed_used %||% "NA"),
+          if (isTRUE(rv$dag_hc_bootstrap))
+            sprintf("# Cores used for bootstrap: %s", rv$dag_cores_used %||% "NA")
+        )
+        writeLines(meta, file)
+        suppressWarnings(write.table(dag_edge_df(), file, sep = ",", row.names = FALSE,
+                                      append = TRUE, qmethod = "double"))
+      }
+    )
+
   })
 }
 
@@ -1371,4 +1392,3 @@ plot_dag_publication <- function(adj, node_labels = NULL, layout = NULL,
     margin              = 0.15
   )
 }
-

@@ -110,12 +110,55 @@
   failed
 }
 
+# pcalg (PC algorithm — DAG estimation) lives on Bioconductor, not CRAN, and
+# pulls in the Bioconductor 'graph'/'RBGL' packages as its own dependencies
+# (BiocManager resolves these automatically). A plain install.packages("pcalg")
+# always fails since CRAN doesn't host it, so it gets this dedicated path
+# instead of going through .pn_check_and_install()'s generic CRAN loop.
+# Mirrors install_packages.R's manual-install logic for the same package.
+.pn_check_and_install_pcalg <- function() {
+  if (.pn_is_installed("pcalg")) {
+    message("[Cleome] 'pcalg' (optional, Bioconductor) already installed.")
+    return(invisible(character(0)))
+  }
+
+  message("[Cleome] Installing 'pcalg' (optional, via Bioconductor)...")
+  ok <- tryCatch({
+    if (!.pn_is_installed("BiocManager")) {
+      message("[Cleome]   ... installing BiocManager first", appendLF = FALSE)
+      install.packages("BiocManager", quiet = TRUE,
+                        repos = getOption("repos", default = "https://cloud.r-project.org/"))
+      message(if (.pn_is_installed("BiocManager")) " ✓" else " ✗")
+    }
+    message("[Cleome]   ... pcalg", appendLF = FALSE)
+    # force = TRUE: we already know requireNamespace("pcalg") failed above,
+    # so if BiocManager's own version check thinks an install is already
+    # present and "same or newer" and tries to skip it, that installed copy
+    # is broken/incomplete (or belongs to a different R version's library) —
+    # force a real (re)install rather than silently trusting a stale/corrupt
+    # package directory. Without this, a partial prior install can get stuck
+    # forever "already up to date" while requireNamespace keeps failing.
+    BiocManager::install("pcalg", update = FALSE, ask = FALSE, quiet = TRUE, force = TRUE)
+    ok <- .pn_is_installed("pcalg")
+    message(if (ok) " ✓" else " ✗ (install failed)")
+    ok
+  }, error = function(e) {
+    message(" ✗ (install failed: ", conditionMessage(e), ")")
+    FALSE
+  })
+
+  if (isTRUE(ok)) character(0) else "pcalg"
+}
+
 # ── Run checks ────────────────────────────────────────────────────────────────
 
-message("\n[PsychoNet] ── Package check ────────────────────────────────────")
+message("\n[Cleome] ── Package check ────────────────────────────────────")
 
 failed_req <- .pn_check_and_install(.PN_REQUIRED, "required")
-failed_opt <- .pn_check_and_install(.PN_OPTIONAL, "optional")
+failed_opt <- c(
+  .pn_check_and_install(.PN_OPTIONAL, "optional"),
+  .pn_check_and_install_pcalg()
+)
 
 # ── Final status ──────────────────────────────────────────────────────────────
 
@@ -145,4 +188,4 @@ message("[Cleome] ────────────────────�
 
 # ── Clean up ──────────────────────────────────────────────────────────────────
 rm(.PN_REQUIRED, .PN_OPTIONAL, .pn_is_installed, .pn_install, .pn_check_and_install,
-   failed_req, failed_opt)
+   .pn_check_and_install_pcalg, failed_req, failed_opt)

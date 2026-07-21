@@ -57,6 +57,34 @@ if (length(to_install) > 0) {
 
 message("\nDone. You can now run: shiny::runApp('app.R')")
 
+# ── Optional: pcalg (PC algorithm — DAG estimation, Step "DAG") ───────────────
+# pcalg lives on Bioconductor, not CRAN, and pulls in the Bioconductor
+# 'graph' and 'RBGL' packages as its own dependencies (BiocManager resolves
+# these automatically — no need to list them separately). This is genuinely
+# more friction than a normal CRAN install (sometimes needs a C++ toolchain),
+# so it is kept as a distinct, clearly-optional block rather than mixed into
+# the generic CRAN loop above. The DAG module works fine without it — it
+# just hides the PC-algorithm option and shows this same install guidance
+# in-app if pcalg isn't found.
+if (!requireNamespace("pcalg", quietly = TRUE)) {
+  message("\n[Optional] Installing 'pcalg' (PC algorithm for DAG estimation) via Bioconductor...")
+  if (!requireNamespace("BiocManager", quietly = TRUE)) {
+    install.packages("BiocManager")
+  }
+  tryCatch({
+    # force = TRUE: requireNamespace("pcalg") already failed above, so if
+    # BiocManager's version check thinks a "same or newer" copy is already
+    # present and tries to skip the install, that copy is broken/incomplete
+    # (or belongs to a different R version's library) — force a real
+    # (re)install rather than silently trusting a stale/corrupt package dir.
+    BiocManager::install(c("pcalg"), update = FALSE, ask = FALSE, force = TRUE)
+  }, error = function(e) {
+    message("  pcalg installation failed (this is optional — the app runs fine without it): ", e$message)
+  })
+} else {
+  message("[Optional] 'pcalg' already installed.")
+}
+
 # ── Pin package versions with renv (recommended for reproducibility) ──────────
 # Run this block once after all packages are installed to create renv.lock,
 # which records the exact version of every package. Commit renv.lock to version
