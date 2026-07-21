@@ -165,6 +165,11 @@ decisionlogServer <- function(id, rv) {
   moduleServer(id, function(input, output, session) {
     ns <- session$ns
 
+    empty_state <- function(...) {
+      div(class = "alert alert-secondary mt-2",
+          bsicons::bs_icon("info-circle"), " ", ...)
+    }
+
     # ── Tab A: Decision Log table ─────────────────────────────────────────────
     output$log_table_ui <- renderUI({
       if (length(rv$decision_log %||% list()) == 0) {
@@ -207,6 +212,51 @@ decisionlogServer <- function(id, rv) {
         class   = "compact stripe hover"
       )
     })
+
+    output$dl_log_csv <- downloadHandler(
+      filename = function() plain_filename("Decision_Log", "csv"),
+      content  = function(file) {
+        write.csv(decision_log_df(rv), file, row.names = FALSE)
+      }
+    )
+
+    # ── Tab B: Decision Flow Chart ─────────────────────────────────────────────
+    output$flowchart_ui <- renderUI({
+      entries <- decision_log_active(rv)
+      if (length(entries) == 0) {
+        return(empty_state(
+          "No completed steps yet — the flow chart will populate as you run each analysis step ",
+          "(missing data → estimation → centrality → communities → bridge → stability → comparison)."
+        ))
+      }
+
+      if (requireNamespace("DiagrammeR", quietly = TRUE)) {
+        tagList(
+          DiagrammeR::grVizOutput(ns("flow_diagram"),
+                                   height = paste0(max(280, length(entries) * 110), "px")),
+          tags$hr(),
+          tags$p(class = "small text-muted",
+                 "Expand a step below for its full rationale, references, and any caveats."),
+          .dl_flow_html(entries)
+        )
+      } else {
+        tagList(
+          div(class = "alert alert-light border small mb-3",
+              bsicons::bs_icon("info-circle"),
+              " Install the ", tags$code("DiagrammeR"), " package for an enhanced graph rendering. ",
+              "Showing the built-in sequential view:"),
+          .dl_flow_html(entries)
+        )
+      }
+    })
+
+    if (requireNamespace("DiagrammeR", quietly = TRUE)) {
+      output$flow_diagram <- DiagrammeR::renderGrViz({
+        entries <- decision_log_active(rv)
+        req(length(entries) > 0)
+        DiagrammeR::grViz(.dl_flow_dot(entries))
+      })
+    }
 
     # ── Tab C: Reporting-Standards Compliance ─────────────────────────────────
     output$compliance_ui <- renderUI({
