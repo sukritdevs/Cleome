@@ -3,11 +3,48 @@
 # Human-readable strip titles for each measure key
 CENT_LABELS <- c(
   "Strength"               = "Strength",
-  "ExpectedInfluence"      = "Expected\nInfluence",
+  "ExpectedInfluence"      = "Expected\nInfluence\n(1-step)",
   "ExpectedInfluence2step" = "Expected\nInfluence\n(2-step)",
   "Betweenness"            = "Betweenness",
   "Closeness"              = "Closeness"
 )
+
+# Expected-Influence-family measures — these share their OWN raw/z toggle
+# (scale_z_ei), independent of the Strength/Betweenness/Closeness toggle
+# (scale_z). See Burger et al. (2023) on reporting raw EI alongside z-scores.
+EI_MEASURES <- c("ExpectedInfluence", "ExpectedInfluence2step")
+
+# Writes/overwrites the "Centrality measure scaling" decision-log entry for
+# the CURRENT scale_mode/scale_mode_ei input values. Top-level (not nested in
+# centralityServer) so it can be called both right after Calculate Centrality
+# runs AND from a separate observer that fires whenever the user toggles the
+# raw/z/both display afterward — mod_decisionlog.R's compliance check reads
+# this exact entry to decide whether "both raw and z-standardised Expected
+# Influence" have been examined this session, so it must be kept in sync with
+# every display toggle, not just the scaling active at compute time (that
+# mismatch was the root cause of the check firing a false "Only one scaling
+# considered" warning even after a user had viewed both).
+log_centrality_scaling_choice <- function(rv, input) {
+  mode_label <- function(m) switch(m, raw = "raw", z = "z-standardised",
+                                    both = "both raw and z-standardised shown")
+  scale_mode_now    <- input$scale_mode    %||% "z"
+  scale_mode_ei_now <- input$scale_mode_ei %||% "z"
+  choice_txt <- paste0(
+    "Strength/Betweenness/Closeness: ", mode_label(scale_mode_now),
+    "; Expected Influence (1-step & 2-step): ", mode_label(scale_mode_ei_now)
+  )
+  log_decision(
+    rv, step = "Centrality", decision = "Centrality measure scaling",
+    choice = choice_txt,
+    rationale = paste(
+      "Z-scores allow direct visual comparison across measures with different scales;",
+      "raw units preserve each measure's original metric. Expected Influence scaling is",
+      "controlled independently from Strength/Betweenness/Closeness so raw Expected",
+      "Influence can be reported alongside or instead of z-scores (Burger et al., 2023)."
+    ),
+    citation_keys = c("robinaugh_ei", "bringmann_centrality")
+  )
+}
 
 # ── Shared helper: compute node order ─────────────────────────────────────────
 # Returns a character vector of node names in the desired display order
@@ -313,7 +350,31 @@ centralityUI <- function(id) {
             "Centrality Plot",
             icon = bsicons::bs_icon("graph-up"),
             # Static plotOutput — always in DOM
-            plotOutput(ns("centrality_plot"), height = "auto"),
+            # NOTE: height is intentionally a fixed pixel placeholder, not "auto".
+            # renderPlot() below supplies a dynamic height = function(...) that
+            # scales with node count; Shiny pushes that computed pixel height to
+            # the client and overrides this initial value once the plot first
+            # renders. Pairing a server-side dynamic height with UI-side
+            # height = "auto" creates a client/server resize feedback loop
+            # (the browser's CSS "auto" measurement triggers a new size report
+            # to the server, which recomputes and resends a height, which
+            # changes the "auto"-sized container again, forever) — this is what
+            # caused the "cen-centrality_plot ... unexpected state" errors
+            # flooding the browser console and starving other outputs from
+            # updating. A fixed placeholder here avoids that loop entirely.
+            # Height MUST match the renderPlot()'s own fixed `height = 760`
+            # below exactly. This container also inherits the app-wide
+            # `.shiny-plot-output { overflow: hidden; }` rule (www/custom.css)
+            # — Shiny renders the underlying PNG at the server-side height
+            # (760px) but only reserves this UI-side height for the visible
+            # box; overflow:hidden then silently CROPS the bottom of the
+            # image rather than scaling it down, which is exactly why the
+            # plot looked cut off in the app but appeared complete when
+            # opened directly (the raw 760px image itself was always fine).
+            # A previous pass bumped the server height 700 -> 760 without
+            # updating this placeholder to match, which reintroduced the
+            # bug this comment is now warning against.
+            plotOutput(ns("centrality_plot"), height = "760px"),
             div(
               class = "mt-2 d-flex gap-2",
               downloadButton(ns("dl_centrality_png"), "PNG",

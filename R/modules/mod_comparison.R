@@ -1712,23 +1712,98 @@ comparisonServer <- function(id, rv) {
 BRIDGE_MEASURES <- c("Bridge Strength", "Bridge Betweenness",
                      "Bridge Expected Influence (1-step)", "Bridge Expected Influence (2-step)")
 
-# Bootstraps ONE group's data for the bridge-comparison feature: computes
-# point-estimate bridge centrality (all BRIDGE_MEASURES) on the full sample,
-# then case-resamples (with replacement) n_boot times, re-estimating the
-# EBICglasso network and bridge centrality on each resample to build a 95%
-# percentile CI per node per measure. `comm` must already be aligned (by
-# name) to colnames(data). Returns matrices shaped nodes x measures.
-bridge_boot_group <- function(data, comm, gamma, n_boot, n_cores) {
+# Standard (non-bridge) centrality measures made available to the generalized
+# difference-test machinery below. Names are display labels (used as column
+# names / dropdown choices); values are the `measure` codes compute_centrality()
+# understands.
+STANDARD_CENTRALITY_MEASURES <- c(Strength = "strength", "Expected Influence" = "ei",
+                                   Betweenness = "betweenness", Closeness = "closeness")
+
+# ── Generalized bootstrap + permutation difference-test machinery ────────────
+#
+# The functions below were originally written as bridge_boot_group() /
+# bridge_permutation_test(), hardcoded to BRIDGE_MEASURES via networktools::
+# bridge(). They have been generalized to centrality_boot_group() /
+# centrality_permutation_test(), which accept a `measure_fn(mat)` — any
+# function that takes an estimated weight matrix and returns either a named
+# numeric vector (one value per node) or a nodes x measures numeric matrix.
+# bridge_boot_group() / bridge_permutation_test() are now thin wrappers that
+# build a bridge-measure-extracting `measure_fn` closing over `comm` and
+# BRIDGE_MEASURES, then delegate — the resampling/shuffling loop, CI method,
+# and p-value calculation are byte-for-byte the same as before.
+
+# Explains why bridge_boot_group()/centrality_boot_group() came back NULL for
+# one or both groups (i.e. even the FULL-SAMPLE point estimate failed, not
+# just some bootstrap resamples — a much harder failure than the "too few
+# resamples converged" warning already shown elsewhere in this file). This is
+# the two-group counterpart of mod_stability.R's diagnose_bootstrap_failure():
+# same underlying causes (too few observations per node, missingness,
+# zero/near-constant variables), but checked per-group and reported so the
+# user knows WHICH group is the problem, since a comparison can fail even
+# when one of the two groups would estimate perfectly well on its own.
+diagnose_group_comparison_failure <- function(dA, dB, labA, labB, bootA, bootB) {
+  check_one <- function(df, label) {
+    if (is.null(df) || !is.data.frame(df) || nrow(df) == 0)
+      return(sprintf("%s: no complete-case data available.", label))
+    n <- nrow(df); p <- ncol(df)
+    ratio <- if (p > 0) round(n / p, 1) else NA_real_
+    zero_var <- names(df)[sapply(df, function(x) {
+      v <- suppressWarnings(stats::var(x, na.rm = TRUE))
+      is.na(v) || v < 1e-8
+    })]
+    near_const <- setdiff(names(df)[sapply(df, function(x) {
+      x <- stats::na.omit(x)
+      length(x) > 0 && (max(table(x)) / length(x)) > 0.95
+    })], zero_var)
+
+    reasons <- character(0)
+    if (!is.na(ratio) && ratio < 5)
+      reasons <- c(reasons, sprintf("low observations-per-node ratio (N = %d, %d nodes → %.1f obs/node; aim for ≥ 10×)", n, p, ratio))
+    if (length(zero_var) > 0)
+      reasons <- c(reasons, sprintf("zero/near-zero variance variable(s): %s", paste(zero_var, collapse = ", ")))
+    if (length(near_const) > 0)
+      reasons <- c(reasons, sprintf("highly skewed/near-constant variable(s) (>95%% one value): %s", paste(near_const, collapse = ", ")))
+    if (length(reasons) == 0)
+      reasons <- "no obvious data issue detected — this may be a borderline case where EBICglasso failed to converge on the full sample for this specific gamma/tuning value; try a larger gamma (more regularisation) in Step 3."
+
+    sprintf("%s (n = %d): %s", label, n, paste(reasons, collapse = "; "))
+  }
+
+  lines <- character(0)
+  if (is.null(bootA)) lines <- c(lines, check_one(dA, labA))
+  if (is.null(bootB)) lines <- c(lines, check_one(dB, labB))
+  if (length(lines) == 0) return(NULL)
+
+  div(
+    class = "alert alert-danger mt-2", style = "font-size:0.85rem;",
+    tags$b(bsicons::bs_icon("exclamation-triangle-fill"), " Bootstrap failed for one or both groups: "),
+    tags$hr(class = "my-2"),
+    tags$p(class = "mb-1",
+      tags$b("What this means: "),
+      "The full-sample network/measure estimate itself failed for at least one group ",
+      "(not just some individual bootstrap resamples) — a harder failure than low-precision CIs. ",
+      "This reflects a property of that group's data, not an app error."),
+    tags$ul(class = "mb-1", lapply(lines, tags$li)),
+    tags$p(class = "mb-0 small text-muted",
+      "General remedies: increase that group's sample size, apply multiple imputation instead of pairwise/listwise deletion (Step 1), ",
+      "exclude near-constant/rare variables (Step 1 → Variable Setup), or increase EBIC gamma (Step 3) for a sparser, more stable model.")
+  )
+}
+
+# Bootstraps ONE group's data: computes the point-estimate measure(s) (via
+# `measure_fn`) on the full sample, then case-resamples (with replacement)
+# n_boot times, re-estimating the EBICglasso network and `measure_fn` on each
+# resample to build a 95% percentile CI per node per measure. Returns
+# matrices shaped nodes x measures.
+centrality_boot_group <- function(data, measure_fn, measure_names, gamma, n_boot, n_cores) {
   net0 <- tryCatch(bootnet::estimateNetwork(data, default = "EBICglasso", tuning = gamma, verbose = FALSE),
                    error = function(e) NULL)
   if (is.null(net0)) return(NULL)
-  mat0 <- as.matrix(net0$graph)
-  br0  <- tryCatch(networktools::bridge(mat0, communities = comm, useCommunities = "all", directed = FALSE),
-                   error = function(e) NULL)
-  if (is.null(br0)) return(NULL)
-  point <- sapply(BRIDGE_MEASURES, function(m) as.numeric(br0[[m]]))
+  mat0  <- as.matrix(net0$graph)
+  point <- tryCatch(measure_fn(mat0), error = function(e) NULL)
+  if (is.null(point)) return(NULL)
   if (!is.matrix(point)) point <- matrix(point, nrow = 1)  # guard against single-node edge case
-  dimnames(point) <- list(colnames(mat0), BRIDGE_MEASURES)
+  dimnames(point) <- list(colnames(mat0), measure_names)
 
   n <- nrow(data)
   run_one <- function(i) {
@@ -1736,17 +1811,17 @@ bridge_boot_group <- function(data, comm, gamma, n_boot, n_cores) {
     d_b <- data[idx, , drop = FALSE]
     tryCatch({
       net_b <- bootnet::estimateNetwork(d_b, default = "EBICglasso", tuning = gamma, verbose = FALSE)
-      br_b  <- networktools::bridge(as.matrix(net_b$graph), communities = comm, useCommunities = "all", directed = FALSE)
-      sapply(BRIDGE_MEASURES, function(m) as.numeric(br_b[[m]]))
+      out   <- measure_fn(as.matrix(net_b$graph))
+      if (!is.matrix(out)) out <- matrix(out, nrow = 1)
+      out
     }, error = function(e) NULL)
   }
 
   results <- if (n_cores > 1L && requireNamespace("parallel", quietly = TRUE)) {
     cl <- parallel::makeCluster(n_cores)
     on.exit(parallel::stopCluster(cl), add = TRUE)
-    parallel::clusterEvalQ(cl, { library(bootnet); library(networktools) })
-    parallel::clusterExport(cl, c("data", "comm", "gamma", "n"), envir = environment())
-    parallel::clusterExport(cl, "BRIDGE_MEASURES", envir = globalenv())
+    parallel::clusterEvalQ(cl, { library(bootnet) })
+    parallel::clusterExport(cl, c("data", "gamma", "n", "measure_fn"), envir = environment())
     parallel::parLapply(cl, seq_len(n_boot), run_one)
   } else {
     lapply(seq_len(n_boot), run_one)
@@ -1767,22 +1842,44 @@ bridge_boot_group <- function(data, comm, gamma, n_boot, n_cores) {
        n_ok = n_ok, n_boot = n_boot, nodes = rownames(point))
 }
 
-# Permutation test for the group difference in bridge centrality (all
-# BRIDGE_MEASURES at once): pools both groups' raw data, shuffles the group
-# assignment (preserving each group's original N) n_perm times, and
-# recomputes the bridge-measure differences under each shuffle to build a
-# per-node, per-measure null distribution — parallel to how NCT permutes
-# labels for its own global-strength / structure / edge tests. Returns
-# $diffs as an array shaped [node, measure, permutation].
-bridge_permutation_test <- function(dataA, dataB, comm, gamma, n_perm, n_cores) {
+# Bridge-specific wrapper — preserves the exact original call site
+# (bridge_boot_group(data, comm, gamma, n_boot, n_cores)) and behaviour.
+# `comm` and `BRIDGE_MEASURES` are captured as local bindings (not looked up
+# in the global environment) so the measure_fn closure serializes correctly
+# to parallel workers.
+bridge_boot_group <- function(data, comm, gamma, n_boot, n_cores) {
+  measures <- BRIDGE_MEASURES
+  measure_fn <- function(mat) {
+    br <- tryCatch(networktools::bridge(mat, communities = comm, useCommunities = "all", directed = FALSE),
+                   error = function(e) NULL)
+    if (is.null(br)) return(NULL)
+    point <- sapply(measures, function(m) as.numeric(br[[m]]))
+    if (!is.matrix(point)) point <- matrix(point, nrow = 1)
+    dimnames(point) <- list(colnames(mat), measures)
+    point
+  }
+  centrality_boot_group(data, measure_fn, measures, gamma, n_boot, n_cores)
+}
+
+# Permutation test for the group difference in ANY named numeric
+# vector-per-node measure computed by `measure_fn`: pools both groups' raw
+# data, shuffles the group assignment (preserving each group's original N)
+# n_perm times, re-estimates an EBICglasso network per shuffle, and
+# recomputes `measure_fn`'s per-node differences under each shuffle to build
+# a per-node, per-measure null distribution — parallel to how NCT permutes
+# labels for its own global-strength / structure / edge tests. `measure_fn(mat)`
+# must return either a named numeric vector (single measure) or a nodes x
+# measures numeric matrix. Returns $diffs as an array shaped
+# [node, measure, permutation].
+centrality_permutation_test <- function(dataA, dataB, measure_fn, measure_names, gamma, n_perm, n_cores) {
   nA <- nrow(dataA); nB <- nrow(dataB)
   common_cols <- intersect(colnames(dataA), colnames(dataB))
   dataA  <- dataA[, common_cols, drop = FALSE]
   dataB  <- dataB[, common_cols, drop = FALSE]
   pooled <- rbind(dataA, dataB)
   ntot   <- nA + nB
-  p      <- length(comm)
-  n_meas <- length(BRIDGE_MEASURES)
+  p      <- length(common_cols)
+  n_meas <- length(measure_names)
 
   run_one <- function(i) {
     perm_idx <- sample.int(ntot, ntot)
@@ -1791,18 +1888,19 @@ bridge_permutation_test <- function(dataA, dataB, comm, gamma, n_perm, n_cores) 
     tryCatch({
       netA <- bootnet::estimateNetwork(dA, default = "EBICglasso", tuning = gamma, verbose = FALSE)
       netB <- bootnet::estimateNetwork(dB, default = "EBICglasso", tuning = gamma, verbose = FALSE)
-      brA  <- networktools::bridge(as.matrix(netA$graph), communities = comm, useCommunities = "all", directed = FALSE)
-      brB  <- networktools::bridge(as.matrix(netB$graph), communities = comm, useCommunities = "all", directed = FALSE)
-      sapply(BRIDGE_MEASURES, function(m) as.numeric(brA[[m]]) - as.numeric(brB[[m]]))
+      mA <- measure_fn(as.matrix(netA$graph))
+      mB <- measure_fn(as.matrix(netB$graph))
+      if (!is.matrix(mA)) mA <- matrix(mA, ncol = 1)
+      if (!is.matrix(mB)) mB <- matrix(mB, ncol = 1)
+      mA - mB
     }, error = function(e) NULL)
   }
 
   results <- if (n_cores > 1L && requireNamespace("parallel", quietly = TRUE)) {
     cl <- parallel::makeCluster(n_cores)
     on.exit(parallel::stopCluster(cl), add = TRUE)
-    parallel::clusterEvalQ(cl, { library(bootnet); library(networktools) })
-    parallel::clusterExport(cl, c("pooled", "nA", "ntot", "comm", "gamma"), envir = environment())
-    parallel::clusterExport(cl, "BRIDGE_MEASURES", envir = globalenv())
+    parallel::clusterEvalQ(cl, { library(bootnet) })
+    parallel::clusterExport(cl, c("pooled", "nA", "ntot", "gamma", "measure_fn"), envir = environment())
     parallel::parLapply(cl, seq_len(n_perm), run_one)
   } else {
     lapply(seq_len(n_perm), run_one)
@@ -1812,6 +1910,22 @@ bridge_permutation_test <- function(dataA, dataB, comm, gamma, n_perm, n_cores) 
   if (length(ok) == 0) return(list(diffs = array(dim = c(p, n_meas, 0)), n_ok = 0L))
   arr <- array(unlist(ok), dim = c(p, n_meas, length(ok)))
   list(diffs = arr, n_ok = length(ok))
+}
+
+# Bridge-specific wrapper — preserves the exact original call site
+# (bridge_permutation_test(dataA, dataB, comm, gamma, n_perm, n_cores)) and
+# behaviour (all BRIDGE_MEASURES computed together per shuffle, identical
+# pooled/shuffle/recompute logic and p-value calculation as before).
+bridge_permutation_test <- function(dataA, dataB, comm, gamma, n_perm, n_cores) {
+  measures <- BRIDGE_MEASURES
+  measure_fn <- function(mat) {
+    br  <- networktools::bridge(mat, communities = comm, useCommunities = "all", directed = FALSE)
+    out <- sapply(measures, function(m) as.numeric(br[[m]]))
+    if (!is.matrix(out)) out <- matrix(out, nrow = 1)
+    dimnames(out) <- list(colnames(mat), measures)
+    out
+  }
+  centrality_permutation_test(dataA, dataB, measure_fn, measures, gamma, n_perm, n_cores)
 }
 
 nct_box <- function(title, stat, p, description) {

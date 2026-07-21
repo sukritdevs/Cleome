@@ -211,7 +211,8 @@ importServer <- function(id, rv) {
                            class = "btn-sm btn-outline-primary py-0")
             ),
             uiOutput(ns("group_defs_ui")),
-            uiOutput(ns("add_group_form"))
+            uiOutput(ns("add_group_form")),
+            uiOutput(ns("group_batch_assign_ui"))
           ),
 
           tags$hr(class = "my-2"),
@@ -408,6 +409,83 @@ importServer <- function(id, rv) {
                       width = "auto"),
           actionButton(ns("remove_group"), "Remove", class = "btn-sm btn-outline-danger")
         )
+      )
+    })
+
+    # ── Batch group assignment ────────────────────────────────────────────────
+    # Mirrors Step 7 (Communities)'s "Batch assignment" widget — a searchable
+    # checklist of variables + a target picker + one "Assign" button — so
+    # variables can be sorted into groups (used for Step 4's "colour nodes by
+    # variable group" and downstream group-based analyses) without having to
+    # open each variable's own row one at a time. Uses the exact same
+    # .vcl-wrap/.vcl-item markup and www/js/ui_helpers.js bindings as Step 7,
+    # so no new JS was needed.
+    output$group_batch_assign_ui <- renderUI({
+      req(rv$var_manifest)
+      gd <- group_defs()
+      if (length(gd) == 0) return(NULL)
+
+      vars <- names(Filter(function(v) isTRUE(v$include), rv$var_manifest))
+      if (length(vars) == 0) return(NULL)
+
+      div(
+        class = "mb-3 p-2 bg-white rounded border",
+        tags$b("Batch group assignment", class = "small d-block mb-2"),
+        layout_columns(
+          col_widths = c(6, 4, 2),
+          div(
+            class = "vcl-wrap",
+            div(
+              class = "vcl-header",
+              tags$input(
+                type = "text", class = "form-control form-control-sm vcl-search",
+                placeholder = "Search…",
+                `data-target` = ns("group_batch_vars")
+              ),
+              tags$button("All", type = "button", class = "btn btn-outline-secondary btn-sm",
+                          onclick = sprintf("vclAll('%s')", ns("group_batch_vars"))),
+              tags$button("None", type = "button", class = "btn btn-outline-secondary btn-sm",
+                          onclick = sprintf("vclNone('%s')", ns("group_batch_vars")))
+            ),
+            div(
+              class = "vcl-body", id = ns("group_batch_vars"),
+              lapply(vars, function(v) {
+                cur_grp <- rv$var_manifest[[v]]$group %||% ""
+                lbl     <- if (nchar(cur_grp) > 0) paste0(v, " [", cur_grp, "]") else v
+                tags$label(
+                  class = "vcl-item",
+                  `data-val` = v,
+                  tags$input(type = "checkbox"),
+                  tags$span(lbl, title = lbl)
+                )
+              })
+            )
+          ),
+          selectInput(ns("group_batch_target"), NULL,
+                      choices = c("— pick group —" = "",
+                                  setNames(sapply(gd, `[[`, "name"), sapply(gd, `[[`, "name")))),
+          div(class = "d-flex align-items-end pb-1",
+              actionButton(ns("do_group_batch_assign"), "Assign",
+                           class = "btn-primary btn-sm w-100"))
+        )
+      )
+    })
+
+    observeEvent(input$do_group_batch_assign, {
+      vars <- input$group_batch_vars
+      grp  <- input$group_batch_target
+      if (is.null(vars) || length(vars) == 0) {
+        showNotification("Select at least one variable.", type = "warning"); return()
+      }
+      if (is.null(grp) || grp == "") {
+        showNotification("Select a group to assign to.", type = "warning"); return()
+      }
+      vm <- rv$var_manifest
+      for (v in vars) if (!is.null(vm[[v]])) vm[[v]]$group <- grp
+      rv$var_manifest <- vm
+      showNotification(
+        paste0("Assigned ", length(vars), " variable(s) to '", grp, "'."),
+        type = "message"
       )
     })
 

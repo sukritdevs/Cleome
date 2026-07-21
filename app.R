@@ -777,6 +777,8 @@ server <- function(input, output, session) {
   importServer(        "import",  rv)
   diagnosticsServer(   "diag",    rv)
   estimationServer(    "est",     rv)
+  dagServer(           "dag",     rv)
+  batchServer(         "batch",   rv)
   visualizationServer( "viz",     rv)
   centralityServer(    "cen",     rv)
   stabilityServer(     "stab",    rv)

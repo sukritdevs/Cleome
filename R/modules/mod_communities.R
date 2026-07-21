@@ -314,7 +314,7 @@ communitiesServer <- function(id, rv) {
 
     # Export configuration
     output$dl_comm_config <- downloadHandler(
-      filename = function() paste0("community_config_", Sys.Date(), ".json"),
+      filename = function() plain_filename("Community_Configuration", "json"),
       content  = function(file) {
         config <- list(
           community_definitions = comm_defs(),

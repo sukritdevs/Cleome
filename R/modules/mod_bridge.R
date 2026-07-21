@@ -636,8 +636,6 @@ bridgeServer <- function(id, rv) {
       )
     })
 
-    outputOptions(output, "bridge_table", suspendWhenHidden = FALSE)
-
     # ── Debug ──────────────────────────────────────────────────────────────────
     output$bridge_debug <- renderText({
       br  <- bridge_result()
@@ -668,7 +666,8 @@ bridgeServer <- function(id, rv) {
         "\n",
         "input$run_bridge:      ", input$run_bridge %||% "NULL (button not rendered yet)", "\n",
         "input$bridge_measures: ", paste(input$bridge_measures %||% "NULL", collapse=","), "\n",
-        "input$bridge_normalize:", isTRUE(input$bridge_normalize %||% TRUE), "\n"
+        "input$bridge_scale_mode:", input$bridge_scale_mode %||% "z", "\n",
+        "input$bridge_scale_mode_ei:", input$bridge_scale_mode_ei %||% "z", "\n"
       )
     })
 
@@ -731,7 +730,7 @@ bridgeServer <- function(id, rv) {
     )
 
     output$dl_bridge_csv <- downloadHandler(
-      filename = function() paste0("bridge_centrality_", Sys.Date(), ".csv"),
+      filename = function() table_filename(rv, "bridge", "Bridge_Centrality", "csv"),
       content  = function(file) {
         br <- bridge_result(); req(br)
         bs_vals <- br[[ BRIDGE_SLOTS[["bridge.strength"]] ]]
