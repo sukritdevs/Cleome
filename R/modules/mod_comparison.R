@@ -1072,6 +1072,19 @@ comparisonServer <- function(id, rv) {
       unname(setNames(mem, raw)[node_cols])
     }
 
+    # Download filenames below use plain_filename()/slugify() from
+    # R/helpers/download_naming.R — descriptive names matching the KIND of
+    # comparison shown (Network Comparison, NCT Summary, Centrality/Bridge
+    # Comparison), with group labels embedded and a clear
+    # "_Standardized_Supplementary" suffix on z-scored companion figures.
+    # These are deliberately NOT given a "Figure_N_" prefix like the core
+    # single-network pipeline's downloads (Steps 3-9/DAG): a Step 10
+    # comparison can be re-run any number of times for different group
+    # pairs, so there's no single stable "Figure N" position to assign it —
+    # unlike the core pipeline, where each step has exactly one figure.
+    # (slugify() used to be defined locally here; it's now the shared
+    # slugify() so every download in the app uses identical slugging.)
+
     net_plot_params <- function() {
       list(
         vsize    = input$vsize    %||% 7,

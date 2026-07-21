@@ -559,6 +559,12 @@ ui <- page_navbar(
   ),
 
   nav_panel(
+    title = tags$span(bsicons::bs_icon("signpost-split"), " Decision Log"),
+    value = "decisionlog",
+    div(class = "container-fluid py-3", decisionlogUI("decisionlog"))
+  ),
+
+  nav_panel(
     title = tags$span(bsicons::bs_icon("book"), " Glossary"),
     value = "glossary",
     div(class = "container-fluid py-3", glossaryUI_inline())

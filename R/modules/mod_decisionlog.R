@@ -128,11 +128,59 @@
   )
 }
 
+# ── UI ────────────────────────────────────────────────────────────────────────
+
+decisionlogUI <- function(id) {
+  ns <- NS(id)
+  tagList(
+    h4("Decision Log — Methodology & Reporting-Standards Compliance", class = "mb-3"),
+
+    div(class = "small text-muted mb-2",
+        "Every substantive methodological choice you make in this session is recorded automatically ",
+        "here as a table, a flow chart, and a checklist against established reporting standards."),
+
+    navset_card_tab(
+      nav_panel(
+        "Decision Log",
+        icon = bsicons::bs_icon("list-check"),
+        uiOutput(ns("log_table_ui"))
+      ),
+      nav_panel(
+        "Decision Flow Chart",
+        icon = bsicons::bs_icon("diagram-2"),
+        uiOutput(ns("flowchart_ui"))
+      ),
+      nav_panel(
+        "Reporting-Standards Compliance",
+        icon = bsicons::bs_icon("clipboard-check"),
+        uiOutput(ns("compliance_ui"))
+      )
+    )
+  )
+}
+
 # ── Server ────────────────────────────────────────────────────────────────────
 
 decisionlogServer <- function(id, rv) {
   moduleServer(id, function(input, output, session) {
     ns <- session$ns
+
+    # ── Tab A: Decision Log table ─────────────────────────────────────────────
+    output$log_table_ui <- renderUI({
+      if (length(rv$decision_log %||% list()) == 0) {
+        return(empty_state(
+          "No decisions logged yet. As you apply a missing-data strategy, estimate a network, ",
+          "compute centrality, detect communities, run bridge analysis, bootstrap stability, or ",
+          "run a network comparison, your choices will appear here automatically."
+        ))
+      }
+      tagList(
+        div(class = "d-flex justify-content-end mb-2",
+            downloadButton(ns("dl_log_csv"), "Download Log (.csv)",
+                           class = "btn-sm btn-outline-secondary")),
+        DTOutput(ns("log_table"))
+      )
+    })
 
     output$log_table <- renderDT({
       log <- rv$decision_log %||% list()
@@ -159,6 +207,10 @@ decisionlogServer <- function(id, rv) {
         class   = "compact stripe hover"
       )
     })
+
+    # ── Tab C: Reporting-Standards Compliance ─────────────────────────────────
+    output$compliance_ui <- renderUI({
+      log <- rv$decision_log %||% list()
 
       by_step <- function(step, decision = NULL) {
         Filter(function(e) identical(e$step, step) &&
@@ -248,6 +300,8 @@ decisionlogServer <- function(id, rv) {
           citation_keys = c("van_borkulo_nct")
         )
       }
+    }
+    )
   }
   )
 }
