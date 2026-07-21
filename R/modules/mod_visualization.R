@@ -98,12 +98,16 @@ visualizationUI <- function(id) {
             icon = bsicons::bs_icon("palette-fill"),
             colourInput(ns("bg_color"), "Background:", value = "#FFFFFF"),
             pickerInput(ns("palette"), "Community palette:",
-                        choices = c("Pastel"          = "Pastel1",
-                                    "Colorblind-safe" = "Set2",
-                                    "Vivid"           = "Set1",
-                                    "Dark"            = "Dark2",
-                                    "Paired"          = "Paired"),
+                        choices = c("Pastel"                      = "Pastel1",
+                                    "Colorblind-safe (Set2, approx.)" = "Set2",
+                                    "Colorblind-safe (Okabe-Ito)"  = "okabe_ito",
+                                    "Vivid"                        = "Set1",
+                                    "Dark"                         = "Dark2",
+                                    "Paired"                       = "Paired"),
                         selected = "Pastel1"),
+            div(class = "small text-muted mb-2",
+                "\"Colorblind-safe (Okabe-Ito)\" also overrides the positive/negative
+                 edge colours below with the Okabe-Ito blue/orange pair."),
             checkboxInput(ns("high_contrast"), "High-contrast mode", value = FALSE),
             checkboxInput(ns("animate"), "Animate layout settling", value = TRUE),
             tags$hr(),
@@ -126,6 +130,107 @@ visualizationUI <- function(id) {
 }
 
 # ── Server ────────────────────────────────────────────────────────────────────
+
+# ── Palette helpers (top-level — see draw_static_network_plot()'s comment
+# below for why these were promoted out of visualizationServer) ───────────
+# Resolve n distinguishable colours for community/group coloring. When the
+# user selects "okabe_ito", use the genuinely colorblind-safe Okabe-Ito
+# palette (CB_SAFE_PALETTE, R/utils.R) instead of an RColorBrewer palette.
+resolve_group_colors <- function(pal_name, n) {
+  pal_name <- pal_name %||% "Pastel1"
+  if (identical(pal_name, "okabe_ito")) {
+    return(rep(unname(CB_SAFE_PALETTE), length.out = n))
+  }
+  tryCatch(
+    RColorBrewer::brewer.pal(max(3, n), pal_name)[seq_len(n)],
+    error = function(e) RColorBrewer::brewer.pal(max(3, n), "Pastel1")[seq_len(n)]
+  )
+}
+
+# Resolve positive/negative edge colours. When the community palette is
+# set to "okabe_ito", override the individual pos_color/neg_color pickers
+# with the Okabe-Ito blue/orange pair so edge colouring is colorblind-safe
+# too (not just node/community colouring).
+resolve_edge_colors <- function(pal_name, pos_picker, neg_picker) {
+  if (identical(pal_name %||% "Pastel1", "okabe_ito")) {
+    list(pos = unname(CB_SAFE_PALETTE["blue"]), neg = unname(CB_SAFE_PALETTE["orange"]))
+  } else {
+    list(pos = pos_picker %||% "#2ecc71", neg = neg_picker %||% "#e74c3c")
+  }
+}
+
+# Builds and draws the static/publication qgraph network plot exactly as
+# shown in Step 4's "Publication (static)" mode. Promoted to top-level (was
+# previously two nested closures — qgraph_plot()/draw_qgraph() — private to
+# visualizationServer) so mod_reporting.R's figure bundle AND the APA docx
+# export (which reuses build_report_figure_specs() as its own source of
+# truth) can call this SAME rendering logic, driven by the SAME settings
+# mirrored into rv$viz_display_settings, instead of a separately hardcoded
+# qgraph::qgraph() call with fixed defaults that silently ignored every
+# customization made in Step 4 (layout, colors, node/edge sizing,
+# thresholding, curvature, etc.) — the exact bug reported: graphing
+# parameter changes "not being reflected in the document."
+draw_static_network_plot <- function(wm, nodes, community_membership = NULL,
+                                       community_labels = NULL, community_colors = NULL,
+                                       settings = list()) {
+  s <- settings
+  wm_plot <- wm
+  wm_plot[abs(wm_plot) <= (s$edge_threshold %||% 0)] <- 0
+
+  groups <- if (!is.null(community_membership) && (s$node_color_by %||% "uniform") == "community") {
+    comm_labels <- community_labels %||%
+      paste0("Community ", seq_len(max(community_membership, na.rm = TRUE)))
+    factor(comm_labels[community_membership], levels = comm_labels)
+  } else NULL
+
+  group_colors <- if (!is.null(groups)) {
+    if (!is.null(community_colors) && !is.null(community_labels)) {
+      community_colors[levels(groups)]
+    } else {
+      resolve_group_colors(s$palette, length(levels(groups)))
+    }
+  } else NULL
+
+  layout_arg <- switch(s$layout_algo %||% "spring",
+    spring = "spring", circle = "circle", grid = "grid2", "spring"
+  )
+
+  color_arg      <- if (!is.null(groups) && !is.null(group_colors)) group_colors else (s$node_color %||% "#5B9BD5")
+  label_prop_arg <- if (isTRUE(s$label_inside)) 0.9 else 0
+
+  # qgraph uses its own unit system for vsize (% of plot area, default ~8) and
+  # esize (max edge width, default ~5). The sliders are calibrated for the
+  # interactive visNetwork view (pixel-based), so we scale down for
+  # publication output — identical scaling to the on-screen static preview.
+  vsize_scaled  <- max(2, (s$node_size %||% 30) * 0.28)
+  esize_scaled  <- max(1, (s$edge_max_width %||% 8) * 0.60)
+  lcex_scaled   <- max(0.4, (s$label_size %||% 12) / 15)
+  edge_cols     <- resolve_edge_colors(s$palette, s$pos_color, s$neg_color)
+
+  qgraph::qgraph(
+    wm_plot,
+    layout        = layout_arg,
+    labels        = nodes,
+    groups        = groups,
+    color         = color_arg,
+    vsize         = vsize_scaled,
+    border.width  = max(0.5, (s$border_width %||% 1) * 0.5),
+    label.cex     = lcex_scaled,
+    label.scale   = FALSE,
+    label.prop    = label_prop_arg,
+    posCol        = edge_cols$pos,
+    negCol        = edge_cols$neg,
+    esize         = esize_scaled,
+    edge.labels   = isTRUE(s$show_edge_labels),
+    curveAll      = (s$edge_curve %||% 0) > 0,
+    curve         = s$edge_curve %||% 0,
+    trans         = TRUE,
+    node.width    = 1,
+    node.height   = 1,
+    bg            = s$bg_color %||% "white",
+    mar           = c(3, 3, 3, 3)
+  )
+}
 
 visualizationServer <- function(id, rv) {
   moduleServer(id, function(input, output, session) {
@@ -463,10 +568,27 @@ visualizationServer <- function(id, rv) {
       draw_qgraph()
     })
 
+    # Mirrors the current Step 4 static-plot settings into rv so
+    # mod_reporting.R's figure bundle AND the APA docx export can reconstruct
+    # the EXACT plot shown here (same reasoning/pattern as mod_bridge.R /
+    # mod_centrality.R / mod_predictability.R / mod_dag.R's identical
+    # observers) — without this, every downloaded/reported network figure
+    # silently reverted to qgraph's own defaults regardless of what the user
+    # set with the Layout/Nodes/Edges/Global sliders and colour pickers.
+    observe({
+      rv$viz_display_settings <- current_viz_settings()
+    })
+
     # ── Downloads ─────────────────────────────────────────────────────────────
     dl_network_handler <- function(dpi, fmt) {
       downloadHandler(
-        filename = function() paste0("network_", Sys.Date(), ".", fmt),
+        # dpi is NA for vector formats (svg/pdf) — "300dpi"/"600dpi" only
+        # makes sense for the two raster (PNG) variants, so it's omitted
+        # from the description rather than printing a literal "NAdpi".
+        filename = function() {
+          desc <- if (is.na(dpi)) "Network_Plot" else paste0("Network_Plot_", dpi, "dpi")
+          fig_filename(rv, "network", desc, fmt)
+        },
         content  = function(file) {
           req(rv$weight_matrix)
           if (fmt == "svg") {
