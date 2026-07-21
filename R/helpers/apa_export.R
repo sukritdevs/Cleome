@@ -94,6 +94,10 @@ build_apa_methods_paragraphs <- function(rv) {
     "Psychological network analysis was employed to examine the structure of ",
     "associations among ", pvar, " variables (N = ", n, ")."
   )
+
+  # Missing data — the original generator never mentions this at all; only
+  # available via the decision log (logged in mod_import.R Step 1).
+  md <- .apa_dlog_latest(rv, "Missing Data", "Handling method")
   missing_sent <- if (!is.null(md)) {
     paste0("Missing data were handled using ", md$choice, ".",
            if (nchar(md$rationale %||% "") > 0) paste0(" ", md$rationale) else "")
@@ -235,6 +239,14 @@ build_bridge_apa_df <- function(bridge_result, node_names = NULL) {
     if (length(vals) == length(nodes)) df[[colname]] <- vapply(vals, apa_num, character(1), digits = 3)
   }
   df
+}
+
+#' Community membership table.
+build_community_apa_df <- function(membership, labels, node_names = NULL) {
+  if (is.null(membership) || is.null(labels)) return(NULL)
+  nodes <- node_names %||% paste0("V", seq_along(membership))
+  if (length(nodes) != length(membership)) nodes <- paste0("V", seq_along(membership))
+  data.frame(Node = nodes, Community = labels[membership], stringsAsFactors = FALSE)
 }
 
 #' Bootstrap edge-accuracy summary table — reuses the same CI-column-detection
@@ -581,9 +593,29 @@ build_apa_report_docx <- function(rv) {
     doc <- .apa_par(doc, para)
   }
   doc <- .apa_spacer(doc)
+
+  # ── Results — split into 3 importance-ranked sections (R/helpers/
+  # result_importance.R), rather than one flat Tables-then-Figures dump.
+  # Grounded in Burger et al. (2023)'s reporting-standards checklist: a
+  # compact main-text SUMMARY STATISTIC for several results (density, CS-
+  # coefficient, mean R², mean CI width) is treated as non-negotiable
+  # regardless of study focus, while the full table/figure behind that
+  # statistic is standard supplementary material — see
+  # result_importance.R's header comment for the full rationale and the
+  # explicit caveat that bridge/DAG/comparison results should be manually
+  # promoted to Tier 1 if they ARE the study's central research question.
+  #
+  # Table/figure NUMBERING still comes from download_naming.R's
+  # table_number_for_key()/fig_number_for_key() (the same canonical,
+  # availability-gated order used by every standalone download and the
+  # Step 11 bundle) regardless of which of the 3 sections below a given
+  # table/figure ends up displayed in — so "Table 3" always means the same
+  # content everywhere in the app, independent of importance tier.
+  cen_df   <- rv$centrality_df
   wm_df    <- build_edge_weight_apa_df(rv$weight_matrix, rv$node_names)
   boot_df  <- build_bootstrap_summary_apa_df(rv$boot_accuracy)
   cs_df    <- build_stability_cs_apa_df(rv$cs_coefficients)
+  comm_df  <- build_community_apa_df(rv$community_membership, rv$community_labels, rv$node_names)
   bridge_df <- build_bridge_apa_df(rv$bridge_result, rv$node_names)
   pred_df  <- build_predictability_apa_df(rv$r2_values)
 
@@ -714,6 +746,26 @@ build_apa_report_docx <- function(rv) {
       doc <- .apa_spacer(doc)
     }
 
+    # ── Section 3 — Other Results (most to least important) ─────────────
+    other_keys <- all_keys[tiers == 3]
+    if (length(other_keys) > 0) {
+      doc <- .apa_heading2(doc, "Other Results")
+      doc <- .apa_par(doc, paste(
+        "Additional results with no standard main-text/supplementary placement in the reporting-standards",
+        "literature for a single symptom-network analysis, ordered from most to least commonly reported",
+        "in practice. Include in the manuscript only if directly relevant to your specific research",
+        "question; each item below notes why it's placed here."
+      ))
+      for (key in c("edge_difference", "dag_bic", "dag_direction", "dag")) {
+        if (!(key %in% other_keys)) next
+        precedent_note <- result_importance_for(key)$no_precedent_note
+        if (!is.null(precedent_note)) doc <- .apa_note_par(doc, precedent_note)
+        render_table(key)
+        render_figure(key)
+      }
+      doc <- .apa_spacer(doc)
+    }
+
     if (any_figure) unlink(tmp_dir, recursive = TRUE)
   }
 
@@ -729,4 +781,3 @@ build_apa_report_docx <- function(rv) {
 
   doc
 }
-

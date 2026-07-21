@@ -626,6 +626,36 @@ estimationServer <- function(id, rv) {
           )
           # Increment estimation_id so downstream modules can detect stale results
           rv$estimation_id <- (rv$estimation_id %||% 0L) + 1L
+
+          method_label <- switch(input$method,
+            ebicglasso = sprintf("EBICglasso (gamma=%s, correlation=%s)",
+                                  input$gamma %||% "?", input$cor_type_ebic %||% "?"),
+            pcor       = sprintf("Unregularised partial correlation (threshold=%s)", input$alpha_pcor %||% "?"),
+            ising      = sprintf("Ising model (IsingFit, %s rule)", input$ising_rule %||% "AND"),
+            mgm        = sprintf("Mixed graphical model (mgm, k=%s)", input$mgm_k %||% "?"),
+            cor        = "Correlation network (unregularised, exploratory)",
+            bggm       = sprintf("Bayesian GGM (BGGM, iter=%s)", input$bggm_iter %||% "?"),
+            input$method
+          )
+          method_citations <- switch(input$method,
+            ebicglasso = c("friedman_glasso", "foygel_ebic", "epskamp_tutorial", "epskamp_bootnet"),
+            pcor       = c("williams_rast"),
+            ising      = c("van_borkulo_ising"),
+            mgm        = c("haslbeck_mgm"),
+            cor        = character(0),
+            bggm       = c("williams_bggm"),
+            character(0)
+          )
+          log_decision(
+            rv, step = "Network Estimation", decision = "Estimation method",
+            choice = paste0(method_label, if (use_pooling && !is.null(rv$mi_pooled_sd)) " — pooled across imputed datasets (Rubin's Rule 1)" else ""),
+            rationale = "Method chosen based on variable measurement level and missing-data strategy from Step 1.",
+            citation_keys = method_citations,
+            warning = if (input$method == "ebicglasso")
+              "EBICglasso can produce false positives at low N and shrinks edge weight magnitudes; bootstrap stability analysis is recommended before interpretation."
+            else NULL
+          )
+
           showNotification("Network estimated successfully!", type = "message")
         }
       })

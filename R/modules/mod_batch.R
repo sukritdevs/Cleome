@@ -451,6 +451,36 @@ batchServer <- function(id, rv) {
       n_ok  <- length(results)
       n_tot <- length(selected_presets)
 
+      if (n_ok > 0) {
+        method_label <- switch(method,
+          ebicglasso = sprintf("EBICglasso (gamma=%s, correlation=%s)",
+                                input$batch_gamma %||% "?", input$batch_cor_type_ebic %||% "?"),
+          pcor       = sprintf("Unregularised partial correlation (threshold=%s)", input$batch_alpha_pcor %||% "?"),
+          ising      = sprintf("Ising model (IsingFit, %s rule)", input$batch_ising_rule %||% "AND"),
+          mgm        = sprintf("Mixed graphical model (mgm, k=%s)", input$batch_mgm_k %||% "?"),
+          cor        = "Correlation network (unregularised, exploratory)",
+          bggm       = sprintf("Bayesian GGM (BGGM, iter=%s)", input$batch_bggm_iter %||% "?"),
+          method
+        )
+        method_citations <- switch(method,
+          ebicglasso = c("friedman_glasso", "foygel_ebic", "epskamp_tutorial", "epskamp_bootnet"),
+          pcor       = c("williams_rast"),
+          ising      = c("van_borkulo_ising"),
+          mgm        = c("haslbeck_mgm"),
+          cor        = character(0),
+          bggm       = c("williams_bggm"),
+          character(0)
+        )
+        log_decision(
+          rv, step = "Batch Estimation", decision = "Presets run",
+          choice = sprintf("%s on %d preset%s: %s",
+                            method_label, n_ok, if (n_ok == 1) "" else "s",
+                            paste(names(results), collapse = ", ")),
+          rationale = "Applies a single shared estimation method/settings across multiple saved variable-subset presets, to compare symptom subsets or scale variants from the same sample without re-running Step 3 repeatedly for each one.",
+          citation_keys = method_citations
+        )
+      }
+
       if (length(errors) > 0) {
         err_txt <- paste(sprintf("'%s' — %s", names(errors), unlist(errors)), collapse = "; ")
         showNotification(

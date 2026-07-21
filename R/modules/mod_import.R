@@ -1607,6 +1607,15 @@ importServer <- function(id, rv) {
               rv$mice_m         <- m_val
               rv$data_processed <- imp_list[[1]]
 
+              log_decision(
+                rv, step = "Missing Data", decision = "Handling method",
+                choice = sprintf("Multiple imputation (mice, %s, m=%d)",
+                                  if (base == "pmm") "PMM" else "CART", m_val),
+                rationale = "Chosen over deletion methods to reduce bias when data are plausibly MAR (see Patterns & Pre-tests tab).",
+                citation_keys = c("van_buuren_mice", "sterne_mice",
+                                   if (base == "cart") "doove_cart")
+              )
+
               showNotification(
                 sprintf("✓ mice done: %d missing → %d remaining in dataset 1 | m=%d datasets stored | proceed to Step 3.",
                         n_miss_before, n_miss_after, m_val),
@@ -1654,6 +1663,14 @@ importServer <- function(id, rv) {
             }
             rv$data_processed  <- res$ximp
             rv$missforest_oobe <- res$OOBerror
+
+            log_decision(
+              rv, step = "Missing Data", decision = "Handling method",
+              choice = sprintf("Random Forest imputation (missForest, ntree=%d, maxiter=%d)", ntree, maxiter),
+              rationale = "Non-parametric alternative to mice; handles mixed variable types and interactions without a specified imputation model.",
+              citation_keys = character(0)
+            )
+
             showNotification(
               paste0("missForest complete. OOB error: ",
                      paste(round(res$OOBerror, 4), collapse = " / "),
@@ -1672,10 +1689,30 @@ importServer <- function(id, rv) {
             df[[v]][is.na(df[[v]])] <- mean(df[[v]], na.rm = TRUE)
         }
         rv$data_processed <- df
+
+        log_decision(
+          rv, step = "Missing Data", decision = "Handling method",
+          choice = "Mean substitution",
+          rationale = NULL,
+          citation_keys = c("schafer_graham"),
+          warning = "Mean substitution attenuates correlations and underestimates variance/confidence intervals — not recommended for publication (Schafer & Graham, 2002)."
+        )
+
         showNotification("Mean substitution applied (use with caution).", type = "warning")
 
       } else {
         rv$data_processed <- rv$data
+
+        log_decision(
+          rv, step = "Missing Data", decision = "Handling method",
+          choice = if (method == "listwise") "Listwise deletion (complete cases)" else "Pairwise deletion",
+          rationale = if (method == "listwise")
+            "Complete-case analysis: valid under MCAR but reduces N."
+          else
+            "Uses all available pairs; default for EBICglasso when data are plausibly MCAR.",
+          citation_keys = c("little_rubin", "schafer_graham")
+        )
+
         showNotification(
           paste0("Strategy '", method, "' applied — pairwise/listwise handled at estimation time."),
           type = "message"

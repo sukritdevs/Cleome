@@ -726,6 +726,34 @@ comparisonServer <- function(id, rv) {
 
           incProgress(0.8, "Networks ready")
 
+          # ── Adjacency matrix correlation (network replicability) ────────────
+          # Direct Pearson correlation of the two networks' raw edge weights
+          # (lower triangle, excluding the diagonal) — distinct from the
+          # Spearman rank correlation of *centrality* profiles shown in the
+          # Centrality tab. Only meaningful when both matrices share the same
+          # node set in the same order, which "within" and "cross" guarantee
+          # by construction (multigroup/subnet may have differing variable
+          # sets, so this is skipped there).
+          if (type %in% c("within", "cross")) {
+            matA <- net_matrix_A(); matB <- net_matrix_B()
+            if (!is.null(matA) && !is.null(matB) &&
+                identical(colnames(matA), colnames(matB)) && nrow(matA) >= 2) {
+              vecA  <- matA[lower.tri(matA)]
+              vecB  <- matB[lower.tri(matB)]
+              r_adj <- suppressWarnings(stats::cor(vecA, vecB, method = "pearson"))
+              adj_cor_res(list(r = r_adj, n_edges = length(vecA)))
+
+              log_decision(
+                rv, step = "Network Comparison", decision = "Adjacency matrix correlation",
+                choice = sprintf("Pearson correlation of raw edge weights (%d unique node pairs) between %s and %s: r = %.3f",
+                                  length(vecA), label_A(), label_B(),
+                                  if (is.na(r_adj)) NA_real_ else round(r_adj, 3)),
+                rationale = "Direct correlation of the two networks' estimated edge weights (a network-replicability check), complementing NCT's invariance tests and the Spearman rank correlation of centrality profiles.",
+                citation_keys = character(0)
+              )
+            }
+          }
+
           # ── NCT (2-group only: within-sample split or cross-dataset) ────────
           if (isTRUE(input$do_nct) && type %in% c("within", "cross") &&
               requireNamespace("NetworkComparisonTest", quietly = TRUE)) {
@@ -747,6 +775,15 @@ comparisonServer <- function(id, rv) {
                 error = function(e) { showNotification(paste("NCT error:", e$message), type = "error", duration = NULL); NULL }
               )
               nct_res(res)
+
+              if (!is.null(res)) {
+                log_decision(
+                  rv, step = "Network Comparison", decision = "Comparison method",
+                  choice = "Network Comparison Test (NCT), N permutations = 1000",
+                  rationale = "Formal permutation test of global strength, network structure, and (optionally) edge-level differences, rather than visual comparison alone.",
+                  citation_keys = c("van_borkulo_nct")
+                )
+              }
             }
           }
 
@@ -1296,14 +1333,30 @@ comparisonServer <- function(id, rv) {
     # ── NCT results ───────────────────────────────────────────────────────────
     output$nct_results_ui <- renderUI({
       res <- nct_res()
+      adj <- adj_cor_res()
+
+      # Adjacency-matrix correlation is independent of NCT (it only needs the
+      # two estimated networks), so it's shown here even if NCT itself wasn't
+      # run — this box is built once and reused in both the "NCT not run" and
+      # normal branches below.
+      adj_box <- if (!is.null(adj))
+        div(class = "alert alert-light border mb-3", style = "font-size:0.85rem;",
+            tags$b("Adjacency matrix correlation (r): "),
+            tags$span(class = if (!is.na(adj$r) && abs(adj$r) >= 0.70) "text-success fw-bold" else if (!is.na(adj$r) && abs(adj$r) >= 0.40) "text-warning fw-bold" else "text-danger fw-bold",
+                      sprintf("%.3f", adj$r)),
+            tags$span(class = "text-muted ms-1",
+                      sprintf("— Pearson correlation of the %d raw edge weights (lower triangle) between the two networks, a direct network-replicability check. Complements, but is not a substitute for, the invariance tests below.", adj$n_edges))
+        ) else NULL
+
       if (!requireNamespace("NetworkComparisonTest", quietly = TRUE))
-        return(div(class = "alert alert-warning",
-                   "Install the ", tags$code("NetworkComparisonTest"), " package to run NCT."))
+        return(tagList(adj_box, div(class = "alert alert-warning",
+                   "Install the ", tags$code("NetworkComparisonTest"), " package to run NCT.")))
       if (is.null(res))
-        return(div(class = "text-muted p-3",
-                   "NCT was not run. Enable it in the Methods panel and re-run the comparison."))
+        return(tagList(adj_box, div(class = "text-muted p-3",
+                   "NCT was not run. Enable it in the Methods panel and re-run the comparison.")))
 
       tagList(
+        adj_box,
         div(class = "alert alert-light border mb-3", style = "font-size:0.85rem;",
             tags$b("How to read: "), "Each row tests a different aspect of network invariance. ",
             "Significant p-value (< .05) = observed difference is larger than expected by chance under permutation. ",
@@ -1808,43 +1861,84 @@ comparisonServer <- function(id, rv) {
       )
     }
 
+    # NOTE: matches the manuscript's Figure 11 ("Bridge Expected Influence by
+    # Group, with 95% Bootstrap Confidence Intervals") — point SHAPE encodes
+    # GROUP (circle = A, triangle = B, matching Figure 11's legend), with
+    # significance shown via an asterisk on the node label instead (so shape
+    # is available to encode group, as in the manuscript, rather than
+    # significance). Nodes are sorted by |diff| WITHIN each community first
+    # (per Figure 11's caption: "sorted by the magnitude of the observed
+    # between-group difference within each community"), not globally.
+    # input$bc_standardized toggles a z-scored supplementary companion,
+    # matching the manuscript's Figure 11 -> Supplementary Figure S4 relationship.
     draw_bridge_compare <- function() {
       s <- bridge_compare_slice()
-      ord       <- order(abs(s$diff))
-      nodes_ord <- s$labels[ord]
-      y_idx     <- seq_along(nodes_ord)
+
+      comm_idx    <- map_communities_to_nodes(s$nodes)
+      comm_labels <- rv$community_labels
+      community   <- if (!is.null(comm_idx) && !is.null(comm_labels)) {
+        ifelse(comm_idx >= 1 & comm_idx <= length(comm_labels), comm_labels[comm_idx], "Ungrouped")
+      } else rep("All nodes", length(s$nodes))
+
+      std_mode <- isTRUE(input$bc_standardized)
+      A_pt <- if (std_mode) as.numeric(scale(s$A_point)) else s$A_point
+      B_pt <- if (std_mode) as.numeric(scale(s$B_point)) else s$B_point
+      # CIs are not well-defined after standardizing to a different scale
+      # per group — the standardized view is a point-estimate-only
+      # supplementary companion, matching how the manuscript's S2-S4
+      # standardized figures drop the raw-scale CI machinery.
+      A_lo <- if (std_mode) NA_real_ else s$A_lo
+      A_hi <- if (std_mode) NA_real_ else s$A_hi
+      B_lo <- if (std_mode) NA_real_ else s$B_lo
+      B_hi <- if (std_mode) NA_real_ else s$B_hi
+
+      sig     <- !is.na(s$p_holm) & s$p_holm < 0.05
+      node_lbl <- ifelse(sig, paste0(s$labels, " *"), s$labels)
+
+      ord_df <- data.frame(Node = node_lbl, Community = community,
+                            diff = abs(A_pt - B_pt), stringsAsFactors = FALSE)
+      ord_df <- ord_df[order(ord_df$Community, ord_df$diff), ]
+      node_levels <- unique(ord_df$Node)
 
       df <- data.frame(
-        y = y_idx, Node = nodes_ord,
-        A = s$A_point[ord], A_lo = s$A_lo[ord], A_hi = s$A_hi[ord],
-        B = s$B_point[ord], B_lo = s$B_lo[ord], B_hi = s$B_hi[ord],
-        Sig = !is.na(s$p_holm[ord]) & s$p_holm[ord] < 0.05
+        Node = factor(node_lbl, levels = node_levels), Community = community,
+        A = A_pt, A_lo = A_lo, A_hi = A_hi,
+        B = B_pt, B_lo = B_lo, B_hi = B_hi
       )
-      seg_df  <- data.frame(y = df$y, x = df$A, xend = df$B)
-      # Nudge each group's marker off the shared node row so both are visible
-      # side by side rather than stacked on top of each other.
+      df <- df[order(df$Node), ]
+
+      seg_df  <- data.frame(Node = df$Node, Community = df$Community, x = df$A, xend = df$B)
       df_long <- data.frame(
-        y     = rep(df$y, 2) + rep(c(-0.15, 0.15), each = nrow(df)),
-        Group = rep(c(s$labA, s$labB), each = nrow(df)),
-        Value = c(df$A, df$B), Lo = c(df$A_lo, df$B_lo), Hi = c(df$A_hi, df$B_hi),
-        Sig   = rep(df$Sig, 2)
+        Node      = rep(df$Node, 2),
+        Community = rep(df$Community, 2),
+        Group     = rep(c(s$labA, s$labB), each = nrow(df)),
+        Value     = c(df$A, df$B), Lo = c(df$A_lo, df$B_lo), Hi = c(df$A_hi, df$B_hi)
       )
 
-      ggplot() +
-        geom_segment(data = seg_df, aes(x = x, xend = xend, y = y, yend = y),
+      x_lab <- if (std_mode) paste0(s$measure, " (standardized, z-score)") else s$measure
+      title_lab <- if (std_mode)
+        paste0(s$measure, " by Group (Standardized) — Supplementary companion")
+      else
+        paste0(s$measure, " by Group, with 95% Bootstrap Confidence Intervals")
+
+      p <- ggplot() +
+        geom_segment(data = seg_df, aes(x = x, xend = xend, y = Node, yend = Node),
                      colour = "grey70", linewidth = 0.6) +
-        geom_errorbarh(data = df_long, aes(y = y, xmin = Lo, xmax = Hi, colour = Group),
-                       height = 0.15, alpha = 0.5) +
-        geom_point(data = df_long, aes(x = Value, y = y, colour = Group, shape = Sig), size = 3) +
-        scale_y_continuous(breaks = df$y, labels = df$Node, expand = expansion(add = 0.6)) +
+        {if (!std_mode) geom_errorbarh(data = df_long, aes(y = Node, xmin = Lo, xmax = Hi, colour = Group),
+                                        height = 0.15, alpha = 0.5)} +
+        geom_point(data = df_long, aes(x = Value, y = Node, colour = Group, shape = Group), size = 3) +
         scale_colour_manual(values = setNames(c(input$cent_col_a %||% "#2980b9", input$cent_col_b %||% "#e74c3c"),
                                               c(s$labA, s$labB))) +
-        scale_shape_manual(values = c("TRUE" = 17, "FALSE" = 16), guide = "none") +
-        labs(x = s$measure, y = NULL, colour = NULL,
-             title = paste0("Bridge comparison — ", s$measure),
-             subtitle = "Triangles = Holm-significant group difference") +
+        scale_shape_manual(values = setNames(c(16, 17), c(s$labA, s$labB))) +
+        labs(x = x_lab, y = NULL, colour = "Group", shape = "Group",
+             title = title_lab,
+             subtitle = "* = Holm-significant group difference") +
         theme_minimal(base_size = input$cent_font %||% 12) +
         theme(legend.position = "top", panel.grid.minor = element_blank())
+
+      if (length(unique(df$Community)) > 1)
+        p <- p + facet_grid(rows = vars(Community), scales = "free_y", space = "free_y")
+      p
     }
 
     output$bridge_compare_plot <- renderPlot({ req(bridge_compare_res()); draw_bridge_compare() })

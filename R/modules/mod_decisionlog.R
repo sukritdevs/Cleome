@@ -350,8 +350,16 @@ decisionlogServer <- function(id, rv) {
           citation_keys = c("van_borkulo_nct")
         )
       }
-    }
-    )
-  }
-  )
+
+      tagList(
+        div(class = "alert alert-info small mt-2",
+            bsicons::bs_icon("info-circle"),
+            " This checklist reflects reporting standards proposed by Burger et al. (2023) for psychological network analysis, evaluated live against your current session state. ",
+            tags$b("Not applicable"), " means the relevant step has not been run yet in this session — that may be expected depending on your analysis plan."),
+        check1, check2, check3, check4, check5, check6
+      )
+    })
+
+  })
 }
+
