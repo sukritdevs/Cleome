@@ -1,0 +1,189 @@
+﻿#requires -Version 5.0
+<#
+    setup_and_run.ps1
+    ------------------
+    Helper script for "Setup and Run Cleome (Windows).bat".
+
+    Does everything needed to go from "freshly downloaded project folder" to
+    "app running in my browser" with no manual steps:
+      1. Finds an existing R installation, or offers to download and install
+         R automatically if none is found.
+      2. Runs install_packages.R (idempotent - only installs what's missing).
+      3. Launches the Shiny app and opens it in the default browser.
+
+    You should not normally need to run this file directly - double-click
+    "Setup and Run Cleome (Windows).bat" instead, which calls this script.
+#>
+
+$ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"   # Invoke-WebRequest is much faster with the progress bar off
+
+function Write-Banner($text) {
+    Write-Host ""
+    Write-Host ("=" * 64)
+    Write-Host "  $text"
+    Write-Host ("=" * 64)
+    Write-Host ""
+}
+
+function Pause-AndExit($code) {
+    Write-Host ""
+    Read-Host "Press Enter to close this window"
+    exit $code
+}
+
+# Always operate from the folder this script lives in (the project root),
+# regardless of where it was launched from.
+$ProjectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
+Set-Location $ProjectRoot
+
+Write-Banner "Cleome - One-Click Setup and Launch (Windows)"
+
+# --- 1. Find Rscript.exe -----------------------------------------------------
+function Find-Rscript {
+    # a) Already on PATH?
+    $cmd = Get-Command Rscript.exe -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+
+    # b) Ask the registry (how the official R installer records itself)
+    $regPaths = @(
+        "HKLM:\SOFTWARE\R-core\R",
+        "HKLM:\SOFTWARE\WOW6432Node\R-core\R",
+        "HKCU:\SOFTWARE\R-core\R"
+    )
+    foreach ($regPath in $regPaths) {
+        try {
+            if (Test-Path $regPath) {
+                $installPath = (Get-ItemProperty -Path $regPath -ErrorAction Stop).InstallPath
+                if ($installPath) {
+                    $candidate = Join-Path $installPath "bin\Rscript.exe"
+                    if (Test-Path $candidate) { return $candidate }
+                }
+                # Multiple versions can live under subkeys
+                Get-ChildItem $regPath -ErrorAction SilentlyContinue | ForEach-Object {
+                    $ip = (Get-ItemProperty -Path $_.PSPath -ErrorAction SilentlyContinue).InstallPath
+                    if ($ip) {
+                        $candidate = Join-Path $ip "bin\Rscript.exe"
+                        if (Test-Path $candidate) { return $candidate }
+                    }
+                }
+            }
+        } catch { }
+    }
+
+    # c) Fall back to scanning common install folders, newest version first
+    $roots = @("C:\Program Files\R", "C:\Program Files (x86)\R")
+    foreach ($root in $roots) {
+        if (Test-Path $root) {
+            $versions = Get-ChildItem $root -Directory -ErrorAction SilentlyContinue |
+                Sort-Object Name -Descending
+            foreach ($v in $versions) {
+                $candidate = Join-Path $v.FullName "bin\Rscript.exe"
+                if (Test-Path $candidate) { return $candidate }
+            }
+        }
+    }
+
+    return $null
+}
+
+$Rscript = Find-Rscript
+
+if (-not $Rscript) {
+    Write-Host "R was not found on this computer."
+    Write-Host ""
+    $answer = Read-Host "Download and install R automatically now? [Y/n]"
+    if ($answer -match '^[Nn]') {
+        Write-Host ""
+        Write-Host "Please install R from https://cran.r-project.org/bin/windows/base/ and then run this script again."
+        Pause-AndExit 1
+    }
+
+    Write-Host ""
+    Write-Host "Looking up the latest R release for Windows..."
+    $installerUrl = $null
+    try {
+        $releasePage = Invoke-WebRequest -UseBasicParsing -Uri "https://cran.r-project.org/bin/windows/base/release.html"
+        $match = [regex]::Match($releasePage.Content, 'href="(R-[0-9.]+-win\.exe)"')
+        if ($match.Success) {
+            $installerUrl = "https://cran.r-project.org/bin/windows/base/" + $match.Groups[1].Value
+        }
+    } catch {
+        Write-Host "  (Could not reach CRAN's release page: $($_.Exception.Message))"
+    }
+    if (-not $installerUrl) {
+        try {
+            $basePage = Invoke-WebRequest -UseBasicParsing -Uri "https://cran.r-project.org/bin/windows/base/"
+            $match = [regex]::Match($basePage.Content, 'href="(R-[0-9.]+-win\.exe)"')
+            if ($match.Success) {
+                $installerUrl = "https://cran.r-project.org/bin/windows/base/" + $match.Groups[1].Value
+            }
+        } catch {
+            Write-Host "  (Could not reach CRAN's download page: $($_.Exception.Message))"
+        }
+    }
+
+    if (-not $installerUrl) {
+        Write-Host ""
+        Write-Host "Could not automatically determine the latest R installer."
+        Write-Host "Please install R manually from https://cran.r-project.org/bin/windows/base/ and then run this script again."
+        Pause-AndExit 1
+    }
+
+    $installerPath = Join-Path $env:TEMP "R-installer.exe"
+    Write-Host "Downloading $installerUrl"
+    Write-Host "(this is about 90 MB and may take a few minutes)..."
+    try {
+        Invoke-WebRequest -UseBasicParsing -Uri $installerUrl -OutFile $installerPath
+    } catch {
+        Write-Host ""
+        Write-Host "Download failed: $($_.Exception.Message)"
+        Write-Host "Please install R manually from https://cran.r-project.org/bin/windows/base/ and then run this script again."
+        Pause-AndExit 1
+    }
+
+    Write-Host ""
+    Write-Host "Installing R. Windows may ask for administrator permission - please approve it."
+    try {
+        Start-Process -FilePath $installerPath -ArgumentList "/VERYSILENT", "/NORESTART", "/SUPPRESSMSGBOXES" -Wait -Verb RunAs
+    } catch {
+        Write-Host "Installer could not be launched: $($_.Exception.Message)"
+        Pause-AndExit 1
+    }
+
+    $Rscript = Find-Rscript
+    if (-not $Rscript) {
+        Write-Host ""
+        Write-Host "R does not appear to be installed yet. If you just approved the installer,"
+        Write-Host "it may still be finishing in the background - wait a moment and run this script again."
+        Pause-AndExit 1
+    }
+}
+
+Write-Host "Using R at: $Rscript"
+
+# --- 2. Install/refresh all required (and optional) packages ----------------
+Write-Banner "Checking packages (only missing ones will be installed)"
+Write-Host "This can take several minutes the first time - subsequent launches are fast."
+Write-Host ""
+
+& $Rscript "install_packages.R"
+if ($LASTEXITCODE -ne 0) {
+    Write-Host ""
+    Write-Host "Package installation reported an error. Scroll up to see the R output above."
+    Write-Host "You can try re-running this script - installation resumes with whatever is still missing."
+    Pause-AndExit 1
+}
+
+# --- 3. Launch the app --------------------------------------------------------
+Write-Banner "Setup complete - launching Cleome"
+Write-Host "Your web browser will open automatically."
+Write-Host "Keep this window open while you use the app."
+Write-Host "Close this window (or press Ctrl+C) to stop the app."
+Write-Host ""
+
+& $Rscript -e "shiny::runApp('app.R', launch.browser = TRUE)"
+
+Write-Host ""
+Write-Host "App closed."
+Pause-AndExit 0
