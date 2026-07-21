@@ -483,83 +483,38 @@ visualizationServer <- function(id, rv) {
     })
 
     # ── Static network (qgraph) ───────────────────────────────────────────────
-    qgraph_plot <- reactive({
-      req(rv$weight_matrix)
-      wm      <- rv$weight_matrix
-      nodes   <- rv$node_names %||% colnames(wm)
-      wm_plot <- wm
-      wm_plot[abs(wm_plot) <= (input$edge_threshold %||% 0)] <- 0
-
-      # Build groups factor with actual community names as levels
-      groups <- if (!is.null(rv$community_membership) && input$node_color_by == "community") {
-        comm_labels <- rv$community_labels %||%
-          paste0("Community ", seq_len(max(rv$community_membership, na.rm = TRUE)))
-        factor(comm_labels[rv$community_membership], levels = comm_labels)
-      } else NULL
-
-      # Compute group colors: user-defined first, then RColorBrewer fallback
-      group_colors <- if (!is.null(groups)) {
-        if (!is.null(rv$community_colors) && !is.null(rv$community_labels)) {
-          rv$community_colors[levels(groups)]
-        } else {
-          n_grps <- length(levels(groups))
-          pal_name <- input$palette %||% "Pastel1"
-          tryCatch(
-            RColorBrewer::brewer.pal(max(3, n_grps), pal_name)[seq_len(n_grps)],
-            error = function(e) RColorBrewer::brewer.pal(max(3, n_grps), "Pastel1")[seq_len(n_grps)]
-          )
-        }
-      } else NULL
-
-      layout_arg <- switch(input$layout_algo %||% "spring",
-        spring  = "spring",
-        circle  = "circle",
-        grid    = "grid2",
-        "spring"
+    # Gathers the current sidebar settings into a plain list and delegates to
+    # the top-level draw_static_network_plot() (defined above, outside this
+    # moduleServer) so this on-screen render and mod_reporting.R's figure
+    # bundle / the APA docx export are always pixel-for-pixel the same call.
+    current_viz_settings <- function() {
+      list(
+        edge_threshold  = input$edge_threshold  %||% 0,
+        node_color_by   = input$node_color_by   %||% "uniform",
+        palette         = input$palette         %||% "Pastel1",
+        layout_algo     = input$layout_algo      %||% "spring",
+        node_color      = input$node_color       %||% "#5B9BD5",
+        label_inside    = isTRUE(input$label_inside),
+        node_size       = input$node_size        %||% 30,
+        edge_max_width  = input$edge_max_width   %||% 8,
+        label_size      = input$label_size       %||% 12,
+        pos_color       = input$pos_color        %||% "#2ecc71",
+        neg_color       = input$neg_color        %||% "#e74c3c",
+        border_width    = input$border_width     %||% 1,
+        show_edge_labels = isTRUE(input$show_edge_labels),
+        edge_curve      = input$edge_curve       %||% 0,
+        bg_color        = input$bg_color         %||% "white"
       )
-
-      list(wm = wm_plot, nodes = nodes, groups = groups,
-           group_colors = group_colors, layout = layout_arg)
-    })
+    }
 
     draw_qgraph <- function() {
-      p <- qgraph_plot()
-      color_arg      <- if (!is.null(p$groups) && !is.null(p$group_colors)) {
-        p$group_colors
-      } else {
-        input$node_color %||% "#5B9BD5"
-      }
-      label_prop_arg <- if (isTRUE(input$label_inside)) 0.9 else 0
-
-      # qgraph uses its own unit system for vsize (% of plot area, default ~8) and
-      # esize (max edge width, default ~5). The sliders are calibrated for the
-      # interactive visNetwork view (pixel-based), so we scale down for publication output.
-      vsize_scaled  <- max(2, (input$node_size     %||% 30) * 0.28)
-      esize_scaled  <- max(1, (input$edge_max_width %||% 8)  * 0.60)
-      lcex_scaled   <- max(0.4, (input$label_size   %||% 12) / 15)
-
-      qgraph::qgraph(
-        p$wm,
-        layout        = p$layout,
-        labels        = p$nodes,
-        groups        = p$groups,
-        color         = color_arg,
-        vsize         = vsize_scaled,
-        border.width  = max(0.5, (input$border_width %||% 1) * 0.5),
-        label.cex     = lcex_scaled,
-        label.scale   = FALSE,
-        label.prop    = label_prop_arg,
-        posCol        = input$pos_color %||% "#2ecc71",
-        negCol        = input$neg_color %||% "#e74c3c",
-        esize         = esize_scaled,
-        edge.labels   = isTRUE(input$show_edge_labels),
-        curveAll      = input$edge_curve %||% 0 > 0,
-        curve         = input$edge_curve %||% 0,
-        trans         = TRUE,
-        node.width    = 1,
-        node.height   = 1,
-        bg            = input$bg_color %||% "white",
-        mar           = c(3, 3, 3, 3)
+      req(rv$weight_matrix)
+      draw_static_network_plot(
+        wm = rv$weight_matrix, nodes = rv$node_names %||% colnames(rv$weight_matrix),
+        community_membership = rv$community_membership,
+        community_labels     = rv$community_labels,
+        community_colors     = rv$community_colors,
+        settings = current_viz_settings()
       )
     }
 
