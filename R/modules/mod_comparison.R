@@ -450,6 +450,15 @@ comparisonServer <- function(id, rv) {
             "), computes bridge centrality per group, bootstraps each group's network to get a 95% CI per node, and runs ",
             "a permutation test (group labels shuffled, bridge-EI difference recomputed per shuffle) exactly parallel to ",
             "NCT's own approach, Holm-corrected across nodes.")),
+        if (nct_eligible) div(class = "mb-3",
+          tags$b("Standard centrality comparison", class = "small"),
+          tags$p(class = "small text-muted mb-1",
+            "The same bootstrap + permutation-test machinery as bridge centrality above, applied instead to ",
+            "Strength, Expected Influence, Betweenness, and Closeness (all four computed in one run). Bootstraps ",
+            "each group's network for a 95% CI per node per measure, then shuffles group labels to build a ",
+            "Holm-corrected p-value for the group difference — a formal difference test for standard centrality ",
+            "beyond what NCT itself reports. See ",
+            tags$a(REFS$bringmann_centrality[1], href = REFS$bringmann_centrality[2], target = "_blank"), ".")),
         div(class = "alert alert-warning", style = "font-size:0.82rem;",
             bsicons::bs_icon("exclamation-triangle-fill"), " ",
             tags$b("Important: "),
@@ -769,8 +778,10 @@ comparisonServer <- function(id, rv) {
                 bootB <- bridge_boot_group(dB, comm, gamma, nboot, nc)
 
                 if (is.null(bootA) || is.null(bootB)) {
-                  showNotification("Bridge comparison failed — could not estimate bridge centrality for one or both groups.", type = "error", duration = NULL)
+                  showNotification("Bridge comparison failed — could not estimate bridge centrality for one or both groups. See the details panel below for likely reasons.", type = "error", duration = NULL)
+                  bridge_compare_error(diagnose_group_comparison_failure(dA, dB, label_A(), label_B(), bootA, bootB))
                 } else {
+                  bridge_compare_error(NULL)
                   incProgress(0.05, sprintf("Permutation test (%d shuffles)…", nperm))
                   perm <- bridge_permutation_test(dA, dB, comm, gamma, nperm, nc)
 
@@ -803,6 +814,84 @@ comparisonServer <- function(id, rv) {
                     labA = label_A(), labB = label_B()
                   ))
                 }
+              }
+            }
+          }
+
+          # ── Standard centrality comparison (2-group only) ────────────────────
+          # Uses the same generalized bootstrap + permutation machinery as the
+          # bridge comparison above (centrality_boot_group() / centrality_
+          # permutation_test()), applied to Strength / Expected Influence /
+          # Betweenness / Closeness instead of bridge measures. Does not
+          # require networktools or a Step 7 community partition.
+          if (isTRUE(input$do_centrality_compare) && type %in% c("within", "cross")) {
+
+            nboot <- input$cc_nboot %||% 250
+            nperm <- input$cc_nperm %||% 500
+            nc    <- rv$n_cores %||% 1L
+
+            clean_cc <- function(df) { df <- df[complete.cases(df), , drop = FALSE]; df[apply(df, 1, function(r) all(is.finite(r))), , drop = FALSE] }
+            dA <- clean_cc(raw_data_A()); dB <- clean_cc(raw_data_B())
+
+            if (nrow(dA) < 20 || nrow(dB) < 20) {
+              showNotification("Centrality comparison skipped — need ≥ 20 complete cases per group.", type = "error", duration = NULL)
+            } else {
+              measure_fn_std <- function(mat) {
+                vals <- sapply(STANDARD_CENTRALITY_MEASURES, function(m) compute_centrality(mat, m))
+                if (!is.matrix(vals)) vals <- matrix(vals, nrow = 1)
+                dimnames(vals) <- list(colnames(mat), names(STANDARD_CENTRALITY_MEASURES))
+                vals
+              }
+
+              incProgress(0.85, "Bootstrapping standard centrality (group A)…")
+              bootA <- centrality_boot_group(dA, measure_fn_std, names(STANDARD_CENTRALITY_MEASURES), gamma, nboot, nc)
+              incProgress(0.05, "Bootstrapping standard centrality (group B)…")
+              bootB <- centrality_boot_group(dB, measure_fn_std, names(STANDARD_CENTRALITY_MEASURES), gamma, nboot, nc)
+
+              if (is.null(bootA) || is.null(bootB)) {
+                showNotification("Centrality comparison failed — could not estimate centrality for one or both groups. See the details panel below for likely reasons.", type = "error", duration = NULL)
+                centrality_compare_error(diagnose_group_comparison_failure(dA, dB, label_A(), label_B(), bootA, bootB))
+              } else {
+                centrality_compare_error(NULL)
+                incProgress(0.05, sprintf("Permutation test (%d shuffles)…", nperm))
+                perm <- centrality_permutation_test(dA, dB, measure_fn_std, names(STANDARD_CENTRALITY_MEASURES), gamma, nperm, nc)
+
+                nodes    <- rownames(bootA$point)
+                measures <- colnames(bootA$point)
+                obs_diff <- bootA$point - bootB$point   # nodes x measures
+
+                if (!is.null(perm) && perm$n_ok >= 20) {
+                  p_raw <- matrix(NA_real_, length(nodes), length(measures), dimnames = list(nodes, measures))
+                  for (mi in seq_along(measures)) {
+                    for (j in seq_along(nodes)) {
+                      null_j <- perm$diffs[j, mi, ]
+                      p_raw[j, mi] <- (1 + sum(abs(null_j) >= abs(obs_diff[j, mi]), na.rm = TRUE)) / (sum(!is.na(null_j)) + 1)
+                    }
+                  }
+                  p_holm <- apply(p_raw, 2, p.adjust, method = "holm")
+                  dimnames(p_holm) <- dimnames(p_raw)
+                } else {
+                  p_raw  <- matrix(NA_real_, length(nodes), length(measures), dimnames = list(nodes, measures))
+                  p_holm <- p_raw
+                  showNotification("Permutation test failed for most shuffles — centrality group-difference p-values unavailable (bootstrap CIs above are still valid).", type = "warning", duration = 10)
+                }
+
+                centrality_compare_res(list(
+                  measures = measures, nodes = nodes,
+                  labels   = get_net_labels(nodes),
+                  A = bootA, B = bootB, diff = obs_diff,
+                  p_raw = p_raw, p_holm = p_holm,
+                  n_perm_ok = if (!is.null(perm)) perm$n_ok else 0L, n_perm = nperm,
+                  labA = label_A(), labB = label_B()
+                ))
+
+                log_decision(
+                  rv, step = "Network Comparison", decision = "Standard centrality difference test",
+                  choice = sprintf("Bootstrap (%d resamples/group) + permutation test (%d shuffles) on Strength/Expected Influence/Betweenness/Closeness between %s and %s, Holm-corrected across %d nodes.",
+                                    nboot, nperm, label_A(), label_B(), length(nodes)),
+                  rationale = "Generalizes the bridge-centrality bootstrap + permutation-test machinery to standard centrality measures, giving a formal group-difference test beyond NCT's own global-strength/structure/edge tests.",
+                  citation_keys = c("bringmann_centrality", "holm_correction")
+                )
               }
             }
           }
@@ -2120,4 +2209,93 @@ compute_centrality <- function(mat, measure = "strength") {
   )
 }
 
-`%||%` <- function(a, b) if (!is.null(a) && !identical(a, "")) a else b
+# ── Custom permutation test (ad hoc node-set hypothesis) ──────────────────────
+#
+# A minimal, generic permutation-test framework for arbitrary user-defined
+# hypotheses about edge weights between two node sets in the currently
+# estimated network (e.g. "is the average within-set edge weight in an
+# anxiety-item subset different from a depression-item subset?"). This is
+# deliberately separate from the two-network comparison machinery above (NCT,
+# bridge/centrality difference tests) — it operates on a single network
+# (rv$weight_matrix) and one user-chosen partition of its nodes into two
+# (non-overlapping, not necessarily exhaustive) sets.
+
+# Computes one of the three fixed summary statistics for a given node-index
+# partition of `mat` (a square node x node weight matrix):
+#   "within"      — mean |edge weight| among all pairs within `within_set`
+#                    ("A" or "B", selecting idx_a or idx_b)
+#   "between"     — mean |edge weight| of edges connecting a Set-A node to a
+#                    Set-B node
+#   "diff_within" — (mean within-Set-A) minus (mean within-Set-B)
+compute_custom_stat <- function(mat, idx_a, idx_b, stat, within_set = "A") {
+  within_mean <- function(idx) {
+    if (length(idx) < 2) return(NA_real_)
+    sub  <- abs(mat[idx, idx, drop = FALSE])
+    vals <- sub[upper.tri(sub)]
+    if (length(vals) == 0) return(NA_real_)
+    mean(vals, na.rm = TRUE)
+  }
+  between_mean <- function(idx1, idx2) {
+    if (length(idx1) == 0 || length(idx2) == 0) return(NA_real_)
+    mean(as.vector(abs(mat[idx1, idx2, drop = FALSE])), na.rm = TRUE)
+  }
+  switch(stat,
+    within      = if (identical(within_set, "B")) within_mean(idx_b) else within_mean(idx_a),
+    between     = between_mean(idx_a, idx_b),
+    diff_within = within_mean(idx_a) - within_mean(idx_b),
+    NA_real_
+  )
+}
+
+# Human-readable label for the chosen statistic, used both in the decision
+# log entry and as the plot x-axis title.
+custom_stat_label <- function(stat, within_set = "A") {
+  switch(stat,
+    within      = sprintf("Mean edge weight within Set %s", if (identical(within_set, "B")) "B" else "A"),
+    between     = "Mean edge weight between Set A and Set B",
+    diff_within = "Difference: within-Set-A minus within-Set-B",
+    "Custom statistic"
+  )
+}
+
+# Builds the permutation null distribution for compute_custom_stat(): pools
+# the node indices belonging to Set A and Set B (nA + nB nodes total),
+# reshuffles which pooled nodes are labelled "A" vs "B" (set sizes held
+# fixed) n_perm times, and recomputes the chosen statistic on the *same*
+# observed weight matrix under each relabelling — nodes outside both sets are
+# irrelevant to every statistic offered here and so are left out of the pool
+# entirely. Returns observed stat, null distribution, and a two-sided
+# permutation p-value (proportion of null values whose deviation from the
+# null distribution's own mean is at least as large as the observed
+# deviation — appropriate here because none of the three statistics is
+# naturally centred on zero for the "within" / "between" choices).
+custom_permutation_test <- function(mat, nodes_a, nodes_b, stat, within_set = "A", n_perm = 1000) {
+  all_nodes <- colnames(mat)
+  nodes_a <- intersect(nodes_a, all_nodes)
+  nodes_b <- intersect(nodes_b, all_nodes)
+  nA <- length(nodes_a); nB <- length(nodes_b)
+
+  idx_a_obs <- match(nodes_a, all_nodes)
+  idx_b_obs <- match(nodes_b, all_nodes)
+  observed  <- compute_custom_stat(mat, idx_a_obs, idx_b_obs, stat, within_set)
+
+  pool_idx  <- c(idx_a_obs, idx_b_obs)
+  null_vals <- vapply(seq_len(n_perm), function(i) {
+    shuffled <- sample(pool_idx)
+    idx_a_p  <- shuffled[seq_len(nA)]
+    idx_b_p  <- shuffled[(nA + 1):(nA + nB)]
+    compute_custom_stat(mat, idx_a_p, idx_b_p, stat, within_set)
+  }, numeric(1))
+
+  null_center <- mean(null_vals, na.rm = TRUE)
+  dev_obs     <- abs(observed - null_center)
+  dev_null    <- abs(null_vals - null_center)
+  p_value     <- (1 + sum(dev_null >= dev_obs, na.rm = TRUE)) / (sum(!is.na(dev_null)) + 1)
+
+  list(
+    observed = observed, p_value = p_value, null_vals = null_vals,
+    stat = stat, within_set = within_set, stat_label = custom_stat_label(stat, within_set),
+    n_perm = n_perm, nA = nA, nB = nB
+  )
+}
+
