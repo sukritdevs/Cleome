@@ -203,6 +203,15 @@ centralityUI <- function(id) {
         width = 280,
         open  = TRUE,
 
+        # ── Manual trigger — mirrors Steps 5/7/9's explicit Run/Calculate
+        # button pattern rather than firing silently whenever the network
+        # changes, so it's unambiguous when centrality has (or hasn't) been
+        # computed and any error surfaces as a visible notification.
+        actionButton(ns("run_centrality"), "Calculate Centrality",
+                     class = "btn-primary w-100", icon = icon("play")),
+        uiOutput(ns("centrality_status")),
+        tags$hr(),
+
         # ── Measure selection ─────────────────────────────────────────────
         tags$b("Measures to display:"),
         checkboxGroupInput(
@@ -251,7 +260,10 @@ centralityUI <- function(id) {
             "Alphabetical"                = "alpha",
             "Original variable order"     = "none"
           ),
-          selected = "Strength"
+          # Default to original variable order — matches the classic centrality-
+          # plot style used in this researcher's published figures. Value-sorted
+          # options remain available and are not removed.
+          selected = "none"
         ),
         radioButtons(
           ns("sort_dir"), NULL,
@@ -265,11 +277,32 @@ centralityUI <- function(id) {
 
         # ── Visual controls ───────────────────────────────────────────────
         tags$b("Visual options:"),
-        checkboxInput(ns("scale_z"), "Standardise values (z-scores)", TRUE),
+        radioButtons(
+          ns("scale_mode"), "Strength/Betweenness/Closeness:",
+          choices  = c("Raw"              = "raw",
+                       "Standardised (z)" = "z",
+                       "Both (side by side)" = "both"),
+          selected = "z", inline = TRUE
+        ),
+        radioButtons(
+          ns("scale_mode_ei"), "Expected Influence (1-step & 2-step):",
+          choices  = c("Raw"              = "raw",
+                       "Standardised (z)" = "z",
+                       "Both (side by side)" = "both"),
+          selected = "z", inline = TRUE
+        ),
+        div(class = "small text-muted mb-2",
+            "These two controls are independent — you can view raw Expected
+             Influence alongside z-scored Strength, or vice versa. \"Both\"
+             adds a second panel per measure so raw and z-scored versions
+             appear side by side."),
         sliderInput(ns("axis_text"),   "Text size:",   6, 18, 11, 1),
         sliderInput(ns("point_size"),  "Point size:",  0.5, 5, 2, 0.5),
         sliderInput(ns("line_width"),  "Line width:",  0.2, 2.0, 0.7, 0.1),
-        colourInput(ns("line_colour"), "Line colour:", value = "#000000")
+        colourInput(ns("line_colour"), "Line colour:", value = "#000000"),
+        checkboxInput(ns("cb_safe"),
+                      "Colorblind-safe palette (Okabe-Ito) — overrides line colour",
+                      value = FALSE)
       ),
 
       div(

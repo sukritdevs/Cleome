@@ -314,10 +314,28 @@ bridgeServer <- function(id, rv) {
         tags$hr(),
 
         tags$b("Visual options:"),
-        checkboxInput(ns("bridge_normalize"), "Standardise values (z-scores)", value = TRUE),
+        radioButtons(
+          ns("bridge_scale_mode"), "Bridge Strength/Betweenness/Closeness:",
+          choices  = c("Raw" = "raw", "Standardised (z)" = "z",
+                       "Both (side by side)" = "both"),
+          selected = "z", inline = TRUE
+        ),
+        radioButtons(
+          ns("bridge_scale_mode_ei"), "Bridge EI (1-step & 2-step):",
+          choices  = c("Raw" = "raw", "Standardised (z)" = "z",
+                       "Both (side by side)" = "both"),
+          selected = "z", inline = TRUE
+        ),
+        div(class = "small text-muted mb-2",
+            "Independent controls — raw Bridge EI can be viewed alongside
+             z-scored Bridge Strength, or vice versa. \"Both\" adds a second
+             panel per measure so raw and z-scored versions appear side by side."),
         sliderInput(ns("bridge_text_size"), "Text size:", 6, 18, 11, 1),
         sliderInput(ns("bridge_point_size"), "Point size:", 0.5, 5, 2, 0.5),
         sliderInput(ns("bridge_line_width"), "Line width:", 0.2, 2.0, 0.7, 0.1),
+        checkboxInput(ns("bridge_cb_safe"),
+                      "Colorblind-safe palette (Okabe-Ito)",
+                      value = FALSE),
 
         tags$hr(),
 
@@ -473,79 +491,10 @@ bridgeServer <- function(id, rv) {
       })
     })
 
-    # ── Plot builder ───────────────────────────────────────────────────────────
-    # Ladder plot via patchwork: one ggplot per measure, combined side-by-side.
-    # Each panel has its own y-axis (node labels on EVERY panel).
-    build_bridge_ladder <- function(br, measures, nodes,
-                                    sort_by, sort_dir, normalize,
-                                    text_size, point_size, line_width) {
-      node_order <- bridge_node_order(
-        nodes                = nodes,
-        br                   = br,
-        sort_by              = sort_by,
-        sort_dir             = sort_dir,
-        community_membership = rv$community_membership,
-        community_labels     = rv$community_labels
-      )
-
-      panels <- lapply(measures, function(m) {
-        slot_name <- BRIDGE_SLOTS[[m]]
-        vals      <- br[[slot_name]]
-        if (is.null(vals) || !is.numeric(vals) || length(vals) == 0) return(NULL)
-
-        node_labels <- if (length(nodes) == length(vals)) nodes
-                       else if (!is.null(names(vals))) names(vals)
-                       else paste0("V", seq_along(vals))
-
-        v <- as.numeric(vals)
-        if (normalize) {
-          s <- sd(v, na.rm = TRUE)
-          v <- if (!is.na(s) && s > 0) (v - mean(v, na.rm = TRUE)) / s
-               else v - mean(v, na.rm = TRUE)
-        }
-
-        panel_df <- data.frame(Node = node_labels, Value = v,
-                               stringsAsFactors = FALSE)
-        panel_df$Node <- factor(panel_df$Node, levels = node_order)
-        panel_df <- panel_df[order(as.integer(panel_df$Node)), ]
-
-        ggplot(panel_df, aes(x = Value, y = Node, group = 1)) +
-          geom_path(colour = "black", linewidth = line_width) +
-          geom_point(colour = "black", size = point_size) +
-          geom_vline(xintercept = 0, colour = "grey55",
-                     linewidth = 0.35, linetype = "dashed") +
-          labs(x = NULL, y = NULL,
-               title = BRIDGE_STRIP_LABELS[[m]] %||% m) +
-          theme_bw(base_size = text_size) +
-          theme(
-            panel.grid.major = element_line(colour = "grey85", linewidth = 0.3),
-            panel.grid.minor = element_blank(),
-            plot.title       = element_text(face = "bold", size = text_size,
-                                            hjust = 0.5, lineheight = 0.9),
-            axis.text.y      = element_text(size = text_size - 1),
-            axis.text.x      = element_text(size = text_size - 1),
-            plot.margin      = margin(4, 8, 4, 4)
-          )
-      })
-
-      panels <- Filter(Negate(is.null), panels)
-      if (length(panels) == 0) return(NULL)
-
-      x_lab <- if (normalize) "Standardised Bridge Centrality (z-score)"
-               else "Bridge Centrality"
-
-      combined <- if (length(panels) == 1) panels[[1]]
-                  else patchwork::wrap_plots(panels, nrow = 1)
-
-      combined +
-        patchwork::plot_annotation(
-          caption = x_lab,
-          theme   = theme(
-            plot.caption = element_text(hjust = 0.5, size = text_size - 1,
-                                        colour = "grey40", margin = margin(t = 4))
-          )
-        )
-    }
+    # build_bridge_ladder() is now top-level (module-file-level), defined
+    # above bridgeUI() — promoted out of this closure so mod_reporting.R's
+    # figure bundle can actually call it (a nested/local function is not
+    # reachable from another module's file-level code).
 
     # ── renderPlot ─────────────────────────────────────────────────────────────
     output$bridge_plot <- renderPlot({
@@ -581,15 +530,19 @@ bridgeServer <- function(id, rv) {
 
       p <- tryCatch(
         build_bridge_ladder(
-          br         = br,
-          measures   = measures,
-          nodes      = nodes,
-          sort_by    = input$bridge_sort      %||% "bridge.expected.influence.1step",
-          sort_dir   = input$bridge_sort_dir  %||% "asc",
-          normalize  = isTRUE(input$bridge_normalize %||% TRUE),
-          text_size  = input$bridge_text_size  %||% 11,
-          point_size = input$bridge_point_size %||% 2,
-          line_width = input$bridge_line_width %||% 0.7
+          br           = br,
+          measures     = measures,
+          nodes        = nodes,
+          sort_by      = input$bridge_sort      %||% "bridge.expected.influence.1step",
+          sort_dir     = input$bridge_sort_dir  %||% "asc",
+          mode         = input$bridge_scale_mode     %||% "z",
+          mode_ei      = input$bridge_scale_mode_ei  %||% "z",
+          text_size    = input$bridge_text_size  %||% 11,
+          point_size   = input$bridge_point_size %||% 2,
+          line_width   = input$bridge_line_width %||% 0.7,
+          cb_safe      = isTRUE(input$bridge_cb_safe %||% FALSE),
+          community_membership = rv$community_membership,
+          community_labels     = rv$community_labels
         ),
         error = function(e) {
           plot.new()
@@ -602,12 +555,37 @@ bridgeServer <- function(id, rv) {
       if (!is.null(p)) print(p)
     },
     res    = 96,
-    height = function() {
-      n <- length(rv$node_names %||% colnames(rv$weight_matrix %||% matrix()))
-      max(420, n * 22 + 100)
-    })
+    # Fixed numeric height matching plotOutput(height="580px") in the UI —
+    # NOT height=function(){...}. A server-side dynamic height paired with a
+    # client-side FIXED plotOutput height creates a resize-message desync
+    # (the client keeps getting told to resize an img tag whose CSS height
+    # is already fixed, flooding Shiny's output-state message queue on every
+    # render); this exact bug previously broke mod_centrality.R's
+    # centrality_plot and mod_stability.R's ci_plot. Bumped from 520 to 580
+    # alongside the UI placeholder to give the shared caption (added below
+    # build_bridge_ladder()) and "Both" mode's extra panel room without
+    # clipping.
+    height = 580)
 
-    outputOptions(output, "bridge_plot", suspendWhenHidden = FALSE)
+    # Mirrors the current display settings into rv so mod_reporting.R's
+    # figure bundle can reconstruct the EXACT plot shown here instead of a
+    # separately hardcoded look (same reasoning as mod_centrality.R's
+    # identical observer).
+    observe({
+      rv$bridge_display_settings <- list(
+        measures    = c(input$bridge_measures %||%
+                           c("bridge.strength", "bridge.expected.influence.1step"),
+                         if (isTRUE(input$show_bridge_between)) "bridge.betweenness"),
+        mode        = input$bridge_scale_mode     %||% "z",
+        mode_ei     = input$bridge_scale_mode_ei  %||% "z",
+        sort_by     = input$bridge_sort      %||% "bridge.expected.influence.1step",
+        sort_dir    = input$bridge_sort_dir  %||% "asc",
+        text_size   = input$bridge_text_size  %||% 11,
+        point_size  = input$bridge_point_size %||% 2,
+        line_width  = input$bridge_line_width %||% 0.7,
+        cb_safe     = isTRUE(input$bridge_cb_safe %||% FALSE)
+      )
+    })
 
     # ── Table ──────────────────────────────────────────────────────────────────
     output$bridge_table <- renderDT({
@@ -712,12 +690,16 @@ bridgeServer <- function(id, rv) {
                  paste0("V", seq_along(br[[bs_slot]]))
       build_bridge_ladder(
         br = br, measures = measures, nodes = nodes,
-        sort_by    = input$bridge_sort      %||% "bridge.expected.influence.1step",
-        sort_dir   = input$bridge_sort_dir  %||% "asc",
-        normalize  = isTRUE(input$bridge_normalize %||% TRUE),
-        text_size  = input$bridge_text_size  %||% 11,
-        point_size = input$bridge_point_size %||% 2,
-        line_width = input$bridge_line_width %||% 0.7
+        sort_by      = input$bridge_sort      %||% "bridge.expected.influence.1step",
+        sort_dir     = input$bridge_sort_dir  %||% "asc",
+        mode         = input$bridge_scale_mode     %||% "z",
+        mode_ei      = input$bridge_scale_mode_ei  %||% "z",
+        text_size    = input$bridge_text_size  %||% 11,
+        point_size   = input$bridge_point_size %||% 2,
+        line_width   = input$bridge_line_width %||% 0.7,
+        cb_safe      = isTRUE(input$bridge_cb_safe %||% FALSE),
+        community_membership = rv$community_membership,
+        community_labels     = rv$community_labels
       )
     }
 

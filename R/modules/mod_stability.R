@@ -525,60 +525,10 @@ stabilityServer <- function(id, rv) {
       )
     })
 
-    # ── Shared CI plot function (used by renderPlot and downloadHandler) ─────
-    draw_ci_plot <- function(b, show_only_nonzero = TRUE, text_size = 10,
-                              show_point = TRUE, show_bar = TRUE, show_ci = TRUE) {
-      summ <- tryCatch(summary(b), error = function(e) NULL)
-      if (is.null(summ)) {
-        plot.new(); text(0.5, 0.5, "Bootstrap summary unavailable.", cex = 0.9); return(invisible())
-      }
-      cc       <- ci_cols(summ)
-      type_col <- intersect(c("type", "Type"), colnames(summ))[1]
-      if (!is.na(type_col))
-        summ <- summ[!is.na(summ[[type_col]]) & summ[[type_col]] == "edge", ]
-      if (nrow(summ) == 0) {
-        plot.new(); text(0.5, 0.5, "No edge data in bootstrap result.", cex = 1); return(invisible())
-      }
-      if (isTRUE(show_only_nonzero) && "mean" %in% colnames(summ))
-        summ <- summ[!is.na(summ$mean) & abs(summ$mean) > 1e-6, ]
-      if ("mean" %in% colnames(summ)) summ <- summ[order(summ$mean), ]
-
-      id_col <- intersect(c("id", "node1"), colnames(summ))[1]
-      if (!is.na(id_col)) {
-        summ$edge_label <- if ("node2" %in% colnames(summ))
-          paste(summ[[id_col]], "—", summ$node2)
-        else summ[[id_col]]
-      } else {
-        summ$edge_label <- seq_len(nrow(summ))
-      }
-      summ$edge_label <- factor(summ$edge_label, levels = unique(summ$edge_label))
-
-      p <- ggplot(summ, aes(x = .data[["mean"]], y = edge_label))
-
-      if (isTRUE(show_bar))
-        p <- p + geom_col(fill = "#bdc3c7", alpha = 0.7, width = 0.5)
-
-      p <- p +
-        geom_vline(xintercept = 0, linetype = "dashed", color = "grey30") +
-        labs(x = "Mean bootstrapped edge weight", y = NULL,
-             title = paste0("Edge accuracy — 95% CI (B = ", length(b$boots), ")")) +
-        theme_minimal(base_size = text_size) +
-        theme(axis.text.y = element_text(size = max(6, text_size - 2)),
-              plot.title  = element_text(size = text_size, face = "bold"))
-
-      if (!is.na(cc$lo) && !is.na(cc$hi)) {
-        if (isTRUE(show_ci))
-          p <- p + geom_errorbarh(
-            aes(xmin = .data[[cc$lo]], xmax = .data[[cc$hi]]),
-            height = 0.3, color = "#2c3e50", linewidth = 0.5
-          )
-        if (isTRUE(show_point))
-          p <- p +
-            geom_point(aes(color = .data[[cc$lo]] > 0 | .data[[cc$hi]] < 0), size = 1.5) +
-            scale_color_manual(values = c("TRUE" = "#27ae60", "FALSE" = "#95a5a6"), guide = "none")
-      }
-      print(p)
-    }
+    # draw_ci_plot() and ci_cols() are now top-level (module-file-level)
+    # functions, defined above stabilityUI() — promoted out of this closure
+    # so mod_reporting.R's figure bundle can call the exact same function
+    # used here instead of a separately-hardcoded re-implementation.
 
     output$ci_plot <- renderPlot({
       b <- boot_accuracy()
@@ -590,14 +540,18 @@ stabilityServer <- function(id, rv) {
         show_bar          = isTRUE(input$show_mean_bar   %||% TRUE),
         show_ci           = isTRUE(input$show_ci_bars    %||% TRUE)
       )
-    }, height = function() {
-      b <- boot_accuracy()
-      if (is.null(b)) return(500)
-      summ <- tryCatch(summary(b), error = function(e) NULL)
-      if (is.null(summ)) return(500)
-      n <- nrow(summ[!is.na(summ[["mean"]]) & abs(summ[["mean"]]) > 1e-6, , drop = FALSE])
-      max(500, n * 16 + 80)
-    })
+    },
+    # NOTE: height is a fixed number, not a function(). A server-side
+    # height=function(...) makes Shiny push a computed pixel height to the
+    # client on every render regardless of the UI-side plotOutput()
+    # placeholder — this is what caused the "unexpected state" client
+    # console flood (see mod_centrality.R's centrality_plot for the full
+    # explanation of the mechanism). A fixed height removes that
+    # resize-message channel entirely. Bumped from 950 — with many edges,
+    # a fixed height meant less vertical room per row no matter the text
+    # size slider; draw_ci_plot() now also auto-damps text size for dense
+    # networks, but a taller default canvas reduces how often that kicks in.
+    height = 1300)
 
     output$dl_ci_png <- downloadHandler(
       filename = function() fig_filename(rv, "edge_accuracy", "Edge_Accuracy_CI", "png"),
