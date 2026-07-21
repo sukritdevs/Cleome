@@ -692,10 +692,10 @@ reportingServer <- function(id, rv) {
             choices = c(
               "R replication script"      = "rscript",
               "Session/analysis file (.rds)" = "session",
-              "Exported figures (PNG/SVG)"   = "figures",
+              "Exported figures (PNG, numbered Figure 1/2/3... + caption list)" = "figures",
               "Software version manifest"    = "versions"
             ),
-            selected = c("rscript", "session", "versions")
+            selected = c("rscript", "session", "figures", "versions")
           ),
           checkboxInput(ns("include_data"), "Include raw data (check privacy first)", FALSE),
           downloadButton(ns("dl_bundle"), "Download Reproducibility Bundle (.zip)",
@@ -775,7 +775,7 @@ reportingServer <- function(id, rv) {
         " and ",
         ref(paste0("bootnet (v", bn_ver, "; Epskamp et al., 2018)"),
             "https://doi.org/10.3758/s13428-017-0862-1"),
-        " packages, implemented via the PsychoNet Studio platform."
+        " packages, implemented via Cleome, a network analysis tool."
       )
 
       refs_list <- tags$ul(
@@ -831,6 +831,48 @@ reportingServer <- function(id, rv) {
       gamma  <- p$gamma %||% 0.5
       n_boot <- 1000
 
+      # Actual missing-data strategy selected in Step 1 (see mod_import.R),
+      # not a hardcoded assumption — determines both the imputation code
+      # emitted below and whether estimateNetwork() gets a `missing=` argument.
+      missing_method <- rv$missing_method %||% "pairwise"
+
+      # pairwise/listwise are handled inline by estimateNetwork()'s own
+      # `missing=` argument; mean/mice/missForest impute a complete dataset
+      # *before* estimation (see mod_import.R's apply_missing handler and
+      # mod_estimation.R's missing_arg logic), so no `missing=` argument
+      # should be emitted for those.
+      uses_inline_missing <- missing_method %in% c("pairwise", "listwise")
+      missing_arg_value   <- if (missing_method == "listwise") "listwise" else "pairwise"
+
+      imputation_note <- switch(missing_method,
+        mean = paste0(
+          '# Missing data handled via mean substitution (Step 1) BEFORE network estimation:\n',
+          'for (v in names(df)) {\n',
+          '  if (is.numeric(df[[v]]) && any(is.na(df[[v]]))) df[[v]][is.na(df[[v]])] <- mean(df[[v]], na.rm = TRUE)\n',
+          '}\n\n'
+        ),
+        mice_pmm = paste0(
+          '# Missing data handled via multiple imputation (mice, method = "pmm") BEFORE network estimation.\n',
+          '# The network below is estimated on the first completed dataset; m datasets were generated\n',
+          '# in the app for sensitivity analysis.\n',
+          'imp <- mice::mice(df, m = ', p$mice_m %||% 5, ', method = "pmm", printFlag = FALSE)\n',
+          'df  <- mice::complete(imp, 1)\n\n'
+        ),
+        mice_cart = paste0(
+          '# Missing data handled via multiple imputation (mice, method = "cart") BEFORE network estimation.\n',
+          '# The network below is estimated on the first completed dataset; m datasets were generated\n',
+          '# in the app for sensitivity analysis.\n',
+          'imp <- mice::mice(df, m = ', p$mice_m %||% 5, ', method = "cart", printFlag = FALSE)\n',
+          'df  <- mice::complete(imp, 1)\n\n'
+        ),
+        missforest = paste0(
+          '# Missing data handled via Random Forest imputation (missForest) BEFORE network estimation.\n',
+          'imp <- missForest::missForest(df)\n',
+          'df  <- imp$ximp\n\n'
+        ),
+        ''  # pairwise / listwise -> passed inline via estimateNetwork(missing = ...)
+      )
+
       # Resolve actual variable names and labels
       raw_vars  <- if (!is.null(rv$weight_matrix)) colnames(rv$weight_matrix) else character(0)
       node_lbls <- if (!is.null(rv$node_names) && length(rv$node_names) == length(raw_vars))
@@ -857,30 +899,38 @@ reportingServer <- function(id, rv) {
       # Build method-specific estimation chunk
       estimation_chunk <- switch(method,
         ebicglasso = paste0(
+          imputation_note,
           'network <- bootnet::estimateNetwork(df,\n',
           '                default   = "EBICglasso",\n',
           '                corMethod = "cor_auto",\n',
           '                tuning    = ', gamma, ',\n',
-          '                nlambda   = ', p$nlambda %||% 100, ',\n',
-          '                missing   = "pairwise")\n',
+          '                nlambda   = ', p$nlambda %||% 100,
+          if (uses_inline_missing)
+            paste0(',\n                missing   = "', missing_arg_value, '")\n')
+          else ')\n',
           'qgraph::qgraph(network$graph, layout = "spring", labels = colnames(df))'
         ),
         pcor = paste0(
-          'network <- bootnet::estimateNetwork(df, default = "pcor", threshold = "sig")\n',
+          imputation_note,
+          'network <- bootnet::estimateNetwork(df, default = "pcor", threshold = "sig"',
+          if (uses_inline_missing) paste0(', missing = "', missing_arg_value, '"') else '',
+          ')\n',
           'qgraph::qgraph(network$graph, layout = "spring", labels = colnames(df))'
         ),
         ising = paste0(
+          imputation_note,
           'fit <- IsingFit::IsingFit(as.matrix(df), AND = TRUE, plot = FALSE)\n',
           'qgraph::qgraph(fit$weiadj, layout = "spring", labels = colnames(df))'
         ),
         paste0(
+          imputation_note,
           'network <- bootnet::estimateNetwork(df, default = "EBICglasso", tuning = 0.5)\n',
           'qgraph::qgraph(network$graph, layout = "spring", labels = colnames(df))'
         )
       )
 
       paste0(
-        "# NetworkAutomationTool — R Replication Script\n",
+        "# Cleome — R Replication Script\n",
         "# Generated: ", Sys.Date(), "\n",
         "# Analysis: ", method, " network | N = ", p$n %||% "?",
         " | p = ", p$p %||% "?", " variables\n\n",
@@ -926,7 +976,7 @@ reportingServer <- function(id, rv) {
     })
 
     output$dl_r_script <- downloadHandler(
-      filename = function() paste0("network_analysis_replication_", Sys.Date(), ".R"),
+      filename = function() plain_filename("Network_Analysis_Replication_Script", "R"),
       content  = function(file) writeLines(r_script(), file)
     )
 
@@ -977,21 +1027,21 @@ reportingServer <- function(id, rv) {
     })
 
     output$dl_cen_csv <- downloadHandler(
-      filename = function() paste0("centrality_", Sys.Date(), ".csv"),
+      filename = function() table_filename(rv, "centrality", "Centrality", "csv"),
       content  = function(file) {
         req(rv$centrality_df)
         write.csv(round(rv$centrality_df, 4), file, row.names = FALSE)
       }
     )
     output$dl_cen_xlsx <- downloadHandler(
-      filename = function() paste0("centrality_", Sys.Date(), ".xlsx"),
+      filename = function() table_filename(rv, "centrality", "Centrality", "xlsx"),
       content  = function(file) {
         req(rv$centrality_df)
         openxlsx::write.xlsx(round(rv$centrality_df, 4), file)
       }
     )
     output$dl_cen_latex <- downloadHandler(
-      filename = function() paste0("centrality_", Sys.Date(), ".tex"),
+      filename = function() table_filename(rv, "centrality", "Centrality", "tex"),
       content  = function(file) {
         req(rv$centrality_df)
         tbl <- knitr::kable(round(rv$centrality_df, 3), format = "latex", booktabs = TRUE)

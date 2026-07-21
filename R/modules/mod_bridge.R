@@ -18,6 +18,12 @@ BRIDGE_STRIP_LABELS <- list(
   "bridge.closeness"                 = "Bridge\nCloseness"
 )
 
+# Bridge Expected-Influence-family measures — these share their OWN raw/z/both
+# control (bridge_scale_mode_ei), independent of the control used for Bridge
+# Strength / Betweenness / Closeness (bridge_scale_mode).
+BRIDGE_EI_MEASURES <- c("bridge.expected.influence.1step",
+                        "bridge.expected.influence.2step")
+
 # Shared node-ordering helper (same logic as centrality module)
 bridge_node_order <- function(nodes, br, sort_by, sort_dir,
                                community_membership, community_labels) {
@@ -671,7 +677,16 @@ bridgeServer <- function(id, rv) {
       )
     })
 
-    outputOptions(output, "bridge_debug", suspendWhenHidden = FALSE)
+    # Actual rendered panel count — "Both" mode draws TWO panels (raw + z)
+    # for whichever measure(s) use it, so length(measures) alone undercounts
+    # panels whenever "Both" is active (same fix as mod_centrality.R).
+    bridge_dl_panel_count <- function(measures) {
+      sum(vapply(measures, function(m) {
+        is_ei    <- m %in% BRIDGE_EI_MEASURES
+        fam_mode <- if (is_ei) (input$bridge_scale_mode_ei %||% "z") else (input$bridge_scale_mode %||% "z")
+        if (fam_mode == "both") 2L else 1L
+      }, integer(1)))
+    }
 
     # ── Downloads ──────────────────────────────────────────────────────────────
     make_dl_plot <- function() {
@@ -703,28 +718,38 @@ bridgeServer <- function(id, rv) {
     }
 
     output$dl_bridge_png <- downloadHandler(
-      filename = function() paste0("bridge_centrality_", Sys.Date(), ".png"),
+      filename = function() fig_filename(rv, "bridge", "Bridge_Centrality", "png"),
       content  = function(file) {
         p <- make_dl_plot(); req(p)
         n  <- length(rv$node_names %||% colnames(rv$weight_matrix))
-        nm <- length(input$bridge_measures %||% 2)
+        measures <- intersect(
+          c(input$bridge_measures %||% c("bridge.strength", "bridge.expected.influence.1step"),
+            if (isTRUE(input$show_bridge_between)) "bridge.betweenness"),
+          names(BRIDGE_SLOTS)
+        )
+        nm <- max(1L, bridge_dl_panel_count(measures))
         grDevices::png(file,
                        width  = 3.5 * nm + 2,
-                       height = max(5, n * 0.25 + 1.5),
+                       height = max(5, n * 0.25 + 2.2),
                        units  = "in", res = 300)
         print(p); grDevices::dev.off()
       }
     )
 
     output$dl_bridge_svg <- downloadHandler(
-      filename = function() paste0("bridge_centrality_", Sys.Date(), ".svg"),
+      filename = function() fig_filename(rv, "bridge", "Bridge_Centrality", "svg"),
       content  = function(file) {
         p <- make_dl_plot(); req(p)
         n  <- length(rv$node_names %||% colnames(rv$weight_matrix))
-        nm <- length(input$bridge_measures %||% 2)
+        measures <- intersect(
+          c(input$bridge_measures %||% c("bridge.strength", "bridge.expected.influence.1step"),
+            if (isTRUE(input$show_bridge_between)) "bridge.betweenness"),
+          names(BRIDGE_SLOTS)
+        )
+        nm <- max(1L, bridge_dl_panel_count(measures))
         svglite::svglite(file,
                          width  = 3.5 * nm + 2,
-                         height = max(5, n * 0.25 + 1.5))
+                         height = max(5, n * 0.25 + 2.2))
         print(p); grDevices::dev.off()
       }
     )
