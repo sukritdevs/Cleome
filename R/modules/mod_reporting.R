@@ -211,9 +211,15 @@ build_report_figure_specs <- function(rv) {
   # of a separately hardcoded qgraph::qgraph() call with fixed defaults that
   # ignored every customization made in Step 4.
   if (!is.null(rv$weight_matrix)) {
+    edge_desc <- switch(rv$estimation_params$method %||% "",
+      mgm   = "mixed graphical model pairwise weights; sign shown where defined",
+      ising = "Ising model edge parameters",
+      pcor  = "partial correlations",
+      cor   = "zero-order correlations",
+      "partial correlations / regularised weights")
     specs[[length(specs) + 1]] <- list(
       key = "network", desc = "Estimated Network",
-      caption = "Estimated network structure (nodes = variables, edges = partial correlations / regularised weights).",
+      caption = sprintf("Estimated network structure (nodes = variables, edges = %s).", edge_desc),
       width = 8, height = 7,
       draw = function() {
         tryCatch(
@@ -222,6 +228,8 @@ build_report_figure_specs <- function(rv) {
             community_membership = rv$community_membership,
             community_labels     = rv$community_labels,
             community_colors     = rv$community_colors,
+            var_manifest = rv$var_manifest,
+            group_defs   = rv$group_defs,
             settings = rv$viz_display_settings %||% list()
           ),
           error = function(e) { plot.new(); text(0.5, 0.5, "Network plot unavailable.", cex = 1) }
@@ -560,62 +568,7 @@ reportingServer <- function(id, rv) {
         nav_panel(
           "Export Tables",
           icon = bsicons::bs_icon("table"),
-
-          h6("Available Tables"),
-          layout_columns(
-            col_widths = c(6, 6),
-
-            card(
-              card_header("Edge Weight Matrix"),
-              card_body(
-                uiOutput(ns("weight_matrix_preview")),
-                div(
-                  class = "d-flex gap-2 mt-2 flex-wrap",
-                  downloadButton(ns("dl_wm_csv"),   "CSV",   class = "btn-sm btn-outline-secondary"),
-                  downloadButton(ns("dl_wm_xlsx"),  "Excel", class = "btn-sm btn-outline-secondary"),
-                  downloadButton(ns("dl_wm_latex"), "LaTeX", class = "btn-sm btn-outline-secondary")
-                )
-              )
-            ),
-
-            card(
-              card_header("Centrality Indices"),
-              card_body(
-                uiOutput(ns("centrality_preview")),
-                div(
-                  class = "d-flex gap-2 mt-2",
-                  downloadButton(ns("dl_cen_csv"),   "CSV",   class = "btn-sm btn-outline-secondary"),
-                  downloadButton(ns("dl_cen_xlsx"),  "Excel", class = "btn-sm btn-outline-secondary"),
-                  downloadButton(ns("dl_cen_latex"), "LaTeX", class = "btn-sm btn-outline-secondary")
-                )
-              )
-            )
-          ),
-
-          if (!is.null(rv$bridge_result)) {
-            card(
-              class = "mt-3",
-              card_header("Bridge Centrality"),
-              card_body(
-                div(class = "small text-muted mb-2", "Bridge centrality indices, ready for export."),
-                div(
-                  class = "d-flex gap-2 mt-2",
-                  downloadButton(ns("dl_bridge_latex"), "LaTeX", class = "btn-sm btn-outline-secondary")
-                )
-              )
-            )
-          },
-
-          if (!is.null(rv$boot_accuracy)) {
-            card(
-              class = "mt-3",
-              card_header("Bootstrap CI Table (Edges)"),
-              card_body(
-                downloadButton(ns("dl_boot_csv"), "Download Bootstrap CIs (.csv)",
-                               class = "btn-sm btn-outline-secondary")
-              )
-            )
-          }
+          uiOutput(ns("export_tables_ui"))
         ),
 
         # ── Full report ───────────────────────────────────────────────────────

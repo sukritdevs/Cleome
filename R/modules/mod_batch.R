@@ -884,20 +884,12 @@ batchServer <- function(id, rv) {
         }
 
         if (!is.null(entry$bridge)) {
-          body_items <- c(body_items, list(div(
-            class = "mb-3",
-            tags$b("Bridge"),
-            div(class = "small text-muted",
-                entry$bridge_note %||%
-                  sprintf("%d communities (%s).", length(entry$bridge$labels),
-                          if (identical(input$batch_comm_method, "step7")) "Step 7" else (input$batch_comm_algo %||% "walktrap"))),
-            plotOutput(ns(paste0("bf_bridge_", safe)), height = "320px")
-          )))
-        } else if ("bridge" %in% (input$batch_extra %||% character(0))) {
-          body_items <- c(body_items, list(div(
-            class = "small text-muted mb-3",
-            entry$bridge_note %||% "Bridge skipped — fewer than 2 communities were detected for this preset."
-          )))
+          add(div(class = "mb-4", tags$b("Bridge"),
+                  div(class = "small text-muted",
+                      entry$bridge_note %||% sprintf("%d communities.", length(entry$bridge$labels))),
+                  plotOutput(ns(paste0("bf_bridge_", safe)), height = sprintf("%dpx", h_ladder(n_nodes)))))
+        } else if ("bridge" %in% extras) {
+          add(div(class = "small text-muted mb-3", entry$bridge_note %||% "Bridge skipped: fewer than 2 communities were found for this preset."))
         }
 
         if (!is.null(entry$predictability)) {

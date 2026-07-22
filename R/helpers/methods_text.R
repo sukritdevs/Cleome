@@ -1,0 +1,83 @@
+.mt_list <- function(x) {
+  x <- x[nzchar(x)]
+  if (length(x) <= 1) return(paste(x, collapse = ""))
+  paste0(paste(x[-length(x)], collapse = ", "), " and ", x[length(x)])
+}
+
+methods_sections <- function(rv) {
+  p   <- rv$estimation_params %||% list()
+  ap  <- rv$analysis_params %||% list()
+  net <- !is.null(rv$weight_matrix) && !is.null(rv$network_object)
+  secs <- list()
+  add <- function(heading, text, keys = character(0)) {
+    if (is.null(text) || !nzchar(text)) return(invisible())
+    secs[[length(secs) + 1]] <<- list(heading = heading, text = text, keys = keys)
+  }
+
+  # ── Sample and variables ────────────────────────────────────────────────────
+  n <- p$n %||% (if (!is.null(rv$data)) nrow(rv$data) else NA)
+  pv <- p$p %||% (if (net) ncol(rv$weight_matrix) else NA)
+  if (!is.null(miss) && !is.null(rv$data)) add("Missing data", trimws(miss), c("little_rubin", "van_buuren_mice", "doove_cart"))
+
+  # ── Communities and bridge ──────────────────────────────────────────────────
+  if (net && !is.null(rv$community_membership)) {
+    k <- length(unique(rv$community_membership)); src <- rv$community_source %||% "manual"
+    cp <- ap$communities %||% list()
+    alg <- switch(as.character(src),
+      manual = "Communities were defined a priori from theory and the questionnaire structure.",
+      walktrap = sprintf("Communities were detected with the walktrap algorithm (%s random-walk steps; Pons & Latapy, 2005).", cp$walktrap_steps %||% 4),
+      louvain = "Communities were detected with the Louvain algorithm (Blondel et al., 2008), taking the modal solution over repeated runs.",
+      leiden = sprintf("Communities were detected with the Leiden algorithm (resolution = %s; Traag et al., 2019).", cp$leiden_res %||% 1),
+      infomap = "Communities were detected with the Infomap algorithm (Rosvall & Bergstrom, 2008).",
+      spinglass = "Communities were detected with the spinglass algorithm.",
+      ega = "Communities (dimensions) were identified with Exploratory Graph Analysis (Golino & Epskamp, 2017).",
+      sprintf("Communities were determined using %s.", src))
+    add("Community structure", sprintf("%s This yielded %d communit%s: %s.", alg, k, if (k == 1) "y" else "ies", .mt_list(rv$community_labels)),
+        c("pons_walktrap", "blondel_louvain", "traag_leiden", "rosvall_infomap", "golino_ega"))
+  }
+  if (net && !is.null(rv$bridge_result)) {
+    bs <- rv$bridge_display_settings %||% list()
+    add("Bridge centrality",
+        sprintf("Bridge centrality (bridge strength, bridge expected influence for 1 and 2 steps, and, where reported, bridge betweenness and closeness) was computed with the networktools package (Jones, Ma, & McNally, 2021) to identify nodes connecting the communities. Scores were shown as %s.",
+                switch(bs$mode_ei %||% "both", raw = "raw scores", z = "z-standardised scores", "both raw and z-standardised scores")),
+        c("jones_bridge", "jones_networktools", "burger_reporting_standards"))
+  }
+
+  # ── Predictability ──────────────────────────────────────────────────────────
+  if (net && !is.null(rv$r2_values)) {
+    r2 <- rv$r2_values
+    add("Predictability",
+        sprintf("Node predictability, the proportion of each node's variance explained by all of its neighbours, was computed with the mgm package (Haslbeck & Waldorp, 2020). Mean predictability was %.2f (range %.2f–%.2f) (Haslbeck & Fried, 2017).",
+                mean(r2, na.rm = TRUE), min(r2, na.rm = TRUE), max(r2, na.rm = TRUE)),
+        c("haslbeck_predictability", "haslbeck_pred_method", "haslbeck_mgm"))
+  }
+
+  # ── Accuracy and stability ──────────────────────────────────────────────────
+  b_acc  <- tryCatch(length(rv$boot_accuracy$boots), error = function(e) 0L)
+  b_stab <- tryCatch(length(rv$boot_stability$boots), error = function(e) 0L)
+
+  # ── Comparison ──────────────────────────────────────────────────────────────
+  cmp <- ap$comparison
+  if (!is.null(ap$relimp)) {
+    add("Relative importance network", sprintf("A relative importance network (LMG metric; Grömping, 2006) was estimated for %d variables to show how the explained variance of each variable is distributed across the others (cf. Robinaugh et al., 2014).", length(ap$relimp$vars)),
+        c("groemping_relaimpo", "robinaugh_2014_relimp"))
+  }
+  if (!is.null(ap$batch)) {
+    b <- ap$batch
+    add("Batch estimation", sprintf("Networks for %d variable subsets (%s) were estimated with the same method and settings so that the subsets could be compared.", length(b$presets), .mt_list(b$presets)), character(0))
+  }
+
+  # ── Software ────────────────────────────────────────────────────────────────
+  pk <- c(qgraph = "qgraph", bootnet = "bootnet")
+  if (!is.null(rv$bridge_result)) pk <- c(pk, networktools = "networktools")
+  if (!is.null(rv$r2_values) || identical(p$method, "mgm") || !is.null(ap$moderation)) pk <- c(pk, mgm = "mgm")
+  if (!is.null(ap$comparison)) pk <- c(pk, NetworkComparisonTest = "NetworkComparisonTest")
+  if (!is.null(rv$dag_object)) pk <- c(pk, if (identical(rv$dag_method, "pc")) c(pcalg = "pcalg") else c(bnlearn = "bnlearn"))
+  vtxt <- .mt_list(sprintf("%s (v%s)", names(pk), vers[names(pk)]))
+  add("Software and reproducibility",
+      sprintf("All analyses were run in R (v%s; R Core Team) using %s, through Cleome, a point-and-click interface to these packages. Bootstrap and permutation procedures used a fixed random seed, and a replication script that reproduces every reported analysis is available.",
+              paste(R.version$major, R.version$minor, sep = "."), vtxt),
+      c("epskamp_qgraph", "epskamp_bootnet"))
+
+  secs
+}
