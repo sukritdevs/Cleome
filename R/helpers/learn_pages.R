@@ -280,3 +280,13 @@ glossaryUI_inline <- function() {
   if (is.null(ref)) return(NULL)
   tags$li(if (is.na(ref[2])) tags$span(ref[1]) else tags$a(ref[1], href = ref[2], target = "_blank", rel = "noopener"))
 }
+
+.ref_card <- function(title, keys) {
+  keys <- intersect(keys, names(REFS))
+  if (length(keys) == 0) return(NULL)
+  card(
+    class = "mt-3",
+    card_header(tags$b(title)),
+    card_body(tags$ul(lapply(keys, .ref_li)))
+  )
+}

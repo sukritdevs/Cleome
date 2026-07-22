@@ -50,6 +50,47 @@ batch_centrality_table <- function(results, measure = "Strength", scale = c("raw
   out
 }
 
+# ── NCT ──────────────────────────────────────────────────────────────────────
+
+nct_clean <- function(df) {
+  df <- df[complete.cases(df), , drop = FALSE]
+  df[apply(df, 1, function(r) all(is.finite(r))), , drop = FALSE]
+}
+
+#' Split a data frame into two groups for NCT.
+#'   mode "random": random split-half (a robustness / replicability check, see note below)
+#'   mode "column": rows split by `group_vec` (same length as df); `level_a`/`level_b`
+#'                  choose the two levels, defaulting to the two most frequent.
+#' Returns list(d1, d2, label1, label2, n1, n2) or list(error = "...").
+nct_prepare_groups <- function(df, mode = c("random", "column"), group_vec = NULL,
+                               level_a = NULL, level_b = NULL, seed = NULL) {
+  mode <- match.arg(mode)
+  if (mode == "random") {
+    df <- nct_clean(df)
+    if (nrow(df) < 20) return(list(error = "Fewer than 20 complete cases are available for a random split-half."))
+    if (!is.null(seed)) set.seed(seed)
+    idx  <- sample(seq_len(nrow(df)))
+    half <- floor(nrow(df) / 2)
+    d1 <- df[idx[seq_len(half)], , drop = FALSE]
+    d2 <- df[idx[(half + 1):nrow(df)], , drop = FALSE]
+    return(list(d1 = d1, d2 = d2, label1 = "Random half 1", label2 = "Random half 2", n1 = nrow(d1), n2 = nrow(d2)))
+  }
+  if (is.null(group_vec) || length(group_vec) != nrow(df))
+    return(list(error = "The grouping column does not match this data (different number of rows)."))
+  ok  <- complete.cases(df) & !is.na(group_vec)
+  d   <- df[ok, , drop = FALSE]; g <- as.character(group_vec[ok])
+  fin <- apply(d, 1, function(r) all(is.finite(r)))
+  d <- d[fin, , drop = FALSE]; g <- g[fin]
+  tab <- sort(table(g), decreasing = TRUE)
+  if (length(tab) < 2) return(list(error = sprintf("The grouping column has only %d level among complete cases (need 2).", length(tab))))
+  lv <- c(level_a, level_b)
+  if (length(lv) != 2 || !all(lv %in% names(tab)) || lv[1] == lv[2]) lv <- names(tab)[1:2]
+  d1 <- d[g == lv[1], , drop = FALSE]; d2 <- d[g == lv[2], , drop = FALSE]
+  if (nrow(d1) < 10 || nrow(d2) < 10)
+    return(list(error = sprintf("Fewer than 10 complete cases in a group ('%s': n = %d, '%s': n = %d).", lv[1], nrow(d1), lv[2], nrow(d2))))
+  list(d1 = d1, d2 = d2, label1 = lv[1], label2 = lv[2], n1 = nrow(d1), n2 = nrow(d2))
+}
+
 #' Edge-level NCT results (Holm-adjusted p by default).
 nct_edge_table <- function(res, labels = NULL) {
   ep <- res$einv.pvals

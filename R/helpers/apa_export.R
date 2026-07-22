@@ -696,8 +696,15 @@ build_apa_report_docx <- function(rv) {
     }
 
     all_keys <- union(names(table_defs), names(fig_by_key))
-    tiers    <- setNames(vapply(all_keys, function(k) result_importance_for(k)$tier %||% 3L, integer(1)), all_keys)
-    has_stat <- setNames(vapply(all_keys, function(k) !is.null(result_importance_for(k)$main_text_stat), logical(1)), all_keys)
+    # as.integer() below: result_importance_for()$tier values (and the 3L
+    # fallback) are correct in VALUE but RESULT_IMPORTANCE_BURGER2023's own
+    # `tier = 1`/`2`/`3` entries in result_importance.R are bare numeric
+    # literals (type double, not integer, since R only treats a literal as
+    # integer when suffixed `1L`) — vapply(FUN.VALUE = integer(1)) enforces
+    # strict typing and errored on that double with "values must be type
+    # 'integer', but FUN(X[[1]]) result is type 'double'" on every export.
+    tiers    <- setNames(vapply(all_keys, function(k) as.integer(result_importance_for(k, importance_overrides)$tier %||% 3L), integer(1)), all_keys)
+    has_stat <- setNames(vapply(all_keys, function(k) !is.null(result_importance_for(k, importance_overrides)$main_text_stat), logical(1)), all_keys)
 
     # ── Section 1 — Main Text (essential results) ───────────────────────
     tier1_keys <- all_keys[tiers == 1]

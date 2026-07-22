@@ -36,31 +36,37 @@ batchServer <- function(id, rv) {
 
     make_safe_id <- function(x) gsub("[^A-Za-z0-9]", "_", x)
 
-    # Populate the NCT grouping-column picker from whatever data is loaded —
-    # deliberately NOT restricted to the network/included variables, since a
-    # real grouping split (gender, site, condition) is very often a
-    # demographic column that was never meant to be a network node.
-    observe({
+    # Columns that can define NCT groups: a real grouping split (gender, site,
+    # condition) is very often a demographic column that is not a network node,
+    # so this is deliberately not restricted to the included variables.
+    nct_candidate_cols <- reactive({
       df_src <- rv$data_processed %||% rv$data
       req(df_src)
-      cand <- names(df_src)[sapply(df_src, function(x) {
-        nu <- length(unique(stats::na.omit(x)))
-        nu >= 2 && nu <= 10
-      })]
-      updateSelectInput(session, "batch_nct_group_col",
-                         choices = cand, selected = if (length(cand) > 0) cand[1] else character(0))
+      names(df_src)[vapply(df_src, function(x) {
+        nu <- length(unique(stats::na.omit(x))); nu >= 2 && nu <= 10
+      }, logical(1))]
+    })
+
+    output$batch_nct_levels_ui <- renderUI({
+      df_src <- rv$data_processed %||% rv$data
+      col <- input$batch_nct_group_col
+      req(df_src, col, col %in% names(df_src))
+      tab <- sort(table(df_src[[col]]), decreasing = TRUE)
+      lv  <- names(tab)
+      ch  <- setNames(lv, sprintf("%s (n = %d)", lv, as.integer(tab)))
+      layout_columns(
+        col_widths = c(6, 6),
+        selectInput(ns("batch_nct_level_a"), "Group A:", choices = ch, selected = lv[1]),
+        selectInput(ns("batch_nct_level_b"), "Group B:", choices = ch, selected = lv[min(2, length(lv))])
+      )
     })
 
     # ── Gate + main body ──────────────────────────────────────────────────────
-    # Gate on rv$data (set immediately on upload) as well as rv$data_processed
-    # (only set once a missing-data strategy is explicitly applied in Step 1)
-    # — same fallback the run_batch observer below uses, so this doesn't
-    # incorrectly block users who haven't run a missing-data step yet.
     output$batch_body <- renderUI({
       if (is.null(rv$data) && is.null(rv$data_processed)) {
         return(div(class = "alert alert-info",
                     bsicons::bs_icon("info-circle"),
-                    " Please import data in Step 1 before running batch estimation."))
+                    " Please import data in Import before running batch estimation."))
       }
 
       n_presets <- length(rv$variable_presets %||% list())
@@ -75,20 +81,24 @@ batchServer <- function(id, rv) {
           tags$p(class = "mb-0",
                  "Go to ",
                  tags$a(
-                   href = "#", "Step 1 — Import",
-                   onclick = sprintf(
-                     "Shiny.setInputValue('pn_navigate_to', 'import', {priority:'event'}); return false;"
-                   )
+                   href = "#", "the Import page",
+                   onclick = "Cleome.go('import'); return false;"
                  ),
                  " and save a few variable presets (e.g. 'Anxiety items', 'Depression items', 'Full scale') first.")
         ))
       }
 
+      dag_methods <- c(
+        if (requireNamespace("bnlearn", quietly = TRUE)) c("Hill-climbing (score-based)" = "hc"),
+        if (requireNamespace("pcalg", quietly = TRUE))   c("PC algorithm (constraint-based)" = "pc")
+      )
+      cols <- tryCatch(nct_candidate_cols(), error = function(e) character(0))
+
       tagList(
         layout_columns(
           col_widths = c(4, 8),
 
-          # ── Left column: presets + method ───────────────────────────────────
+          # ── Left column: presets + method + extra analyses ──────────────────
           tagList(
             card(
               style = "overflow: visible;",
@@ -183,14 +193,13 @@ batchServer <- function(id, rv) {
 
                 # ── Bridge / community options ──────────────────────────────────
                 conditionalPanel(
-                  condition = sprintf("input['%s'] && input['%s'].includes('bridge')",
-                                       ns("batch_extra"), ns("batch_extra")),
+                  condition = sprintf("input['%s'] && input['%s'].includes('bridge')", ns("batch_extra"), ns("batch_extra")),
                   tags$hr(),
                   tags$b("Bridge / community options", class = "small"),
                   radioButtons(
                     ns("batch_comm_method"), "Community assignment:",
                     choices = c("Auto-detect per preset" = "auto",
-                                "Reuse Step 7 community assignment" = "step7"),
+                                "Reuse the Communities page assignment" = "step7"),
                     selected = "auto"
                   ),
                   conditionalPanel(
@@ -205,32 +214,92 @@ batchServer <- function(id, rv) {
                     )
                   ),
                   div(class = "small text-muted",
-                      "\"Reuse Step 7\" applies whatever community structure is currently set in Step 7 — ",
-                      "manual/theory-driven (e.g. a priori symptom clusters) or algorithmic — to every preset, ",
-                      "matched by variable name. A preset falls back to auto-detection (with a note) if Step 7 ",
-                      "hasn't been run yet or doesn't cover all of that preset's variables.")
+                      "\"Reuse\" applies the community structure currently set on the Communities page (manual or algorithmic) to every preset, ",
+                      "matched by variable name. A preset falls back to auto-detection if that page has not been run ",
+                      "or does not cover all of the preset's variables.")
+                ),
+
+                # ── DAG options ─────────────────────────────────────────────────
+                conditionalPanel(
+                  condition = sprintf("input['%s'] && input['%s'].includes('dag')", ns("batch_extra"), ns("batch_extra")),
+                  tags$hr(),
+                  tags$b("Directed graph (DAG) options", class = "small"),
+                  if (length(dag_methods) == 0) div(class = "alert alert-warning small py-2 mt-1",
+                    "DAG estimation needs the bnlearn (hill-climbing) or pcalg (PC algorithm) package, and neither is installed.")
+                  else tagList(
+                    selectInput(ns("batch_dag_method"), "Algorithm:", choices = dag_methods, selected = dag_methods[[1]]),
+                    conditionalPanel(
+                      condition = sprintf("input['%s'] == 'hc'", ns("batch_dag_method")),
+                      radioButtons(ns("batch_dag_mode"), "Fitting procedure:",
+                                   choices = c("Bootstrap-averaged (recommended)" = "bootstrap", "Single fit (fast, exploratory)" = "single"),
+                                   selected = "bootstrap"),
+                      conditionalPanel(
+                        condition = sprintf("input['%s'] == 'bootstrap'", ns("batch_dag_mode")),
+                        numericInput(ns("batch_dag_nboot"), "Bootstrap resamples (R):", value = 500, min = 100, max = 10000, step = 100),
+                        radioButtons(ns("batch_dag_thr_mode"), "Edge-retention threshold:",
+                                     choices = c("Automatic (Scutari & Nagarajan)" = "auto", "Manual" = "manual"), selected = "auto"),
+                        conditionalPanel(
+                          condition = sprintf("input['%s'] == 'manual'", ns("batch_dag_thr_mode")),
+                          numericInput(ns("batch_dag_thr"), "Retain arcs appearing in at least:", value = 0.85, min = 0.5, max = 1, step = 0.05)
+                        )
+                      ),
+                      selectInput(ns("batch_dag_score"), "Score function:",
+                                  choices = c("BIC — Gaussian (recommended)" = "bic-g", "AIC — Gaussian" = "aic-g",
+                                              "Log-likelihood — Gaussian" = "loglik-g", "Bayesian Gaussian equivalent (BGe)" = "bge")),
+                      layout_columns(
+                        col_widths = c(6, 6),
+                        numericInput(ns("batch_dag_restart"), "Random restarts:", value = 50, min = 0, step = 10),
+                        numericInput(ns("batch_dag_perturb"), "Perturbations:", value = 100, min = 0, step = 10)
+                      )
+                    ),
+                    conditionalPanel(
+                      condition = sprintf("input['%s'] == 'pc'", ns("batch_dag_method")),
+                      numericInput(ns("batch_dag_alpha"), "Significance level (alpha):", value = 0.05, min = 0.001, max = 0.2, step = 0.005)
+                    ),
+                    checkboxInput(ns("batch_dag_npn"), "Nonparanormal transformation first (recommended for non-normal data)", FALSE),
+                    div(class = "small text-muted", "DAG estimation is slow with many resamples. See the Directed (DAG) page for what each setting means.")
+                  )
                 ),
 
                 # ── NCT options ────────────────────────────────────────────────
                 conditionalPanel(
-                  condition = sprintf("input['%s'] && input['%s'].includes('nct')",
-                                       ns("batch_extra"), ns("batch_extra")),
+                  condition = sprintf("input['%s'] && input['%s'].includes('nct')", ns("batch_extra"), ns("batch_extra")),
                   tags$hr(),
-                  tags$b("NCT options", class = "small"),
+                  tags$b("Network Comparison Test (NCT) options", class = "small"),
                   radioButtons(
-                    ns("batch_nct_mode"), "Grouping:",
-                    choices = c("Random 50/50 split (per-preset robustness check)" = "random",
-                                "Split by a data column (e.g. gender, site, condition)" = "column"),
-                    selected = "random"
+                    ns("batch_nct_mode"), "Groups to compare:",
+                    choices = c("Split by a data column (e.g. gender, site, condition)" = "column",
+                                "Random split-half (replicability check)" = "random"),
+                    selected = "column"
                   ),
                   conditionalPanel(
                     condition = sprintf("input['%s'] == 'column'", ns("batch_nct_mode")),
-                    selectInput(ns("batch_nct_group_col"), "Grouping column:", choices = NULL),
-                    div(class = "small text-muted",
-                        "Only columns with 2–10 distinct values are listed. The column doesn't need to be one of ",
-                        "the network variables — e.g. a demographic column like gender or site works, and NCT will ",
-                        "compare each preset's network structure between the two most common levels of that column.")
-                  )
+                    if (length(cols) == 0) div(class = "alert alert-warning small py-2",
+                      "No column with 2 to 10 distinct values was found, so there is nothing to split by. Use the random split-half instead.")
+                    else tagList(
+                      selectInput(ns("batch_nct_group_col"), "Grouping column:", choices = cols, selected = cols[1]),
+                      uiOutput(ns("batch_nct_levels_ui")),
+                      div(class = "small text-muted",
+                          "Only columns with 2 to 10 distinct values are listed. The column does not need to be one of the network variables. ",
+                          "Each preset's network is compared between Group A and Group B.")
+                    )
+                  ),
+                  conditionalPanel(
+                    condition = sprintf("input['%s'] == 'random'", ns("batch_nct_mode")),
+                    div(class = "alert alert-info small py-2", bsicons::bs_icon("info-circle"), " ", NCT_RANDOM_SPLIT_NOTE)
+                  ),
+                  numericInput(ns("batch_nct_iter"), "Permutations:", value = 1000, min = 100, max = 10000, step = 100),
+                  checkboxInput(ns("batch_nct_edges"), "Test individual edges", TRUE),
+                  checkboxInput(ns("batch_nct_cent"), "Test centrality invariance", FALSE),
+                  conditionalPanel(
+                    condition = sprintf("input['%s']", ns("batch_nct_cent")),
+                    checkboxGroupInput(ns("batch_nct_cent_measures"), "Centrality measures:",
+                                       choices = c("Strength" = "strength", "Expected influence" = "expectedInfluence"),
+                                       selected = c("strength", "expectedInfluence"))
+                  ),
+                  selectInput(ns("batch_nct_padj"), "Multiple-comparison correction (edges):",
+                              choices = c("Holm (recommended)" = "holm", "Bonferroni" = "bonferroni",
+                                          "Benjamini-Hochberg (FDR)" = "BH", "None" = "none"), selected = "holm")
                 ),
 
                 div(class = "small text-muted mt-2",
@@ -501,22 +570,26 @@ batchServer <- function(id, rv) {
       extras <- input$batch_extra
       if (n_ok > 0 && length(extras) > 0) {
         nct_group_vec <- NULL
-        nct_group_col <- NULL
-        if ("nct" %in% extras && identical(input$batch_nct_mode, "column") &&
-            !is.null(input$batch_nct_group_col) && nchar(input$batch_nct_group_col) > 0 &&
-            input$batch_nct_group_col %in% colnames(df_source)) {
-          nct_group_vec <- df_source[[input$batch_nct_group_col]]
-          nct_group_col <- input$batch_nct_group_col
+        if ("nct" %in% extras && identical(input$batch_nct_mode %||% "column", "column")) {
+          gc <- input$batch_nct_group_col
+          if (!is.null(gc) && nzchar(gc) && gc %in% colnames(df_source)) nct_group_vec <- df_source[[gc]]
         }
-        run_full_batch_analysis(results, extras,
-                                 n_boots = input$batch_nboots %||% 500,
-                                 seed    = input$batch_seed   %||% 42,
-                                 n_cores = rv$n_cores %||% 1L,
-                                 var_manifest  = rv$var_manifest,
-                                 comm_method   = input$batch_comm_method %||% "auto",
-                                 comm_algo     = input$batch_comm_algo   %||% "walktrap",
-                                 nct_group_vec = nct_group_vec,
-                                 nct_group_col = nct_group_col)
+        opts <- list(
+          n_boots = input$batch_nboots %||% 500, seed = input$batch_seed %||% 42, n_cores = rv$n_cores %||% 1L,
+          var_manifest = rv$var_manifest,
+          comm_method = input$batch_comm_method %||% "auto", comm_algo = input$batch_comm_algo %||% "walktrap",
+          dag = list(method = input$batch_dag_method %||% "hc", mode = input$batch_dag_mode %||% "bootstrap",
+                     nboot = input$batch_dag_nboot %||% 500, thr_mode = input$batch_dag_thr_mode %||% "auto",
+                     thr = input$batch_dag_thr %||% 0.85, score = input$batch_dag_score %||% "bic-g",
+                     restart = input$batch_dag_restart %||% 50, perturb = input$batch_dag_perturb %||% 100,
+                     alpha = input$batch_dag_alpha %||% 0.05, npn = isTRUE(input$batch_dag_npn)),
+          nct = list(mode = input$batch_nct_mode %||% "column", group_col = input$batch_nct_group_col, group_vec = nct_group_vec,
+                     level_a = input$batch_nct_level_a, level_b = input$batch_nct_level_b,
+                     iter = input$batch_nct_iter %||% 1000, edges = isTRUE(input$batch_nct_edges %||% TRUE),
+                     cent = isTRUE(input$batch_nct_cent), cent_measures = input$batch_nct_cent_measures %||% c("strength", "expectedInfluence"),
+                     padj = input$batch_nct_padj %||% "holm")
+        )
+        run_full_batch_analysis(results, extras, opts)
       } else {
         rv$batch_full_results <- NULL
       }
@@ -726,17 +799,19 @@ batchServer <- function(id, rv) {
         else sprintf("; communities: auto (%s)", comm_algo)
       } else ""
       nct_txt <- if ("nct" %in% extras) {
-        if (is.null(nct_group_vec)) "; NCT: random split-half"
-        else sprintf("; NCT: split by '%s'", nct_group_col %||% "?")
+        if (identical(opts$nct$mode, "random")) sprintf("; NCT: random split-half, %d permutations", opts$nct$iter)
+        else sprintf("; NCT: split by '%s', %d permutations", opts$nct$group_col %||% "?", opts$nct$iter)
       } else ""
+      dag_txt <- if ("dag" %in% extras) sprintf("; DAG: %s%s", opts$dag$method,
+        if (identical(opts$dag$method, "hc") && identical(opts$dag$mode, "bootstrap")) sprintf(" (bootstrap-averaged, R = %d)", opts$dag$nboot) else "") else ""
 
       log_decision(
-        rv, step = "Batch Estimation", decision = "Full analysis run",
-        choice = sprintf("Extra analyses [%s] run on %d preset%s (B = %d bootstraps/permutations, seed = %d)%s%s",
-                          paste(extras, collapse = ", "), length(presets),
-                          if (length(presets) == 1) "" else "s", n_boots, seed, comm_txt, nct_txt),
-        rationale = "Extends per-preset batch estimation with the same stability/centrality/bridge/predictability procedures used for a single network in Steps 5-9, plus an NCT robustness/group-comparison check per preset, so multiple variable subsets can be fully characterised without repeating Steps 3-10 by hand for each one.",
-        citation_keys = c("epskamp_bootnet", "robinaugh_ei", "van_borkulo_nct")
+        rv, step = "Batch Estimation", decision = "Additional analyses run",
+        choice = sprintf("Analyses [%s] run on %d preset%s (seed = %d)%s%s%s",
+                          paste(extras, collapse = ", "), length(presets), if (length(presets) == 1) "" else "s",
+                          opts$seed, comm_txt, nct_txt, dag_txt),
+        rationale = "Extends per-preset batch estimation with the same stability, centrality, bridge, predictability, directed-graph and network-comparison procedures used for a single network, so several variable subsets can be characterised without repeating the workflow by hand.",
+        citation_keys = c("epskamp_bootnet", "robinaugh_ei", "van_borkulo_nct", "briganti_bayesian_networks_tutorial")
       )
 
       showNotification("Full analysis complete.", type = "message")
