@@ -1254,13 +1254,40 @@ build_dag_igraph <- function(adj, node_labels = NULL) {
 #' PC-algorithm and single-fit hill-climbing results — unchanged from
 #' before; the bootstrap hill-climbing branch uses plot_dag_publication()
 #' below instead, for the two Ganai (2025)-style figures.
+#' Builds the per-vertex outline colour/width vectors shared by plot_dag()
+#' and plot_dag_publication() below — every node gets `frame_color`/
+#' `frame_width`, except any node whose label is in `highlight_nodes`, which
+#' gets `highlight_color`/`highlight_width` instead. This is what "Highlight
+#' nodes" in the Plot settings card does: a bolder, distinctly-coloured
+#' outline on just those nodes, layered on top of (not replacing) every
+#' node's normal outline styling.
+.pn_dag_frame_vectors <- function(g, frame_color, frame_width,
+                                   highlight_nodes = character(0),
+                                   highlight_color = "#e74c3c", highlight_width = 4) {
+  labels <- igraph::V(g)$label
+  is_hl  <- !is.null(highlight_nodes) && length(highlight_nodes) > 0 & labels %in% highlight_nodes
+  list(
+    color = ifelse(is_hl, highlight_color, frame_color),
+    width = ifelse(is_hl, highlight_width, frame_width)
+  )
+}
+
 plot_dag <- function(adj, node_labels = NULL, layout = NULL,
                       vertex_size_scale = 1, vertex_label_cex = 0.85,
-                      edge_curved = 0.15, edge_arrow_size = 0.6) {
+                      edge_curved = 0.1, edge_arrow_size = 0.6, edge_arrow_width = 1,
+                      vertex_fill = "#3498db", frame_color = "#2c3e50", frame_width = 1.5,
+                      highlight_nodes = character(0), highlight_color = "#e74c3c",
+                      highlight_width = 4) {
   g <- build_dag_igraph(adj, node_labels)
 
   lay <- layout
-  if (is.null(lay) || nrow(lay) != igraph::vcount(g)) lay <- igraph::layout_with_fr(g)
+  if (is.null(lay) || nrow(lay) != igraph::vcount(g)) {
+    # Fallback only (callers normally pass dag_plot_layout(), which already
+    # defaults to Sugiyama — see dag_base_layout() above for why a
+    # direction-aware hierarchical layout is preferred for a DAG).
+    lay <- igraph::layout_with_sugiyama(g)
+    if (is.list(lay)) lay <- lay$layout
+  }
 
   arrow_mode <- if (igraph::ecount(g) > 0) {
     ifelse(igraph::E(g)$type == "Directed", 2, 0)
@@ -1268,18 +1295,23 @@ plot_dag <- function(adj, node_labels = NULL, layout = NULL,
     numeric(0)
   }
 
+  fr <- .pn_dag_frame_vectors(g, frame_color, frame_width,
+                               highlight_nodes, highlight_color, highlight_width)
+
   igraph::plot.igraph(
     g,
     layout              = lay,
     vertex.size         = 24 * vertex_size_scale,
-    vertex.color        = "#3498db",
-    vertex.frame.color  = "white",
+    vertex.color        = vertex_fill,
+    vertex.frame.color  = fr$color,
+    vertex.frame.width  = fr$width,
     vertex.label.color  = "black",
     vertex.label.cex    = vertex_label_cex,
     vertex.label.family = "sans",
     edge.color          = "#2c3e50",
     edge.width          = 1.6,
     edge.arrow.size     = edge_arrow_size,
+    edge.arrow.width    = edge_arrow_width,
     edge.arrow.mode     = arrow_mode,
     edge.curved         = edge_curved,
     margin              = 0.1
@@ -1320,21 +1352,39 @@ plot_dag <- function(adj, node_labels = NULL, layout = NULL,
     plot = function(coords, v = NULL, params) {
       vertex.color       <- params("vertex", "color")
       vertex.frame.color <- params("vertex", "frame.color")
+      vertex.frame.width <- params("vertex", "frame.width")
       vertex.size        <- params("vertex", "size")
       vertex.size2       <- params("vertex", "size2")
 
       n <- nrow(coords)
       vertex.color       <- rep(vertex.color,       length.out = n)
       vertex.frame.color <- rep(vertex.frame.color, length.out = n)
+      if (length(vertex.frame.width) == 0 || all(is.na(vertex.frame.width))) vertex.frame.width <- 1
+      vertex.frame.width  <- rep(vertex.frame.width, length.out = n)
       vertex.size        <- rep(vertex.size,        length.out = n)
       if (length(vertex.size2) == 0 || all(is.na(vertex.size2))) vertex.size2 <- vertex.size
       vertex.size2        <- rep(vertex.size2, length.out = n)
 
       for (i in seq_len(n)) {
-        rx  <- vertex.size[i]  / 200
-        ry  <- vertex.size2[i] / 200
+        # NOTE: no /200 here. igraph's params("vertex","size") — unlike the
+        # raw vertex.size=/vertex.size2= values passed into plot.igraph() —
+        # already comes back pre-scaled into the same plot-coordinate units
+        # igraph's own built-in shapes (e.g. "circle") consume directly.
+        # Dividing by 200 again here was a bug: on the currently supported
+        # igraph release it silently shrank every node to about 1/200th of
+        # its intended size (a 46-unit node rendered at radius 0.0023 —
+        # invisible against a normal margin), which is almost certainly why
+        # the "publication-style" DAG figures (Arc Importance / Directional
+        # Probability — plot_dag_publication() below) were showing curved
+        # edges converging on bare text labels with no visible oval node
+        # markers at all, rather than the paper's actual white-oval-with-
+        # outline look. Confirmed empirically: rx/ry without the extra /200
+        # reproduces that intended look; with it, nodes are unreadably tiny.
+        rx  <- vertex.size[i]
+        ry  <- vertex.size2[i]
         pts <- .pn_dag_ellipse_points(coords[i, 1], coords[i, 2], rx, ry)
-        graphics::polygon(pts, col = vertex.color[i], border = vertex.frame.color[i])
+        graphics::polygon(pts, col = vertex.color[i], border = vertex.frame.color[i],
+                           lwd = vertex.frame.width[i])
       }
     }
   )
@@ -1350,15 +1400,22 @@ plot_dag <- function(adj, node_labels = NULL, layout = NULL,
 #' on the same adjacency matrix) — both callers above rely on this.
 #' `layout`, if supplied, is reused as-is (so the BIC and directional-
 #' probability figures share identical node positions); otherwise a fresh
-#' Fruchterman-Reingold layout is computed.
+#' Sugiyama (hierarchical) layout is computed — see dag_base_layout()'s
+#' comment above for why a direction-aware layout is preferred for a DAG.
 plot_dag_publication <- function(adj, node_labels = NULL, layout = NULL,
                                   edge_width = NULL, edge_width_range = c(1, 8),
                                   vertex_size_scale = 1, vertex_label_cex = 0.8,
-                                  edge_curved = 0.2, edge_arrow_size = 0.6) {
+                                  edge_curved = 0.1, edge_arrow_size = 0.6, edge_arrow_width = 1,
+                                  vertex_fill = "white", frame_color = "black", frame_width = 1.5,
+                                  highlight_nodes = character(0), highlight_color = "#e74c3c",
+                                  highlight_width = 4) {
   g <- build_dag_igraph(adj, node_labels)
 
   lay <- layout
-  if (is.null(lay) || nrow(lay) != igraph::vcount(g)) lay <- igraph::layout_with_fr(g)
+  if (is.null(lay) || nrow(lay) != igraph::vcount(g)) {
+    lay <- igraph::layout_with_sugiyama(g)
+    if (is.list(lay)) lay <- lay$layout
+  }
 
   ne <- igraph::ecount(g)
   ew <- rep(mean(edge_width_range), ne)
@@ -1379,20 +1436,25 @@ plot_dag_publication <- function(adj, node_labels = NULL, layout = NULL,
 
   .pn_register_dag_ellipse_shape()
 
+  fr <- .pn_dag_frame_vectors(g, frame_color, frame_width,
+                               highlight_nodes, highlight_color, highlight_width)
+
   igraph::plot.igraph(
     g,
     layout              = lay,
     vertex.shape        = "ellipse",
     vertex.size         = 46 * vertex_size_scale,
     vertex.size2        = 28 * vertex_size_scale,
-    vertex.color        = "white",
-    vertex.frame.color  = "black",
+    vertex.color        = vertex_fill,
+    vertex.frame.color  = fr$color,
+    vertex.frame.width  = fr$width,
     vertex.label.color  = "black",
     vertex.label.cex    = vertex_label_cex,
     vertex.label.family = "sans",
     edge.color          = "black",
     edge.width          = ew,
     edge.arrow.size     = edge_arrow_size,
+    edge.arrow.width    = edge_arrow_width,
     edge.arrow.mode     = arrow_mode,
     edge.curved         = edge_curved,
     margin              = 0.15

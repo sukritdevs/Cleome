@@ -68,7 +68,7 @@ visualizationUI <- function(id) {
                                       "Predictability R²"  = "r2")),
               div(class = "small text-muted mb-2",
                   bsicons::bs_icon("info-circle"),
-                  " Run centrality (Step 6) or predictability (Step 9) first to enable centrality/R² scaling."),
+                  " Run centrality (Centrality) or predictability (Predictability) first to enable centrality/R² scaling."),
               colourInput(ns("node_color"),   "Node fill:", value = "#5B9BD5"),
               colourInput(ns("node_border"),  "Node border:", value = "#2E4057"),
               slider_tip(ns("node_size"),   "Base node size:", "Overall size of all nodes.", 5, 100, 30, 1),
@@ -76,7 +76,17 @@ visualizationUI <- function(id) {
               slider_tip(ns("border_width"),"Border width:", "Width of the node border ring.", 0, 5, 1, 0.5),
               slider_tip(ns("label_size"),  "Label font size:", "Font size for node labels.", 6, 24, 12, 1),
               slider_tip(ns("label_dist"),  "Label distance:", "Distance between label and node centre.", 0, 20, 2, 1),
-              checkboxInput(ns("label_inside"), "Labels inside nodes (static mode)", FALSE)
+              checkboxInput(ns("label_inside"), "Labels inside nodes (static mode)", FALSE),
+              tags$hr(),
+              tags$b("Highlight nodes (optional):"),
+              div(class = "small text-muted mb-1",
+                  "Draws a bolder, distinctly-coloured outline ring on just the chosen nodes — e.g. to flag a ",
+                  "specific symptom in a talk or figure — without changing every other node's styling. ",
+                  "Publication mode only."),
+              uiOutput(ns("highlight_nodes_ui")),
+              colourInput(ns("highlight_color"), "Highlight ring color:", value = "#e74c3c"),
+              slider_tip(ns("highlight_width"), "Highlight ring width:",
+                         "Border width applied to the highlighted nodes only.", 1, 10, 4, 0.5)
             )
           ),
 
@@ -172,23 +182,55 @@ resolve_edge_colors <- function(pal_name, pos_picker, neg_picker) {
 # parameter changes "not being reflected in the document."
 draw_static_network_plot <- function(wm, nodes, community_membership = NULL,
                                        community_labels = NULL, community_colors = NULL,
+                                       var_manifest = NULL, group_defs = NULL,
                                        settings = list()) {
   s <- settings
   wm_plot <- wm
   wm_plot[abs(wm_plot) <= (s$edge_threshold %||% 0)] <- 0
 
-  groups <- if (!is.null(community_membership) && (s$node_color_by %||% "uniform") == "community") {
+  color_by <- s$node_color_by %||% "uniform"
+
+  groups <- if (!is.null(community_membership) && color_by == "community") {
     comm_labels <- community_labels %||%
       paste0("Community ", seq_len(max(community_membership, na.rm = TRUE)))
     factor(comm_labels[community_membership], levels = comm_labels)
+  } else if (color_by == "group" && !is.null(var_manifest)) {
+    # "Variable group" — the Step 1 "Groups" assignment (rv$var_manifest[[v]]$group),
+    # a DIFFERENT grouping than Step 7's data-driven communities: this one is
+    # whatever the user manually declared at import (e.g. DERS subscales,
+    # anxiety vs. depression items), and can include variables that aren't
+    # even network nodes. Previously a dead UI option — this branch, and the
+    # matching one in the interactive visNetwork renderer below, didn't
+    # exist at all, so picking "Variable group" silently fell through to
+    # uniform colouring no matter what.
+    grp_of <- function(v) {
+      g <- var_manifest[[v]]$group
+      if (is.null(g) || !nzchar(trimws(g))) "Ungrouped" else g
+    }
+    grp_labels <- vapply(nodes, grp_of, character(1))
+    lvls <- unique(grp_labels)
+    lvls <- c(setdiff(lvls, "Ungrouped"), intersect(lvls, "Ungrouped"))  # "Ungrouped" sorts last
+    factor(grp_labels, levels = lvls)
   } else NULL
 
-  group_colors <- if (!is.null(groups)) {
+  group_colors <- if (!is.null(groups) && color_by == "community") {
     if (!is.null(community_colors) && !is.null(community_labels)) {
       community_colors[levels(groups)]
     } else {
       resolve_group_colors(s$palette, length(levels(groups)))
     }
+  } else if (!is.null(groups) && color_by == "group") {
+    # Prefer each group's own colour set in Step 1 (rv$group_defs, a list of
+    # list(name=, color=) — see mod_import.R's "Groups" card); any level
+    # without a matching custom colour (including the synthetic "Ungrouped"
+    # bucket) falls back to the palette, same as the community branch.
+    defined <- setNames(
+      vapply(group_defs %||% list(), `[[`, character(1), "color"),
+      vapply(group_defs %||% list(), `[[`, character(1), "name")
+    )
+    fallback <- resolve_group_colors(s$palette, length(levels(groups)))
+    names(fallback) <- levels(groups)
+    ifelse(levels(groups) %in% names(defined), defined[levels(groups)], fallback)
   } else NULL
 
   layout_arg <- switch(s$layout_algo %||% "spring",
@@ -207,6 +249,22 @@ draw_static_network_plot <- function(wm, nodes, community_membership = NULL,
   lcex_scaled   <- max(0.4, (s$label_size %||% 12) / 15)
   edge_cols     <- resolve_edge_colors(s$palette, s$pos_color, s$neg_color)
 
+  # Per-node border colour/width: every node gets the base "Node border"
+  # colour/"Border width" slider values, except any node named in
+  # "Highlight nodes", which gets the highlight colour/width instead — same
+  # mechanism (and same reasoning) as mod_dag.R's .pn_dag_frame_vectors().
+  base_border_color <- s$node_border   %||% "#2E4057"
+  base_border_width <- max(0.5, (s$border_width %||% 1) * 0.5)
+  hl_nodes <- s$highlight_nodes %||% character(0)
+  if (length(hl_nodes) > 0 && !is.null(nodes)) {
+    is_hl <- nodes %in% hl_nodes
+    border_color_arg <- ifelse(is_hl, s$highlight_color %||% "#e74c3c", base_border_color)
+    border_width_arg <- ifelse(is_hl, (s$highlight_width %||% 4) * 0.5, base_border_width)
+  } else {
+    border_color_arg <- base_border_color
+    border_width_arg <- base_border_width
+  }
+
   qgraph::qgraph(
     wm_plot,
     layout        = layout_arg,
@@ -214,7 +272,8 @@ draw_static_network_plot <- function(wm, nodes, community_membership = NULL,
     groups        = groups,
     color         = color_arg,
     vsize         = vsize_scaled,
-    border.width  = max(0.5, (s$border_width %||% 1) * 0.5),
+    border.color  = border_color_arg,
+    border.width  = border_width_arg,
     label.cex     = lcex_scaled,
     label.scale   = FALSE,
     label.prop    = label_prop_arg,
@@ -357,7 +416,7 @@ visualizationServer <- function(id, rv) {
         stringsAsFactors = FALSE
       )
 
-      # Node color by community or uniform
+      # Node color by community, variable group, or uniform
       if (!is.null(rv$community_membership) && input$node_color_by == "community") {
         if (!is.null(rv$community_colors) && !is.null(rv$community_labels)) {
           # Use user-defined colors (manual communities)
@@ -366,6 +425,28 @@ visualizationServer <- function(id, rv) {
           pal <- resolve_group_colors(input$palette, length(unique(rv$community_membership)))
           node_df$color.background <- pal[rv$community_membership]
         }
+      } else if (!is.null(rv$var_manifest) && input$node_color_by == "group") {
+        # Same "Variable group" concept (rv$var_manifest[[v]]$group, from
+        # Step 1) as draw_static_network_plot()'s "group" branch — see that
+        # function's comment for why this is a separate concept from
+        # community detection. Was previously a dead UI option: no branch
+        # here handled "group" at all, so it silently fell to the "else"
+        # uniform-colour case below regardless of what was picked.
+        grp_of <- function(v) {
+          g <- rv$var_manifest[[v]]$group
+          if (is.null(g) || !nzchar(trimws(g))) "Ungrouped" else g
+        }
+        grp_labels <- vapply(nodes, grp_of, character(1))
+        lvls <- unique(grp_labels)
+        lvls <- c(setdiff(lvls, "Ungrouped"), intersect(lvls, "Ungrouped"))
+        defined <- setNames(
+          vapply(rv$group_defs %||% list(), `[[`, character(1), "color"),
+          vapply(rv$group_defs %||% list(), `[[`, character(1), "name")
+        )
+        fallback <- setNames(resolve_group_colors(input$palette, length(lvls)), lvls)
+        col_for_lvl <- ifelse(lvls %in% names(defined), defined[lvls], fallback)
+        names(col_for_lvl) <- lvls
+        node_df$color.background <- unname(col_for_lvl[grp_labels])
       } else {
         node_df$color.background <- input$node_color %||% "#5B9BD5"
       }
