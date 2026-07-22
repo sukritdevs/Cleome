@@ -548,12 +548,7 @@ importServer <- function(id, rv) {
                          setNames(sapply(gd, `[[`, "name"), sapply(gd, `[[`, "name")))
 
       # Only show rows for currently included variables
-      vcl_sel      <- input$var_include_picker
-      vars_to_show <- if (!is.null(vcl_sel)) {
-        intersect(names(rv$var_manifest), vcl_sel)
-      } else {
-        names(Filter(function(v) isTRUE(v$include), rv$var_manifest))
-      }
+      vars_to_show <- names(Filter(function(v) isTRUE(v$include), vm_now))
 
       if (length(vars_to_show) == 0) {
         return(div(
@@ -628,21 +623,7 @@ importServer <- function(id, rv) {
       })
     })
 
-    # ── Save manifest ─────────────────────────────────────────────────────────
-    observeEvent(input$save_manifest, {
-      req(rv$var_manifest)
-      included_vars <- input$var_include_picker %||% character(0)
-      new_manifest  <- rv$var_manifest
-      for (v in names(new_manifest)) {
-        new_manifest[[v]]$type    <- isolate(input[[paste0("type_",  v)]]) %||% new_manifest[[v]]$type
-        new_manifest[[v]]$label   <- isolate(input[[paste0("label_", v)]]) %||ne% new_manifest[[v]]$label
-        new_manifest[[v]]$group   <- isolate(input[[paste0("group_", v)]]) %||% new_manifest[[v]]$group
-        new_manifest[[v]]$include <- v %in% included_vars
-      }
-      rv$var_manifest <- new_manifest
-      rv$group_defs   <- group_defs()
-      showNotification("Variable settings saved.", type = "message")
-    })
+    # (There is deliberately no Save button any more: see "Auto-applied variable setup" above.)
 
     # ── Variable presets: save / manage / load ────────────────────────────────
     # Reusable, named variable subsets so users can switch which variables are
@@ -658,9 +639,8 @@ importServer <- function(id, rv) {
         card_body(
           class = "p-3",
           tags$p(class = "small text-muted mb-2",
-                 "Save your currently-included variables (the set saved above via ",
-                 tags$b("Save"), ") as a named preset. Presets can be reloaded here, or ",
-                 "used directly in Step 3 (Estimate) and Step 10 (Compare) to scope a run ",
+                 "Save your currently-included variables (the set ticked above) as a named preset. Presets can be reloaded here, or ",
+                 "used directly in Estimate and Compare Groups to scope a run ",
                  "without re-selecting variables each time."),
           layout_columns(
             col_widths = c(5, 5, 2),
@@ -1794,7 +1774,7 @@ importServer <- function(id, rv) {
 
                   div(
                     class = "mt-3 border rounded p-3",
-                    tags$b("Analysis basis for Step 3 onward:", class = "d-block mb-2"),
+                    tags$b("Analysis basis for Estimate onward:", class = "d-block mb-2"),
                     radioButtons(
                       ns("mi_pool_mode"), label = NULL,
                       choices = c(
@@ -1807,10 +1787,10 @@ importServer <- function(id, rv) {
                       class = "small text-muted",
                       tags$p(class = "mb-2",
                         tags$b("Dataset 1 (single representative dataset). "),
-                        "Step 3 estimates the network once, on the first completed dataset. ",
+                        "Estimate estimates the network once, on the first completed dataset. ",
                         "This is the common simplification used in most applied psychological network ",
                         "papers, because there is no established procedure for bootstrap-resampling a ",
-                        "network that was itself pooled across imputations (Step 5 Stability needs a ",
+                        "network that was itself pooled across imputations (Stability Stability needs a ",
                         "single dataset to resample cases from). Run the Sensitivity tab below to check ",
                         "how much edge weights vary across the ", m_done, " imputations before trusting ",
                         "this single-dataset result. See ",
@@ -1819,14 +1799,14 @@ importServer <- function(id, rv) {
                       ),
                       tags$p(class = "mb-0",
                         tags$b("Pooled across all m datasets (Rubin's Rule 1). "),
-                        "Step 3 estimates a separate EBICglasso network on each of the ", m_done,
+                        "Estimate estimates a separate EBICglasso network on each of the ", m_done,
                         " imputed datasets and averages the edge weights into a single pooled network — ",
                         "Rubin's first pooling rule (average the point estimates across imputations). ",
                         "This uses more of the information captured by multiple imputation than relying on ",
                         "one dataset, and between-imputation SD per edge is reported alongside it. ",
-                        "It is currently only applied to the EBICglasso method. Step 5 Stability bootstrapping ",
+                        "It is currently only applied to the EBICglasso method. Stability Stability bootstrapping ",
                         "still resamples cases from Dataset 1 only — combining bootstrap resampling with ",
-                        "multiple-imputation pooling is not a standardised procedure, so treat Step 5 results ",
+                        "multiple-imputation pooling is not a standardised procedure, so treat Stability results ",
                         "under pooled mode as an approximation. See ",
                         tags$a("Rubin (1987), Multiple Imputation for Nonresponse in Surveys", target = "_blank",
                                href = "https://onlinelibrary.wiley.com/doi/book/10.1002/9780470316696"),

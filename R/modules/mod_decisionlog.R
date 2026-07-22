@@ -272,7 +272,7 @@ decisionlogServer <- function(id, rv) {
       check1 <- if (length(miss_entries) == 0) {
         .dl_compliance_card(
           "fail", "Missing-data strategy not yet applied",
-          "No missing-data handling strategy has been explicitly applied in Step 1 of this session.",
+          "No missing-data handling strategy has been explicitly applied in Import of this session.",
           citation_keys = c("graham_missing", "schafer_graham")
         )
       } else {
@@ -289,7 +289,7 @@ decisionlogServer <- function(id, rv) {
       check2 <- if (is.null(rv$boot_accuracy)) {
         .dl_compliance_card(
           "fail", "Edge-weight accuracy not yet assessed",
-          "No bootstrapped edge-weight accuracy analysis has been run (Step 5).",
+          "No bootstrapped edge-weight accuracy analysis has been run (Stability).",
           citation_keys = c("epskamp_bootnet")
         )
       } else {
@@ -305,7 +305,7 @@ decisionlogServer <- function(id, rv) {
       check3 <- if (is.null(cs) || length(cs) == 0) {
         .dl_compliance_card(
           "fail", "Centrality stability not yet assessed",
-          "No case-dropping bootstrap has been run to compute CS-coefficients (Step 5).",
+          "No case-dropping bootstrap has been run to compute CS-coefficients (Stability).",
           citation_keys = c("epskamp_bootnet")
         )
       } else {
@@ -356,7 +356,7 @@ decisionlogServer <- function(id, rv) {
       check4 <- if (length(cen_entries_all) == 0) {
         .dl_compliance_card(
           "na", "Expected Influence scaling not yet assessed",
-          "Centrality has not been computed yet (Step 6)."
+          "Centrality has not been computed yet (Centrality)."
         )
       } else if (all(c("raw", "z-standardised") %in% ei_scalings_seen)) {
         .dl_compliance_card(
@@ -367,7 +367,7 @@ decisionlogServer <- function(id, rv) {
       } else {
         .dl_compliance_card(
           "warning", "Only one Expected Influence scaling considered",
-          sprintf("Only %s Expected Influence was examined in this session. Burger et al. (2023) caution against reporting z-scored EI as the sole metric — toggle the EI standardisation option in Step 6 to compare both.",
+          sprintf("Only %s Expected Influence was examined in this session. Burger et al. (2023) caution against reporting z-scored EI as the sole metric — toggle the EI standardisation option in Centrality to compare both.",
                   if (length(ei_scalings_seen) > 0) ei_scalings_seen[1] else "one form of"),
           citation_keys = c("robinaugh_ei", "bringmann_centrality")
         )
@@ -377,7 +377,7 @@ decisionlogServer <- function(id, rv) {
       check5 <- if (is.null(rv$bridge_result)) {
         .dl_compliance_card(
           "na", "Bridge analysis not run",
-          "Bridge centrality has not been computed in this session (Step 8)."
+          "Bridge centrality has not been computed in this session (Bridge)."
         )
       } else {
         src <- rv$community_source %||% "unknown"

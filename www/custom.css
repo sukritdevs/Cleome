@@ -1,15 +1,51 @@
-/* Cleome — Custom Styles */
+/* ─────────────────────────────────────────────────────────────────────────────
+ * Cleome — design system
+ * 1. Tokens   2. Base   3. App shell   4. Sidebar   5. Top bar / context
+ * 6. Page header   7. Cards & forms   8. Home   9. Tooltips & palette
+ * 10. Module widgets (unchanged behaviour)   11. Dark theme   12. Responsive
+ * ───────────────────────────────────────────────────────────────────────────── */
 
 /* ── Global scale: 1rem = 14px instead of Bootstrap's 16px default ─────── */
 html {
   font-size: 14px;
 }
 
-/* ── Typography ─────────────────────────────────────────────────────────── */
+html[data-bs-theme="dark"] {
+  --cl-primary:       #6b9cff;
+  --cl-primary-hover: #8db1ff;
+  --cl-primary-soft:  rgba(107, 156, 255, .14);
+  --cl-bg:        #0b1120;
+  --cl-surface:   #131c2e;
+  --cl-surface-2: #182339;
+  --cl-border:    #26324a;
+  --cl-border-strong: #33415c;
+  --cl-text:      #dbe4f3;
+  --cl-text-strong: #f1f5f9;
+  --cl-muted:     #93a3bd;
+  --cl-side-bg:   #080d18;
+  --cl-side-bg-2: #0f1626;
+  --cl-shadow-sm: 0 1px 2px rgba(0, 0, 0, .3);
+  --cl-shadow:    0 1px 3px rgba(0, 0, 0, .35), 0 4px 14px rgba(0, 0, 0, .25);
+}
+
+/* ── 2. Base ───────────────────────────────────────────────────────────────── */
+html { font-size: 14px; }
 body {
   font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  font-size: 0.9rem;
-  color: #2c3e50;
+  font-size: 0.95rem;
+  color: var(--cl-text);
+  background: var(--cl-bg);
+}
+body > .container-fluid { padding: 0 !important; max-width: none; }
+h1, h2, h3, h4, h5, h6 { color: var(--cl-text-strong); }
+h4 { font-weight: 700; margin-bottom: 1rem; }
+a { color: var(--cl-primary); }
+:focus-visible { outline: 2px solid var(--cl-primary); outline-offset: 2px; border-radius: 4px; }
+.text-muted, .text-secondary { color: var(--cl-muted) !important; }
+kbd {
+  background: var(--cl-surface-2); border: 1px solid var(--cl-border-strong);
+  border-bottom-width: 2px; border-radius: 5px; padding: 0 .35rem;
+  font-size: .78rem; color: var(--cl-text);
 }
 
 h4 {
