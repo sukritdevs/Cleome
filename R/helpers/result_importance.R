@@ -56,15 +56,15 @@ RESULT_IMPORTANCE <- list(
 
   # ── Tier 1 — main text ───────────────────────────────────────────────────
   network = list(
-    tier = 1, main_text_stat = NULL,
+    tier = 1L, main_text_stat = NULL,
     note = "The estimated network plot is the field's standard main-text figure (Epskamp et al., 2018; Burger et al., 2023)."
   ),
   centrality = list(
-    tier = 1, main_text_stat = NULL,
+    tier = 1L, main_text_stat = NULL,
     note = "Centrality indices (Strength/Expected Influence) are near-universally reported in the main text alongside the network plot (Bringmann et al.; Robinaugh et al. on EI scaling)."
   ),
   weight_matrix = list(
-    tier = 1,
+    tier = 1L,
     main_text_stat = function(rv) {
       wm <- rv$weight_matrix
       if (is.null(wm)) return(NULL)
@@ -85,7 +85,7 @@ RESULT_IMPORTANCE <- list(
     note = "Burger et al. (2023) recommend reporting network density and the edge-weight range in text; the full edge-weight matrix is standard supplementary material, not a main-text table."
   ),
   edge_accuracy = list(
-    tier = 1,
+    tier = 1L,
     main_text_stat = function(rv) {
       df <- build_bootstrap_summary_apa_df(rv$boot_accuracy)
       if (is.null(df)) return(NULL)
@@ -98,7 +98,7 @@ RESULT_IMPORTANCE <- list(
     note = "Epskamp et al. (2018) and Burger et al. (2023) treat the bootstrapped accuracy check as mandatory, but conventionally as a one-line summary statistic in text; the full edge-by-edge CI ladder plot/table is supplementary."
   ),
   stability = list(
-    tier = 1,
+    tier = 1L,
     main_text_stat = function(rv) {
       df <- build_stability_cs_apa_df(rv$cs_coefficients)
       if (is.null(df)) return(NULL)
@@ -109,7 +109,7 @@ RESULT_IMPORTANCE <- list(
     note = "Epskamp et al. (2018) single out the CS-coefficient as the one stability number that MUST appear in the main text regardless of study focus; the full stability plot is supplementary."
   ),
   predictability = list(
-    tier = 1,
+    tier = 1L,
     main_text_stat = function(rv) {
       r2 <- rv$r2_values
       if (is.null(r2) || length(r2) == 0) return(NULL)
@@ -124,17 +124,17 @@ RESULT_IMPORTANCE <- list(
 
   # ── Tier 2 — standard supplementary material ────────────────────────────
   communities = list(
-    tier = 2, main_text_stat = NULL,
+    tier = 2L, main_text_stat = NULL,
     note = "Community membership is typically described briefly in the Method (algorithm/a priori source) with the full membership table in supplementary material."
   ),
   bridge = list(
-    tier = 2, main_text_stat = NULL,
+    tier = 2L, main_text_stat = NULL,
     note = "Bridge centrality (Jones et al., 2019) is standard supplementary material UNLESS comorbidity/bridge symptoms are the study's specific research question, in which case it belongs in Tier 1 — move it manually if so."
   ),
 
   # ── Tier 3 — other results, most to least commonly reported ─────────────
   edge_difference = list(
-    tier = 3, main_text_stat = NULL,
+    tier = 3L, main_text_stat = NULL,
     no_precedent_note = "Pairwise edge-weight difference testing is a useful diagnostic but is not a named element of Burger et al. (2023)'s checklist or common published practice — include only if a specific edge comparison is substantively relevant."
   ),
   dag_bic = list(
@@ -151,13 +151,32 @@ RESULT_IMPORTANCE <- list(
   )
 )
 
+RESULT_IMPORTANCE <- RESULT_IMPORTANCE_BURGER2023
+
 #' Look up an item's importance entry, defaulting to Tier 3 with no
 #' main-text statistic and a generic caveat for any key not explicitly
 #' classified above (defensive default — should not normally be hit since
 #' every FIGURE_KEYS/TABLE_KEYS entry has a corresponding classification).
-result_importance_for <- function(key) {
-  RESULT_IMPORTANCE[[key]] %||% list(
-    tier = 3, main_text_stat = NULL,
+#'
+#' @param key       One of FIGURE_KEYS/TABLE_KEYS's result keys.
+#' @param overrides Optional named list (e.g. rv$importance_tier_overrides),
+#'   one entry per key the user has manually reclassified. Each entry may be
+#'   a bare tier number (`list(bridge = 1)`) or a partial/full list matching
+#'   RESULT_IMPORTANCE_BURGER2023's own shape (`list(bridge = list(tier = 1L,
+#'   note = "..."))`) — any field NOT supplied in the override falls back to
+#'   the default Burger et al. (2023) entry for that key (or the generic
+#'   Tier-3 fallback if the key isn't classified there either), so a user
+#'   only overriding `tier` still gets a sensible note/main_text_stat rather
+#'   than losing them.
+result_importance_for <- function(key, overrides = NULL) {
+  base <- RESULT_IMPORTANCE_BURGER2023[[key]] %||% list(
+    tier = 3L, main_text_stat = NULL,
     no_precedent_note = "Not classified against a specific reporting-standards recommendation — reviewed on a case-by-case basis."
   )
+  ov <- overrides[[key]]
+  if (is.null(ov)) return(base)
+  # A bare number (e.g. from a simple "Tier: [1/2/3]" dropdown) is shorthand
+  # for overriding just the tier and keeping everything else from `base`.
+  if (is.numeric(ov)) ov <- list(tier = as.integer(ov))
+  utils::modifyList(base, ov)
 }
