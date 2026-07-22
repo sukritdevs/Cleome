@@ -9,7 +9,7 @@ REFS <- list(
     "https://doi.org/10.1080/00273171.2018.1454823"
   ),
   epskamp_bootnet = c(
-    "Epskamp et al. (2018) — bootnet: Estimating and visualising network structures",
+    "Epskamp et al. (2018) — Estimating psychological networks and their accuracy: A tutorial paper (bootnet)",
     "https://doi.org/10.3758/s13428-017-0862-1"
   ),
   epskamp_qgraph = c(
@@ -25,7 +25,7 @@ REFS <- list(
     "https://proceedings.neurips.cc/paper/2010/hash/072b030ba126b2f4b2374f342be9ed44-Abstract.html"
   ),
   williams_limits = c(
-    "Williams et al. (2019) — Limitations of penalised likelihood approaches",
+    "Williams et al. (2019) — On nonregularized estimation of psychological networks",
     "https://doi.org/10.1080/00273171.2019.1575716"
   ),
   williams_rast = c(
@@ -55,12 +55,12 @@ REFS <- list(
     "https://doi.org/10.1016/j.socnet.2010.03.006"
   ),
   robinaugh_ei = c(
-    "Robinaugh et al. (2016) — Identifying highly influential nodes in network models of psychopathology",
-    "https://doi.org/10.1017/S0033291715002974"
+    "Robinaugh, Millner & McNally (2016) — Identifying highly influential nodes in the complicated grief network",
+    "https://doi.org/10.1037/abn0000181"
   ),
   bringmann_centrality = c(
     "Bringmann et al. (2019) — What do centrality measures measure in psychological networks?",
-    "https://doi.org/10.1177/0956797619867226"
+    "https://doi.org/10.1037/abn0000446"
   ),
 
   # --- Stability ---
@@ -87,8 +87,8 @@ REFS <- list(
     "https://doi.org/10.1371/journal.pone.0174035"
   ),
   christensen_ega_stability = c(
-    "Christensen & Golino (2021) — Estimating the stability of psychological dimensions via bootstrap EGA",
-    "https://doi.org/10.1037/met0000380"
+    "Christensen & Golino (2021) — Estimating the stability of psychological dimensions via bootstrap exploratory graph analysis",
+    "https://doi.org/10.3390/psych3030032"
   ),
   christensen_goldbricker = c(
     "Christensen et al. (2019) — Unique variable analysis: A novel approach to detect redundant variables",
@@ -107,8 +107,8 @@ REFS <- list(
 
   # --- Predictability ---
   haslbeck_predictability = c(
-    "Haslbeck & Fried (2017) — How predictable do we expect the world to be?",
-    "https://doi.org/10.1371/journal.pone.0172915"
+    "Haslbeck & Fried (2017) — How predictable are symptoms in psychopathological networks? A reanalysis of 18 published datasets",
+    "https://doi.org/10.1017/S0033291717001258"
   ),
 
   # --- Network comparison ---
@@ -123,24 +123,24 @@ REFS <- list(
 
   # --- Replication / critical ---
   forbes_replication = c(
-    "Forbes et al. (2017/2019) — Are all personality dimensions truly replicable?",
-    "https://doi.org/10.1080/00273171.2019.1672515"
+    "Forbes et al. (2017) — Evidence that psychopathology symptom networks have limited replicability",
+    "https://doi.org/10.1037/abn0000276"
   ),
   fried_cramer = c(
-    "Fried & Cramer (2017) — Moving forward: Challenges and directions for psychopathological network theory",
-    "https://doi.org/10.1177/1745691617729050"
+    "Fried & Cramer (2017) — Moving forward: Challenges and directions for psychopathological network theory and methodology",
+    "https://doi.org/10.1177/1745691617705892"
   ),
   borsboom_theory = c(
     "Borsboom (2017) — A network theory of mental disorders",
-    "https://doi.org/10.1177/1745691616672054"
+    "https://doi.org/10.1002/wps.20375"
   ),
   borsboom_comorbidity = c(
-    "Borsboom et al. (2019) — The causal architecture of psychopathological symptoms",
-    "https://doi.org/10.1177/1745691617995264"
+    "Cramer et al. (2010) — Comorbidity: A network perspective",
+    "https://doi.org/10.1017/S0140525X09991567"
   ),
   fried_moving = c(
-    "Fried et al. (2017) — Moving beyond depression: Using network analysis to investigate comorbidity",
-    "https://doi.org/10.1017/S0033291717002550"
+    "Fried et al. (2017) — Mental disorders as networks of problems: A review of recent insights",
+    "https://doi.org/10.1007/s00127-016-1319-z"
   ),
 
   # --- Idiographic / ergodicity ---
@@ -149,8 +149,8 @@ REFS <- list(
     "https://doi.org/10.1073/pnas.1711978115"
   ),
   molenaar_ergodicity = c(
-    "Molenaar (2004) — A manifesto on psychology as idiographic science",
-    "https://doi.org/10.1177/1088868304267587"
+    "Molenaar (2004) — A manifesto on psychology as idiographic science: Bringing the person back into scientific psychology, this time forever",
+    "https://doi.org/10.1207/s15366359mea0204_1"
   ),
 
   # --- Missing data ---
