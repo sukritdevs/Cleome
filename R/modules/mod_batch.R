@@ -91,13 +91,17 @@ batchServer <- function(id, rv) {
           # ── Left column: presets + method ───────────────────────────────────
           tagList(
             card(
-              card_header(tags$b("1. Select Presets (2 or more)")),
+              style = "overflow: visible;",
+              card_header(tags$b("1. Select presets (2 or more)")),
               card_body(
+                style = "overflow: visible;",
                 class = "p-2",
                 pickerInput(
                   ns("batch_presets"), label = NULL,
-                  choices = preset_choices(rv), multiple = TRUE,
-                  options = list(`live-search` = TRUE, `actions-box` = TRUE)
+                  choices = preset_choices(rv), multiple = TRUE, width = "100%",
+                  # container = "body" renders the dropdown outside the card so it is never clipped
+                  options = list(`live-search` = TRUE, `actions-box` = TRUE, container = "body",
+                                 `selected-text-format` = "count > 2", `none-selected-text` = "Choose presets")
                 ),
                 div(class = "small text-muted",
                     "Each selected preset is estimated as its own network, using the same method and settings on the right.")
@@ -140,23 +144,22 @@ batchServer <- function(id, rv) {
                 checkboxGroupInput(
                   ns("batch_extra"), label = NULL,
                   choices = c(
-                    "Centrality"                                 = "centrality",
-                    "Bridge (automatic community detection)"     = "bridge",
-                    "Predictability (R²)"                        = "predictability",
-                    "Stability (edge accuracy + case-dropping)"  = "stability",
-                    "NCT — invariance / group-comparison test"   = "nct"
+                    "Centrality"                                = "centrality",
+                    "Bridge (community detection)"              = "bridge",
+                    "Predictability (R²)"                       = "predictability",
+                    "Stability (edge accuracy + case-dropping)" = "stability",
+                    "Directed graph (DAG)"                      = "dag",
+                    "Network Comparison Test (NCT)"             = "nct"
                   )
                 ),
                 conditionalPanel(
-                  condition = sprintf(
-                    "input['%s'] && (input['%s'].includes('stability') || input['%s'].includes('nct'))",
-                    ns("batch_extra"), ns("batch_extra"), ns("batch_extra")
-                  ),
-                  layout_columns(
-                    col_widths = c(6, 6),
-                    numericInput(ns("batch_nboots"), "Bootstraps:", value = 500, min = 100, max = 2000, step = 100),
-                    numericInput(ns("batch_seed"), "Random seed:", value = 42, min = 1, step = 1)
-                  )
+                  condition = sprintf("input['%s'] && input['%s'].includes('stability')", ns("batch_extra"), ns("batch_extra")),
+                  numericInput(ns("batch_nboots"), "Bootstraps (stability):", value = 500, min = 100, max = 2000, step = 100)
+                ),
+                conditionalPanel(
+                  condition = sprintf("input['%s'] && (input['%s'].includes('stability') || input['%s'].includes('nct') || input['%s'].includes('dag'))",
+                                      ns("batch_extra"), ns("batch_extra"), ns("batch_extra"), ns("batch_extra")),
+                  numericInput(ns("batch_seed"), "Random seed:", value = 42, min = 1, step = 1)
                 ),
 
                 # ── Centrality options ────────────────────────────────────────
@@ -494,13 +497,7 @@ batchServer <- function(id, rv) {
         )
       }
 
-      # ── Optional Full Analysis pass ─────────────────────────────────────────
-      # Runs centrality / bridge / predictability / stability / NCT for every
-      # successfully-estimated preset above, using the exact fit/df kept in
-      # `results`. Deliberately a second, separate loop (rather than folded
-      # into the estimation loop above) so a slow or failing extra analysis
-      # for one preset can never prevent the fast, always-wanted network
-      # estimation from completing for the others.
+      # ── Optional additional analyses ────────────────────────────────────────
       extras <- input$batch_extra
       if (n_ok > 0 && length(extras) > 0) {
         nct_group_vec <- NULL
@@ -524,38 +521,6 @@ batchServer <- function(id, rv) {
         rv$batch_full_results <- NULL
       }
     })
-
-    # ── Full-analysis compute helpers ─────────────────────────────────────────
-    # Reuse the exact plot-building functions the single-network Steps 6/8/9
-    # use on screen (build_centrality_ladder / build_bridge_ladder /
-    # build_predictability_ladder — all promoted to top-level in their own
-    # module files earlier this session precisely so they ARE callable from
-    # here) rather than re-implementing separate batch-only visuals.
-
-    batch_compute_centrality <- function(wm, nodes) {
-      cen <- tryCatch(qgraph::centrality_auto(wm), error = function(e) NULL)
-      if (is.null(cen)) return(NULL)
-      nc <- cen$node.centrality
-      get_col <- function(...) {
-        col <- intersect(names(nc), c(...))[1]
-        if (length(col) == 1 && !is.na(col)) nc[[col]] else rep(NA_real_, length(nodes))
-      }
-      df <- data.frame(
-        Node              = nodes,
-        Strength          = get_col("Strength", "strength"),
-        ExpectedInfluence = get_col("OutExpectedInfluence", "ExpectedInfluence", "expectedInfluence"),
-        Betweenness       = get_col("Betweenness", "betweenness"),
-        Closeness         = get_col("Closeness", "closeness"),
-        stringsAsFactors  = FALSE
-      )
-      ei1 <- df$ExpectedInfluence
-      if (nrow(wm) == length(nodes) && !all(is.na(ei1))) {
-        df$ExpectedInfluence2step <- as.numeric(wm %*% matrix(ei1, ncol = 1))
-      } else {
-        df$ExpectedInfluence2step <- rep(NA_real_, length(nodes))
-      }
-      df
-    }
 
     # Community detection for Bridge. Either auto-detects per preset (choice
     # of algorithm mirrors Step 7's own choices, including a lightweight
@@ -666,86 +631,11 @@ batchServer <- function(id, rv) {
       list(accuracy = acc, case_drop = stab, cs = cs)
     }
 
-    # NCT, per preset. Two modes:
-    #   group_vec = NULL   -> split-half: randomly halves THIS preset's own
-    #                         cases and tests whether its network structure/
-    #                         global strength replicate across the two
-    #                         halves (a per-preset robustness check).
-    #   group_vec supplied -> real 2-group comparison (e.g. gender, site):
-    #                         group_vec must be the SAME length/row-order as
-    #                         `df` (the full pre-filter column, aligned by
-    #                         position — batch never row-subsets `df` before
-    #                         this point, only column-subsets it, so this
-    #                         holds). Rows are matched to df by position, NA/
-    #                         non-finite rows dropped from both together, and
-    #                         the two most-frequent remaining levels become
-    #                         groups A/B.
-    # Comparing two DIFFERENT variable-subset networks against each other
-    # (preset vs preset) is deliberately NOT offered — that isn't a valid NCT
-    # use case (NCT assumes the same node set in both networks); Step 10
-    # already covers proper 2-group comparisons on a shared variable set.
-    # Returns list(result = <NCT object or NULL>, error = <string or NULL>).
-    batch_compute_nct <- function(df, n_it, group_vec = NULL) {
-      if (!requireNamespace("NetworkComparisonTest", quietly = TRUE))
-        return(list(result = NULL, error = "NetworkComparisonTest package not installed."))
-
-      if (!is.null(group_vec)) {
-        if (length(group_vec) != nrow(df))
-          return(list(result = NULL, error = "Grouping column length doesn't match this preset's data — skipped."))
-        ok  <- complete.cases(df) & !is.na(group_vec)
-        df2 <- df[ok, , drop = FALSE]
-        g2  <- as.character(group_vec[ok])
-        fin <- apply(df2, 1, function(r) all(is.finite(r)))
-        df2 <- df2[fin, , drop = FALSE]
-        g2  <- g2[fin]
-
-        lv_tab <- sort(table(g2), decreasing = TRUE)
-        if (length(lv_tab) < 2)
-          return(list(result = NULL, error = sprintf("Grouping column has only %d level(s) among complete cases (need >= 2).", length(lv_tab))))
-        lv <- names(lv_tab)[1:2]   # two most frequent levels, in case the column has >2
-
-        d1 <- df2[g2 == lv[1], , drop = FALSE]
-        d2 <- df2[g2 == lv[2], , drop = FALSE]
-        if (nrow(d1) < 10 || nrow(d2) < 10)
-          return(list(result = NULL,
-                      error = sprintf("Fewer than 10 complete cases in one group ('%s': n=%d, '%s': n=%d).",
-                                       lv[1], nrow(d1), lv[2], nrow(d2))))
-
-        res <- tryCatch(
-          NetworkComparisonTest::NCT(d1, d2, it = n_it, binary.data = FALSE,
-                                     test.edges = FALSE, p.adjust.methods = "holm", progressbar = FALSE),
-          error = function(e) NULL
-        )
-        return(list(result = res, error = if (is.null(res)) "NCT computation failed (see console)." else NULL,
-                    group_labels = lv, group_n = c(nrow(d1), nrow(d2))))
-      }
-
-      df <- df[complete.cases(df), , drop = FALSE]
-      df <- df[apply(df, 1, function(r) all(is.finite(r))), , drop = FALSE]
-      if (nrow(df) < 20)
-        return(list(result = NULL, error = "Fewer than 20 complete cases available for a 50/50 split."))
-      idx  <- sample(seq_len(nrow(df)))
-      half <- floor(nrow(df) / 2)
-      d1   <- df[idx[seq_len(half)], , drop = FALSE]
-      d2   <- df[idx[(half + 1):nrow(df)], , drop = FALSE]
-      res <- tryCatch(
-        NetworkComparisonTest::NCT(d1, d2, it = n_it, binary.data = FALSE,
-                                   test.edges = FALSE, p.adjust.methods = "holm", progressbar = FALSE),
-        error = function(e) NULL
-      )
-      list(result = res, error = if (is.null(res)) "NCT computation failed (see console)." else NULL)
-    }
-
-    # `comm_method`/`comm_algo` control Bridge's community source ("auto" +
-    # an algorithm, or "step7" to reuse whatever's currently in
-    # rv$community_membership/rv$community_labels — manual/theory-driven or
-    # algorithmic, whichever the user set in Step 7). `nct_group_vec`/
-    # `nct_group_col` control NCT's grouping (NULL = random split-half,
-    # otherwise a real 2-group split on that data column).
-    run_full_batch_analysis <- function(results, extras, n_boots, seed, n_cores, var_manifest,
-                                         comm_method = "auto", comm_algo = "walktrap",
-                                         nct_group_vec = NULL, nct_group_col = NULL) {
-      set.seed(seed)
+    # ── Full analysis: options are gathered once and passed in ─────────────────
+    # `opts` carries every setting so the compute code below stays free of
+    # reactive reads (and can be reasoned about without a live session).
+    run_full_batch_analysis <- function(results, extras, opts) {
+      set.seed(opts$seed)
       presets <- names(results)
       n       <- length(presets)
       out     <- list()
@@ -768,43 +658,29 @@ batchServer <- function(id, rv) {
           entry <- list()
 
           if ("centrality" %in% extras) {
-            entry$centrality <- tryCatch(
-              batch_compute_centrality(res$weight_matrix, unname(res$node_names)),
-              error = function(e) NULL
-            )
+            entry$centrality <- tryCatch(compute_batch_centrality(res$weight_matrix, unname(res$node_names)), error = function(e) NULL)
           }
 
           if ("bridge" %in% extras) {
             preset_vars   <- names(res$node_names)
             override_comm <- NULL
-            if (identical(comm_method, "step7")) {
+            if (identical(opts$comm_method, "step7")) {
               if (is.null(step7_map)) {
-                entry$bridge_note <- sprintf(
-                  "'%s': Step 7 community assignment unavailable (run Step 7 on the full variable set first) — fell back to auto-detection (%s).",
-                  pn, comm_algo
-                )
+                entry$bridge_note <- sprintf("'%s': the Communities page has no community assignment yet, so auto-detection (%s) was used.", pn, opts$comm_algo)
               } else if (!all(preset_vars %in% names(step7_map))) {
-                entry$bridge_note <- sprintf(
-                  "'%s': Step 7's community assignment doesn't cover every variable in this preset — fell back to auto-detection (%s).",
-                  pn, comm_algo
-                )
+                entry$bridge_note <- sprintf("'%s': the Communities assignment does not cover every variable in this preset, so auto-detection (%s) was used.", pn, opts$comm_algo)
               } else {
                 mem <- unname(step7_map[preset_vars])
                 if (length(unique(mem)) >= 2) {
                   override_comm <- list(membership = mem, labels = rv$community_labels)
-                  entry$bridge_note <- sprintf("'%s': reused Step 7's community assignment (source: %s).",
-                                                pn, rv$community_source %||% "unknown")
+                  entry$bridge_note <- sprintf("'%s': reused the Communities page assignment (source: %s).", pn, rv$community_source %||% "unknown")
                 } else {
-                  entry$bridge_note <- sprintf(
-                    "'%s': Step 7's assignment collapses to a single community for this preset's variables — fell back to auto-detection (%s).",
-                    pn, comm_algo
-                  )
+                  entry$bridge_note <- sprintf("'%s': the Communities assignment collapses to one community for this preset, so auto-detection (%s) was used.", pn, opts$comm_algo)
                 }
               }
             }
             entry$bridge <- tryCatch(
-              batch_compute_bridge(res$weight_matrix, unname(res$node_names),
-                                    algo = comm_algo, override_comm = override_comm),
+              batch_compute_bridge(res$weight_matrix, unname(res$node_names), algo = opts$comm_algo, override_comm = override_comm),
               error = function(e) NULL
             )
           }
@@ -817,16 +693,12 @@ batchServer <- function(id, rv) {
           }
 
           if ("stability" %in% extras) {
-            if (res$method %in% c("ebicglasso", "pcor", "cor")) {
-              entry$stability <- tryCatch(
-                batch_compute_stability(res$fit, n_boots, n_cores),
-                error = function(e) NULL
-              )
+            if (res$method %in% c("ebicglasso", "pcor", "cor", "mgm")) {
+              entry$stability <- tryCatch(batch_compute_stability(res$fit, opts$n_boots, opts$n_cores), error = function(e) NULL)
             } else {
               entry$stability_skipped <- sprintf(
-                "Stability skipped for '%s' — bootnet bootstrapping is only supported for EBICglasso/partial-correlation/correlation networks in this batch tool (method used: %s).",
-                pn, res$method
-              )
+                "Stability skipped for '%s': bootstrapping is only supported for EBICglasso, partial-correlation, correlation and MGM networks (method used: %s).",
+                pn, res$method)
             }
           }
 
