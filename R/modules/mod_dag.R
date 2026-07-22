@@ -1008,28 +1008,34 @@ dagServer <- function(id, rv) {
     draw_dag_plot_bic <- function() {
       req(rv$dag_adjacency, isTRUE(rv$dag_hc_bootstrap))
       edges <- dag_edge_df()
-      plot_dag_publication(rv$dag_adjacency, rv$dag_node_names,
-                            layout            = dag_plot_layout(),
-                            edge_width        = abs(edges$BIC),
-                            edge_width_range  = input$dag_edge_width_range %||% c(1, 8),
-                            vertex_size_scale = input$dag_vertex_size %||% 1,
-                            vertex_label_cex  = input$dag_label_size  %||% 0.8,
-                            edge_curved       = input$dag_edge_curve  %||% 0.2,
-                            edge_arrow_size   = input$dag_arrow_size  %||% 0.6)
+      do.call(plot_dag_publication, c(
+        list(adj = rv$dag_adjacency, node_labels = rv$dag_node_names,
+             layout            = dag_plot_layout(),
+             edge_width        = abs(edges$BIC),
+             edge_width_range  = input$dag_edge_width_range %||% c(1, 8),
+             vertex_size_scale = input$dag_vertex_size %||% 1,
+             vertex_label_cex  = input$dag_label_size  %||% 0.8,
+             edge_curved       = input$dag_edge_curve  %||% 0.1,
+             edge_arrow_size   = input$dag_arrow_size  %||% 0.6),
+        dag_style_args()
+      ))
     }
     output$dag_plot_bic <- renderPlot({ draw_dag_plot_bic() })
 
     draw_dag_plot_direction <- function() {
       req(rv$dag_adjacency, isTRUE(rv$dag_hc_bootstrap))
       edges <- dag_edge_df()
-      plot_dag_publication(rv$dag_adjacency, rv$dag_node_names,
-                            layout            = dag_plot_layout(),
-                            edge_width        = edges[["Directional Probability"]],
-                            edge_width_range  = input$dag_edge_width_range %||% c(1, 8),
-                            vertex_size_scale = input$dag_vertex_size %||% 1,
-                            vertex_label_cex  = input$dag_label_size  %||% 0.8,
-                            edge_curved       = input$dag_edge_curve  %||% 0.2,
-                            edge_arrow_size   = input$dag_arrow_size  %||% 0.6)
+      do.call(plot_dag_publication, c(
+        list(adj = rv$dag_adjacency, node_labels = rv$dag_node_names,
+             layout            = dag_plot_layout(),
+             edge_width        = edges[["Directional Probability"]],
+             edge_width_range  = input$dag_edge_width_range %||% c(1, 8),
+             vertex_size_scale = input$dag_vertex_size %||% 1,
+             vertex_label_cex  = input$dag_label_size  %||% 0.8,
+             edge_curved       = input$dag_edge_curve  %||% 0.1,
+             edge_arrow_size   = input$dag_arrow_size  %||% 0.6),
+        dag_style_args()
+      ))
     }
     output$dag_plot_direction <- renderPlot({ draw_dag_plot_direction() })
 
