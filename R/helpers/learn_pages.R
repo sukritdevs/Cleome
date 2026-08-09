@@ -290,3 +290,61 @@ glossaryUI_inline <- function() {
     card_body(tags$ul(lapply(keys, .ref_li)))
   )
 }
+
+referencesUI_inline <- function() {
+  div(
+    h4("Key References & Recommended Reading"),
+    p(class = "text-muted small",
+      "Every reference below is pulled from the same centralised citation list used throughout the app ",
+      "(Glossary, Decision Log, and in-module \"info\" panels), so links here always match what's cited elsewhere."),
+
+    .ref_card("Foundational — Network Theory of Psychopathology", c(
+      "borsboom_theory", "borsboom_comorbidity", "fried_moving", "borsboom_network"
+    )),
+    .ref_card("Network Estimation (GGM / Ising / MGM / Bayesian)", c(
+      "epskamp_tutorial", "epskamp_bootnet", "epskamp_qgraph", "friedman_glasso",
+      "foygel_ebic", "williams_limits", "williams_rast",
+      "van_borkulo_ising", "haslbeck_mgm", "williams_bggm"
+    )),
+    .ref_card("Centrality & Stability", c(
+      "opsahl_centrality", "robinaugh_ei", "bringmann_centrality"
+    )),
+    .ref_card("Community Detection & Bridge Symptoms", c(
+      "pons_walktrap", "blondel_louvain", "traag_leiden",
+      "golino_ega", "christensen_ega_stability", "christensen_goldbricker",
+      "jones_bridge"
+    )),
+    .ref_card("Predictability & Network Comparison (NCT)", c(
+      "haslbeck_predictability", "van_borkulo_nct", "holm_correction"
+    )),
+    .ref_card("DAG / Causal Discovery", c(
+      "spirtes_glymour_scheines", "kalisch_buhlmann_pc", "scutari_bnlearn",
+      "ryan_causal_network", "briganti_bayesian_networks_tutorial",
+      "bebbington_dag_psychosis", "scutari_nagarajan_threshold", "ganai_autism_psychosis_dag"
+    )),
+    .ref_card("Missing Data & Imputation", c(
+      "van_buuren_mice", "graham_missing", "little_rubin", "schafer_graham",
+      "sterne_mice", "little_mcar", "doove_cart"
+    )),
+    .ref_card("Critical Perspectives & Replicability", c(
+      "forbes_replication", "fried_cramer", "williams_limits", "williams_rast"
+    )),
+    .ref_card("Idiographic / Ergodicity / Time-Series Assumptions", c(
+      "fisher_idiographic", "molenaar_ergodicity", "hamaker_clpm"
+    )),
+
+    div(class = "mt-4 mb-2",
+        h5(class = "text-primary", "Potential Blueprints — Reporting-Style Exemplars"),
+        p(class = "text-muted small",
+          "Not methodological sources — these are empirical papers worth imitating for how a result ",
+          "is ", tags$em("phrased"), " (which numbers go in one sentence vs. separated, base-rate framing, ",
+          "hedging language, etc.), identified as tier-1 exemplars during this project's own manuscript ",
+          "reporting-style audit.")),
+    .ref_card("Potential Blueprints", c(
+      "burger_reporting_standards", "cai_depression_anxiety_network", "briganti_network_overview",
+      "tao_nurses_network", "shin_park_stress_network", "li_adolescent_comorbidity_network",
+      "ding_comorbid_treatment_comparison", "beard_depression_anxiety_structure"
+    ))
+  )
+}
+
