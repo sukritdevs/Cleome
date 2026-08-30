@@ -946,41 +946,19 @@ reportingServer <- function(id, rv) {
           paste0(n, " × ", n, " weight matrix ready for export."))
     })
 
-    output$dl_wm_csv <- downloadHandler(
-      filename = function() table_filename(rv, "weight_matrix", "Weight_Matrix", "csv"),
-      content  = function(file) {
-        req(rv$weight_matrix)
-        wm <- as.data.frame(round(rv$weight_matrix, 4))
-        rownames(wm) <- colnames(wm) <- rv$node_names %||% colnames(wm)
-        write.csv(wm, file)
-      }
-    )
-    output$dl_wm_xlsx <- downloadHandler(
-      filename = function() table_filename(rv, "weight_matrix", "Weight_Matrix", "xlsx"),
-      content  = function(file) {
-        req(rv$weight_matrix)
-        wm <- as.data.frame(round(rv$weight_matrix, 4))
-        rownames(wm) <- colnames(wm) <- rv$node_names %||% colnames(wm)
-        openxlsx::write.xlsx(cbind(Node = rownames(wm), wm), file)
-      }
-    )
-    output$dl_wm_latex <- downloadHandler(
-      filename = function() table_filename(rv, "weight_matrix", "Weight_Matrix", "tex"),
-      content  = function(file) {
-        req(rv$weight_matrix)
-        wm <- as.data.frame(round(rv$weight_matrix, 3))
-        rownames(wm) <- colnames(wm) <- rv$node_names %||% colnames(wm)
-        tbl <- knitr::kable(cbind(Node = rownames(wm), wm), format = "latex", booktabs = TRUE,
-                             row.names = FALSE)
-        writeLines(as.character(tbl), file)
-      }
-    )
-
-    output$centrality_preview <- renderUI({
-      req(rv$centrality_df)
-      div(class = "small text-muted",
-          paste0(nrow(rv$centrality_df), " nodes × ",
-                 ncol(rv$centrality_df) - 1, " centrality measures ready."))
+    for (k in names(EXPORT_TABLE_SPECS)) local({
+      key <- k
+      for (fmt in c("csv", "xlsx", "tex")) local({
+        f <- fmt
+        output[[paste0("dl_tbl_", key, "_", f)]] <- downloadHandler(
+          filename = function() export_table_filename(rv, key, f),
+          content  = safe_download(function(file) {
+            df <- export_table_build(rv, key)
+            req(df)
+            write_export_table(df, file, f, caption = EXPORT_TABLE_SPECS[[key]]$label)
+          }, EXPORT_TABLE_SPECS[[key]]$label)
+        )
+      })
     })
 
     output$dl_cen_csv <- downloadHandler(

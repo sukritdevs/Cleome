@@ -85,3 +85,20 @@ export_table_build <- function(rv, key) {
   if (is.null(df)) return(NULL)
   round_numeric_cols(df, 4)
 }
+
+#' Write one table to `file` as csv / xlsx / tex.
+write_export_table <- function(df, file, format = c("csv", "xlsx", "tex"), caption = NULL) {
+  format <- match.arg(format)
+  switch(format,
+    csv  = utils::write.csv(df, file, row.names = FALSE),
+    xlsx = openxlsx::write.xlsx(df, file),
+    tex  = writeLines(as.character(knitr::kable(df, format = "latex", booktabs = TRUE, row.names = FALSE, caption = caption)), file))
+  invisible(file)
+}
+
+#' File name for an exported table.
+export_table_filename <- function(rv, key, ext) {
+  spec <- EXPORT_TABLE_SPECS[[key]]
+  plain_filename(gsub("²", "2", spec$label %||% key, fixed = TRUE), ext)
+}
+
