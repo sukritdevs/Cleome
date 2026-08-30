@@ -55,24 +55,29 @@ Supporting tabs:
 
 ### Module system
 
-Every step above is a self-contained Shiny module in `R/modules/`. Each file defines exactly two functions: `<name>UI(id)` and `<name>Server(id, rv)`. All module files are `source()`-d once into the same global environment from `app.R`, then wired together in the server function.
+Every page is a self-contained Shiny module in `R/modules/` defining `<name>UI(id)` and `<name>Server(id, rv)`. All files are `source()`-d once into the global environment from `app.R` and wired together in the server function.
 
-| Step | Module file | Server ID |
+| Page | Module file | Server ID |
 |------|------------|-----------|
-| 1 Import | `mod_import.R` | `"import"` |
-| 2 Diagnostics | `mod_diagnostics.R` | `"diag"` |
-| 3 Estimate | `mod_estimation.R` | `"est"` |
-| DAG (Directed) | `mod_dag.R` | `"dag"` |
-| Batch Networks | `mod_batch.R` | `"batch"` |
-| 4 Visualise | `mod_visualization.R` | `"viz"` |
-| 5 Stability | `mod_stability.R` | `"stab"` |
-| 6 Centrality | `mod_centrality.R` | `"cen"` |
-| 7 Communities | `mod_communities.R` | `"comm"` |
-| 8 Bridge | `mod_bridge.R` | `"bridge"` |
-| 9 Predictability | `mod_predictability.R` | `"pred"` |
-| 10 Compare | `mod_comparison.R` | `"comp"` |
-| 11 Report | `mod_reporting.R` | `"rep"` |
+| Home | `mod_home.R` | `"home"` |
+| Import | `mod_import.R` | `"import"` |
+| Check Data | `mod_diagnostics.R` | `"diag"` |
+| Power & Sample Size | `mod_powercalc.R` | `"powercalc"` |
+| Estimate | `mod_estimation.R` | `"est"` |
+| Directed (DAG) | `mod_dag.R` | `"dag"` |
+| Batch | `mod_batch.R` | `"batch"` |
+| Moderated Networks | `mod_moderation.R` | `"moderation"` |
+| Relative Importance | `mod_relimp.R` | `"relimp"` |
+| Visualise | `mod_visualization.R` | `"viz"` |
+| Centrality | `mod_centrality.R` | `"cen"` |
+| Stability | `mod_stability.R` | `"stab"` |
+| Communities | `mod_communities.R` | `"comm"` |
+| Bridge | `mod_bridge.R` | `"bridge"` |
+| Predictability | `mod_predictability.R` | `"pred"` |
+| Compare Groups (NCT) | `mod_comparison.R` | `"comp"` |
+| Report & Export | `mod_reporting.R` | `"rep"` |
 | Decision Log | `mod_decisionlog.R` | `"decisionlog"` |
+| Standard analysis pipeline | `mod_pipeline.R` | `"pipeline"` |
 
 ### Shared reactive state (`rv`)
 
@@ -115,7 +120,7 @@ Key fields, grouped by pipeline stage:
 
 ### Example data (`R/data/`)
 
-Pre-built `.rds` datasets loaded by Step 1's Quick Start: `phq9_example.rds`, `gad7_example.rds`, `combined_example.rds`, `synthetic_example.rds`. `generate_examples.R` regenerates all four from scratch if the format ever needs to change.
+`phq9_example.rds`, `gad7_example.rds`, `combined_example.rds`, `synthetic_example.rds`; `generate_examples.R` regenerates them.
 
 ## Key design patterns
 
@@ -139,15 +144,15 @@ Pre-built `.rds` datasets loaded by Step 1's Quick Start: `phq9_example.rds`, `g
 
 All ~60 download buttons across the app share one convention (`R/helpers/download_naming.R`), in three tiers:
 
-- `fig_filename(rv, key, desc, ext)` → `"Figure <n> - <Description> (<date>).<ext>"` for the app's core, fixed-position manuscript figures (network plot, centrality, edge accuracy, edge difference, stability, bridge, predictability, DAG). `<n>` is computed by `fig_number_for_key()`, which is gap-free (a not-yet-computed earlier figure doesn't leave a hole) and uses the *exact same* gating logic as Step 11's figure bundle, so a figure downloaded standalone from its own step and the same figure downloaded again inside the Step 11 bundle always carry the identical "Figure N".
+- `fig_filename(rv, key, desc, ext)` → `"Figure <n> - <Description> (<date>).<ext>"` for the app's core, fixed-position manuscript figures (network plot, centrality, edge accuracy, edge difference, stability, bridge, predictability, DAG). `<n>` is computed by `fig_number_for_key()`, which is gap-free (a not-yet-computed earlier figure doesn't leave a hole) and uses the *exact same* gating logic as the Report & Export figure bundle, so a figure downloaded standalone from its own step and the same figure downloaded again inside the Report & Export bundle always carry the identical "Figure N".
 - `table_filename(rv, key, desc, ext)` → `"Table <n> - <Description> (<date>).<ext>"`, same idea for the app's numbered tables (weight matrix, centrality, bridge, communities, etc.).
-- `plain_filename(desc, ext)` → `"<Description> (<date>).<ext>"` for anything without one fixed manuscript slot (Step 10 comparison outputs, which vary by which two groups were compared; Batch Networks/Full Analysis per-preset outputs; decision logs; the bundle/report files themselves).
+- `plain_filename(desc, ext)` → `"<Description> (<date>).<ext>"` for anything without one fixed manuscript slot (Compare Groups outputs, which vary by which two groups were compared; Batch Networks/Full Analysis per-preset outputs; decision logs; the bundle/report files themselves).
 
 All three route through `slugify()`, which produces plain, legible, natural-language filenames (ordinary spaces, not `Title_Case_With_Underscores`) while still stripping characters illegal on Windows/macOS.
 
 ### APA 7 export structure
 
-Step 11's Word document (`build_apa_report_docx()` in `apa_export.R`) enforces A4 page geometry and content-width capping (via `flextable::fit_to_width()`) so no table or figure ever overflows the page, and organises the Results section into three importance-ranked parts (`R/helpers/result_importance.R`), grounded in Burger et al. (2023) "Reporting standards for psychological network analyses in cross-sectional data" (*Psychological Methods*, 28(4), 806-824) plus the app's existing citation base:
+The Report & Export page's Word document (`build_apa_report_docx()` in `apa_export.R`) enforces A4 page geometry and content-width capping (via `flextable::fit_to_width()`) so no table or figure ever overflows the page, and organises the Results section into three importance-ranked parts (`R/helpers/result_importance.R`), grounded in Burger et al. (2023) "Reporting standards for psychological network analyses in cross-sectional data" (*Psychological Methods*, 28(4), 806-824) plus the app's existing citation base:
 
 1. **Main Text — Essential Results**: everything that must appear in the body of a manuscript. For results whose *full* table/figure more properly belongs in supplementary materials but whose *summary statistic* must still be reported in-text (e.g. mean bootstrap CI width, CS-coefficients, mean/range of R²), only that summary sentence is printed here, with a pointer to the corresponding supplementary item.
 2. **Supplementary Materials**: full tables/figures for results that are expected/recommended supporting material but not required in the main body.

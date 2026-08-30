@@ -243,45 +243,52 @@ server <- function(input, output, session) {
   autosave_timer <- reactiveTimer(300000)
   observe({
     autosave_timer()
+    path <- isolate(tryCatch(autosave_path(), error = function(e) NULL))
+    if (is.null(path)) return()
     if (is.null(rv$network_object) && is.null(rv$data)) return()
     snap <- reactiveValuesToList(rv)
     snap$shown_alerts <- NULL
-    tryCatch(saveRDS(snap, .autosave_path), error = function(e) NULL)
+    tryCatch(saveRDS(snap, path), error = function(e) NULL)
     shinyjs::runjs("var ind = document.getElementById('pn-autosave-text'); if(ind){ ind.style.opacity='1'; setTimeout(function(){ ind.style.opacity='0'; }, 3000); }")
   })
 
-  # On startup: offer session restore if a save exists
-  session$onFlushed(function() {
-    if (file.exists(.autosave_path)) {
-      showModal(modalDialog(
-        title = tags$span(bsicons::bs_icon("cloud-arrow-up"), " Restore Previous Session?"),
-        tags$p("A saved session from your last visit was found."),
-        tags$p(class = "text-muted small",
-               "Restoring will reload your data and network. Click 'Start Fresh' to begin a new analysis."),
-        footer = tagList(
-          actionButton("restore_session", "Restore Session", class = "btn-primary"),
-          tags$button(type = "button", class = "btn btn-secondary ms-2",
-                      `data-bs-dismiss` = "modal", "Start Fresh"),
-          tags$button(type = "button", class = "btn btn-sm btn-outline-danger ms-3",
-                      onclick = sprintf("Shiny.setInputValue('delete_autosave', Math.random()); bootstrap.Modal.getInstance(document.getElementById('%s')).hide();",
-                                        "shiny-modal"),
-                      "Delete saved session")
-        ),
-        easyClose = FALSE
-      ))
+  # Offer restore once, and only when a non-empty autosave exists.
+  observeEvent(input$client_id, {
+    path <- autosave_path()
+    if (!file.exists(path)) return()
+    snap <- tryCatch(readRDS(path), error = function(e) NULL)
+    if (is.null(snap) || is.null(snap$data)) return()
+    showModal(modalDialog(
+      title = tags$span(bsicons::bs_icon("cloud-arrow-up"), " Restore previous session?"),
+      tags$p("An autosaved session was found:"),
+      tags$ul(
+        tags$li(tags$b(snap$data_name %||% "dataset"), sprintf(" — %d rows × %d columns", nrow(snap$data), ncol(snap$data))),
+        if (!is.null(snap$network_object)) tags$li("A fitted network and its downstream results")
+      ),
+      footer = tagList(
+        actionButton("restore_session", "Restore session", class = "btn-primary"),
+        actionButton("delete_autosave", "Start fresh", class = "btn-outline-secondary")
+      ),
+      easyClose = FALSE
+    ))
+  }, once = TRUE, ignoreInit = TRUE)
+
+  apply_snapshot <- function(snap) {
+    for (nm in names(snap)) {
+      tryCatch(rv[[nm]] <- snap[[nm]], error = function(e) NULL)
     }
-  }, once = TRUE)
+    # Push restored display settings back onto module widgets (R/helpers/ui_state.R)
+    rv$ui_restore_token <- (isolate(rv$ui_restore_token) %||% 0) + 1
+  }
 
   observeEvent(input$restore_session, {
     removeModal()
     tryCatch({
-      snap <- readRDS(.autosave_path)
-      for (nm in names(snap)) {
-        tryCatch(rv[[nm]] <- snap[[nm]], error = function(e) NULL)
-      }
-      showNotification("Session restored successfully.", type = "message", duration = 5)
+      apply_snapshot(readRDS(autosave_path()))
+      saved_sig(isolate(state_sig()))
+      showNotification("Session restored.", type = "message", duration = 5)
     }, error = function(e) {
-      showNotification("Could not restore session — starting fresh.", type = "warning", duration = 8)
+      showNotification("Could not restore the session — starting fresh.", type = "warning", duration = 8)
     })
   }, ignoreInit = TRUE)
 
@@ -298,27 +305,7 @@ server <- function(input, output, session) {
     )
   })
 
-  # -- Dark mode toggle ---------------------------------------------------------
-  # Persists preference to localStorage via app_ux.js custom message handler.
-  # Evidence: Shieh & Ko (2005) Ergonomics — dark mode reduces eye strain.
-  observeEvent(input$toggle_dark_mode, {
-    rv$dark_mode <- !isTRUE(rv$dark_mode)
-    session$sendCustomMessage("pn_set_dark_mode", rv$dark_mode)
-  }, ignoreInit = TRUE)
-
-  # On session init: read stored preference from localStorage
-  observeEvent(input$dark_mode_stored, {
-    if (identical(input$dark_mode_stored, "1")) {
-      rv$dark_mode <- TRUE
-      session$sendCustomMessage("pn_set_dark_mode", TRUE)
-    }
-  }, ignoreInit = TRUE, once = TRUE)
-
-
-  # ── Tab navigation (triggered by "Go there" buttons in modules) ──────────
-  observeEvent(input$pn_navigate_to, {
-    nav_select("main_nav", input$pn_navigate_to)
-  }, ignoreInit = TRUE, ignoreNULL = TRUE)
+  observeEvent(input$dark_mode_state, rv$dark_mode <- isTRUE(input$dark_mode_state), ignoreInit = TRUE)
 
   # ── Module servers ────────────────────────────────────────────────────────
   importServer(        "import",  rv)
