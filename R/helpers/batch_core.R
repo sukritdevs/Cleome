@@ -50,6 +50,66 @@ batch_centrality_table <- function(results, measure = "Strength", scale = c("raw
   out
 }
 
+# ── DAG estimation ───────────────────────────────────────────────────────────
+
+#' Estimate a DAG on a data frame. Returns list(adj, fit, type, boot, arc_str,
+#' hc_bootstrap, ...) or list(error = "...").
+estimate_dag_core <- function(df, method = c("hc", "pc"), npn = FALSE, seed = 42L, pc_alpha = 0.05,
+                              score = "bic-g", restart = 50, perturb = 100,
+                              hc_mode = c("bootstrap", "single"), n_boot = 500,
+                              threshold_mode = c("auto", "manual"), threshold = 0.85, n_cores = 1L) {
+  method <- match.arg(method); hc_mode <- match.arg(hc_mode); threshold_mode <- match.arg(threshold_mode)
+  df <- df[, vapply(df, is.numeric, logical(1)), drop = FALSE]
+  if (ncol(df) < 3) return(list(error = "Need at least 3 numeric variables to estimate a DAG."))
+  n_before <- nrow(df)
+  df <- df[complete.cases(df), , drop = FALSE]
+  if (nrow(df) < ncol(df) + 2) return(list(error = "Too few complete observations relative to the number of variables."))
+
+  npn_applied <- FALSE
+  if (isTRUE(npn) && requireNamespace("huge", quietly = TRUE)) {
+    nm <- colnames(df)
+    d2 <- tryCatch(as.data.frame(huge::huge.npn(as.matrix(df), verbose = FALSE)), error = function(e) NULL)
+    if (!is.null(d2)) { colnames(d2) <- nm; df <- d2; npn_applied <- TRUE }
+  }
+  seed <- suppressWarnings(as.integer(seed)); if (length(seed) != 1 || is.na(seed)) seed <- 42L
+  labels <- colnames(df)
+
+  if (method == "pc") {
+    if (!requireNamespace("pcalg", quietly = TRUE)) return(list(error = "The PC algorithm needs the 'pcalg' package (Bioconductor), which is not installed."))
+    set.seed(seed)
+    fit <- pcalg::pc(suffStat = list(C = qgraph::cor_auto(df, verbose = FALSE), n = nrow(df)),
+                     indepTest = pcalg::gaussCItest, alpha = pc_alpha, labels = labels, verbose = FALSE)
+    return(list(adj = extract_pc_adjacency(fit, labels), fit = fit, type = "pc", hc_bootstrap = FALSE,
+                seed = seed, n = nrow(df), n_dropped = n_before - nrow(df), npn = npn_applied, pc_alpha = pc_alpha))
+  }
+
+  if (!requireNamespace("bnlearn", quietly = TRUE)) return(list(error = "Hill-climbing needs the 'bnlearn' package, which is not installed."))
+  restart <- max(0, round(restart)); perturb <- max(0, round(perturb))
+  if (hc_mode == "single") {
+    set.seed(seed)
+    fit <- bnlearn::hc(df, score = score, restart = restart, perturb = perturb)
+    return(list(adj = extract_hc_adjacency(fit, labels), fit = fit, type = "hc", hc_bootstrap = FALSE, seed = seed,
+                n = nrow(df), n_dropped = n_before - nrow(df), npn = npn_applied, score = score, restart = restart, perturb = perturb))
+  }
+
+  n_boot <- max(100, min(10000, round(n_boot)))
+  cl <- NULL
+  if (n_cores > 1) {
+    cl <- tryCatch(parallel::makeCluster(n_cores), error = function(e) NULL)
+    if (!is.null(cl)) tryCatch(parallel::clusterSetRNGStream(cl, seed), error = function(e) NULL)
+  }
+  if (is.null(cl)) set.seed(seed) else on.exit(parallel::stopCluster(cl), add = TRUE)
+  boot <- bnlearn::boot.strength(data = df, R = n_boot, algorithm = "hc",
+                                 algorithm.args = list(score = score, restart = restart, perturb = perturb), cluster = cl)
+  thr <- min(1, max(0.5, threshold))
+  avg <- if (threshold_mode == "manual") bnlearn::averaged.network(strength = boot, threshold = thr) else bnlearn::averaged.network(strength = boot)
+  thr_value <- if (threshold_mode == "manual") thr else tryCatch(bnlearn::inclusion.threshold(boot), error = function(e) NA_real_)
+  arc <- tryCatch(bnlearn::arc.strength(avg, df, criterion = "bic-g"), error = function(e) NULL)
+  list(adj = extract_hc_adjacency(avg, labels), fit = avg, type = "hc_boot", hc_bootstrap = TRUE, boot = boot, arc_str = arc,
+       n_boot = n_boot, threshold_mode = threshold_mode, threshold_value = thr_value, seed = seed,
+       n = nrow(df), n_dropped = n_before - nrow(df), npn = npn_applied, score = score, restart = restart, perturb = perturb, n_cores = n_cores)
+}
+
 # ── NCT ──────────────────────────────────────────────────────────────────────
 
 nct_clean <- function(df) {
@@ -91,6 +151,25 @@ nct_prepare_groups <- function(df, mode = c("random", "column"), group_vec = NUL
   list(d1 = d1, d2 = d2, label1 = lv[1], label2 = lv[2], n1 = nrow(d1), n2 = nrow(d2))
 }
 
+#' Run NetworkComparisonTest::NCT with the options exposed in the app.
+run_nct <- function(d1, d2, iterations = 1000, test_edges = TRUE, test_centrality = FALSE,
+                    centrality = c("strength", "expectedInfluence"), gamma = 0.5, p_adjust = "holm",
+                    binary = FALSE) {
+  if (!requireNamespace("NetworkComparisonTest", quietly = TRUE))
+    return(list(result = NULL, error = "The NetworkComparisonTest package is not installed."))
+  res <- tryCatch(
+    NetworkComparisonTest::NCT(
+      d1, d2, gamma = gamma, it = iterations, binary.data = binary,
+      test.edges = isTRUE(test_edges), edges = "all", p.adjust.methods = p_adjust,
+      test.centrality = isTRUE(test_centrality), centrality = centrality, nodes = "all",
+      progressbar = FALSE
+    ),
+    error = function(e) structure(list(msg = conditionMessage(e)), class = "nct_error")
+  )
+  if (inherits(res, "nct_error")) return(list(result = NULL, error = paste("NCT failed:", res$msg)))
+  list(result = res, error = NULL)
+}
+
 #' Edge-level NCT results (Holm-adjusted p by default).
 nct_edge_table <- function(res, labels = NULL) {
   ep <- res$einv.pvals
@@ -104,4 +183,18 @@ nct_edge_table <- function(res, labels = NULL) {
                     stringsAsFactors = FALSE)
   out$Significant <- ifelse(is.na(out$p_adjusted), "—", ifelse(out$p_adjusted < 0.05, "Yes", "No"))
   out[order(out$p_adjusted, na.last = TRUE), ]
+}
+
+#' Node-level centrality invariance results, when test.centrality was requested.
+nct_centrality_table <- function(res, labels = NULL) {
+  if (is.null(res$diffcen.real)) return(NULL)
+  real <- as.data.frame(res$diffcen.real); pv <- as.data.frame(res$diffcen.pval)
+  nodes <- rownames(real) %||% seq_len(nrow(real))
+  if (!is.null(labels)) nodes <- ifelse(nodes %in% names(labels), unname(labels[nodes]), nodes)
+  out <- data.frame(Node = nodes, stringsAsFactors = FALSE)
+  for (m in colnames(real)) {
+    out[[paste0(m, " difference")]] <- round(real[[m]], 3)
+    if (m %in% colnames(pv)) out[[paste0(m, " p")]] <- round(pv[[m]], 4)
+  }
+  out
 }

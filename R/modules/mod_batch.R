@@ -775,17 +775,35 @@ batchServer <- function(id, rv) {
             }
           }
 
+          if ("dag" %in% extras) {
+            d <- opts$dag
+            dag_out <- tryCatch(
+              estimate_dag_core(res$df, method = d$method, npn = d$npn, seed = opts$seed, pc_alpha = d$alpha,
+                                score = d$score, restart = d$restart, perturb = d$perturb, hc_mode = d$mode,
+                                n_boot = d$nboot, threshold_mode = d$thr_mode, threshold = d$thr, n_cores = opts$n_cores),
+              error = function(e) list(error = conditionMessage(e))
+            )
+            if (!is.null(dag_out$error)) entry$dag_error <- dag_out$error
+            else entry$dag <- dag_out
+          }
+
           if ("nct" %in% extras) {
-            nct_out <- tryCatch(
-              batch_compute_nct(res$df, n_boots, group_vec = nct_group_vec),
-              error = function(e) list(result = NULL, error = conditionMessage(e))
-            )
-            entry$nct       <- nct_out$result
-            entry$nct_error <- nct_out$error
-            entry$nct_meta  <- list(
-              mode      = if (is.null(nct_group_vec)) "random split-half" else sprintf("split by '%s'", nct_group_col %||% "?"),
-              group_labels = nct_out$group_labels, group_n = nct_out$group_n
-            )
+            o <- opts$nct
+            grp <- nct_prepare_groups(res$df, mode = o$mode, group_vec = o$group_vec,
+                                      level_a = o$level_a, level_b = o$level_b, seed = opts$seed)
+            if (!is.null(grp$error)) {
+              entry$nct_error <- grp$error
+            } else {
+              nct_out <- run_nct(grp$d1, grp$d2, iterations = o$iter, test_edges = o$edges, test_centrality = o$cent,
+                                 centrality = o$cent_measures, gamma = res$params$gamma %||% 0.5, p_adjust = o$padj)
+              entry$nct       <- nct_out$result
+              entry$nct_error <- nct_out$error
+              entry$nct_meta  <- list(
+                mode = if (identical(o$mode, "random")) "random split-half" else sprintf("split by '%s'", o$group_col %||% "?"),
+                label1 = grp$label1, label2 = grp$label2, n1 = grp$n1, n2 = grp$n2,
+                iter = o$iter, padj = o$padj, tested_edges = isTRUE(o$edges), tested_cent = isTRUE(o$cent)
+              )
+            }
           }
 
           out[[pn]] <- entry
@@ -976,20 +994,28 @@ batchServer <- function(id, rv) {
         }
 
         if (!is.null(entry$stability)) {
-          cs     <- entry$stability$cs
-          cs_txt <- if (!is.null(cs) && length(cs) > 0)
-            paste(sprintf("%s = %.2f", names(cs), unlist(cs)), collapse = ", ")
-          else "not available (bootstrap may have failed — see console)"
-          body_items <- c(body_items, list(div(
-            class = "mb-3",
-            tags$b("Stability"),
-            div(class = "small mb-1",
-                paste0("CS-coefficient(s): ", cs_txt, "  (≥ 0.25 acceptable, ≥ 0.50 good)")),
-            if (!is.null(entry$stability$accuracy))
-              plotOutput(ns(paste0("bf_acc_", safe)), height = "360px")
-          )))
+          cs <- entry$stability$cs
+          cs_txt <- if (!is.null(cs) && length(cs) > 0) paste(sprintf("%s = %.2f", names(cs), unlist(cs)), collapse = ", ")
+                    else "not available (the bootstrap may have failed)"
+          add(div(class = "mb-4", tags$b("Stability"),
+                  div(class = "small mb-1", paste0("CS-coefficient(s): ", cs_txt, "  (0.25 minimum, 0.50 good)")),
+                  if (!is.null(entry$stability$accuracy))
+                    plotOutput(ns(paste0("bf_acc_", safe)), height = sprintf("%dpx", as.integer(max(400, 12 * n_nodes^2 / 4 + 200))))))
         } else if (!is.null(entry$stability_skipped)) {
-          body_items <- c(body_items, list(div(class = "small text-muted mb-3", entry$stability_skipped)))
+          add(div(class = "small text-muted mb-3", entry$stability_skipped))
+        }
+
+        if (!is.null(entry$dag)) {
+          d <- entry$dag
+          desc <- if (d$type == "pc") sprintf("PC algorithm (alpha = %s)", d$pc_alpha)
+                  else if (isTRUE(d$hc_bootstrap)) sprintf("Hill-climbing, bootstrap-averaged (score = %s, R = %d)", d$score, d$n_boot)
+                  else sprintf("Hill-climbing, single fit (score = %s)", d$score)
+          add(div(class = "mb-4", tags$b("Directed graph (DAG)"),
+                  div(class = "small text-muted", desc, sprintf(" · n = %d complete cases", d$n)),
+                  plotOutput(ns(paste0("bf_dag_", safe)), height = sprintf("%dpx", as.integer(max(420, 28 * n_nodes + 220)))),
+                  DTOutput(ns(paste0("bf_dag_edges_", safe)))))
+        } else if (!is.null(entry$dag_error)) {
+          add(div(class = "small text-muted mb-3", paste("DAG skipped:", entry$dag_error)))
         }
 
         if (!is.null(entry$nct)) {
