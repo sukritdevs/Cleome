@@ -382,10 +382,14 @@ build_report_figure_specs <- function(rv) {
       draw = function() {
         ds <- rv$predictability_display_settings %||% list()
         p <- build_predictability_ladder(
-          rv$r2_values,
-          text_size  = ds$text_size  %||% 11,
-          point_size = ds$point_size %||% 2,
-          line_width = ds$line_width %||% 0.7
+          relabel_named_vector(rv$r2_values, node_label_map(rv)),
+          text_size   = ds$text_size  %||% 11,
+          point_size  = ds$point_size %||% 2,
+          line_width  = ds$line_width %||% 0.7,
+          line_colour = ds$line_colour %||% "#3498db",
+          sort_by     = ds$sort_by  %||% "value",
+          sort_dir    = ds$sort_dir %||% "asc",
+          node_order  = { m <- node_label_map(rv); if (is.null(m)) rv$node_names else unname(m) }
         )
         if (!is.null(p)) print(p)
         else { plot.new(); text(0.5, 0.5, "No plottable predictability data.", cex = 1) }

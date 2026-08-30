@@ -1,0 +1,87 @@
+.et_labels <- function(rv, raw) relabel_nodes(raw, node_label_map(rv))
+
+EXPORT_TABLE_SPECS <- list(
+  variable_setup = list(
+    label = "Variable setup", group = "Data", needs = "Import a dataset first.",
+    description = "Every variable with its display label, type, group and whether it is included in the network.",
+    available = function(rv) !is.null(rv$var_manifest),
+    build = function(rv) {
+      vm <- rv$var_manifest
+      data.frame(Variable = names(vm), Label = vapply(vm, function(v) v$label %||% "", ""),
+                 Type = vapply(vm, function(v) v$type %||% "", ""), Group = vapply(vm, function(v) v$group %||% "", ""),
+                 Included = vapply(vm, function(v) isTRUE(v$include), TRUE), row.names = NULL, stringsAsFactors = FALSE)
+    }),
+  descriptives = list(
+    label = "Variable descriptives", group = "Data", needs = "Estimate a network first.",
+    description = "N, missing values, mean, SD, minimum, maximum, skewness and kurtosis for every variable in the network.",
+    available = function(rv) !is.null(rv$analysis_data) || (!is.null(rv$data) && !is.null(rv$weight_matrix)),
+    build = function(rv) {
+      d <- rv$analysis_data %||% rv$data
+      d <- d[, intersect(colnames(rv$weight_matrix %||% d), colnames(d)), drop = FALSE]
+      d <- d[, vapply(d, is.numeric, logical(1)), drop = FALSE]
+      do.call(rbind, lapply(colnames(d), function(v) {
+        x <- d[[v]]; xo <- x[!is.na(x)]; m <- mean(xo); s <- stats::sd(xo)
+        data.frame(Variable = v, Label = .et_labels(rv, v), N = length(xo), Missing = sum(is.na(x)), Mean = m, SD = s,
+                   Min = min(xo), Max = max(xo),
+                   Skewness = if (s > 0) mean(((xo - m) / s)^3) else NA_real_,
+                   Kurtosis = if (s > 0) mean(((xo - m) / s)^4) - 3 else NA_real_, stringsAsFactors = FALSE)
+      }))
+    }),
+  weight_matrix = list(
+    label = "Edge-weight matrix", group = "Network", needs = "Estimate a network first.",
+    description = "The full symmetric matrix of estimated edge weights (partial correlations for EBICglasso).",
+    available = function(rv) !is.null(rv$weight_matrix),
+    build = function(rv) {
+      wm <- as.data.frame(rv$weight_matrix); lab <- .et_labels(rv, colnames(wm))
+      cbind(Node = lab, setNames(wm, lab), row.names = NULL)
+    }),
+  communities = list(
+    label = "Community membership", group = "Network", needs = "Detect or define communities first.",
+    description = "Which community every variable belongs to.",
+    available = function(rv) !is.null(rv$community_membership),
+    build = function(rv) {
+      n <- length(rv$community_membership)
+      lab <- rv$node_names %||% paste0("V", seq_len(n))
+      data.frame(Variable = unname(lab), Community = rv$community_labels[rv$community_membership], stringsAsFactors = FALSE)
+    }),
+  predictability = list(
+    label = "Predictability (R²)", group = "Network", needs = "Compute predictability first.",
+    description = "Proportion of each node's variance explained by its neighbours.",
+    available = function(rv) !is.null(rv$r2_values),
+    build = function(rv) { r2 <- rv$r2_values; data.frame(Label = .et_labels(rv, names(r2)), Variable = names(r2), R2 = as.numeric(r2), row.names = NULL, stringsAsFactors = FALSE) }),
+  batch_summary = list(
+    label = "Batch networks summary", group = "Batch", needs = "Run Batch Networks first.",
+    description = "One row per preset: sample size, variables, edges and method.",
+    available = function(rv) length(rv$batch_networks %||% list()) > 0,
+    build = function(rv) {
+      nets <- rv$batch_networks
+      do.call(rbind, lapply(names(nets), function(pn) {
+        r <- nets[[pn]]
+        data.frame(Preset = pn, Method = r$method, N = r$n, Variables = r$p, Edges = sum(r$weight_matrix[upper.tri(r$weight_matrix)] != 0), stringsAsFactors = FALSE)
+      }))
+    }),
+  decision_log = list(
+    label = "Decision log", group = "Record", needs = "Nothing has been logged yet.",
+    description = "Every methodological choice made in this session, with its rationale.",
+    available = function(rv) length(rv$decision_log %||% list()) > 0,
+    build = function(rv) {
+      lg <- Filter(function(e) !isTRUE(e$superseded), rv$decision_log)
+      do.call(rbind, lapply(lg, function(e) data.frame(
+        Step = as.character(e$step %||% ""), Decision = as.character(e$decision %||% ""), Choice = as.character(e$choice %||% ""),
+        Rationale = as.character(e$rationale %||% ""), stringsAsFactors = FALSE)))
+    })
+)
+
+export_table_available <- function(rv, key) {
+  spec <- EXPORT_TABLE_SPECS[[key]]
+  !is.null(spec) && isTRUE(tryCatch(spec$available(rv), error = function(e) FALSE))
+}
+
+#' Build an export table (data frame) or NULL.
+export_table_build <- function(rv, key) {
+  spec <- EXPORT_TABLE_SPECS[[key]]
+  if (is.null(spec) || !export_table_available(rv, key)) return(NULL)
+  df <- tryCatch(spec$build(rv), error = function(e) NULL)
+  if (is.null(df)) return(NULL)
+  round_numeric_cols(df, 4)
+}

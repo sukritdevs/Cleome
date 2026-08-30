@@ -119,7 +119,7 @@ batchServer <- function(id, rv) {
             ),
             card(
               class = "mt-3",
-              card_header(tags$b("2. Estimation Method")),
+              card_header(tags$b("2. Estimation method")),
               card_body(
                 class = "p-2",
                 radioButtons(
@@ -144,11 +144,11 @@ batchServer <- function(id, rv) {
               )
             ),
             critical_warning(
-              "This one method/settings choice is applied to every preset selected. If your presets mix very different variable types or sample sizes, consider running them separately in Step 3 instead."
+              "This one method/settings choice is applied to every preset selected. If your presets mix very different variable types or sample sizes, consider running them separately in Estimate instead."
             ),
             card(
               class = "mt-3",
-              card_header(tags$b("3. Full Analysis (optional)")),
+              card_header(tags$b("3. Additional analyses (optional)")),
               card_body(
                 class = "p-2",
                 checkboxGroupInput(
@@ -303,19 +303,63 @@ batchServer <- function(id, rv) {
                 ),
 
                 div(class = "small text-muted mt-2",
-                    "Runs the selected extra analyses for every successfully-estimated preset above, on top of network estimation. This can take several minutes for many presets or high bootstrap counts.")
+                    "Runs the selected analyses for every successfully estimated preset, on top of network estimation. This can take several minutes for many presets, many resamples, or DAG bootstrapping.")
               )
             )
           ),
 
-          # ── Right column: params + run ───────────────────────────────────────
+          # ── Right column: params + plot settings + run ──────────────────────
           tagList(
             uiOutput(ns("batch_method_params")),
+
+            tags$details(
+              class = "cl-guide-more mt-3",
+              tags$summary("Plot settings (layout, node size, edges, colours, centrality style)"),
+              div(
+                class = "p-3 mt-2 rounded",
+                style = "border:1px solid var(--cl-border); background:var(--cl-surface);",
+                tags$b("Network figures", class = "small d-block mb-2"),
+                layout_columns(
+                  col_widths = c(6, 6),
+                  tagList(
+                    selectInput(ns("batch_layout"), "Layout:", c("Spring (force-directed)" = "spring", "Circle" = "circle"), "spring"),
+                    sliderInput(ns("batch_node_size"), "Node size:", 3, 16, 8, 1),
+                    sliderInput(ns("batch_label_size"), "Label size:", 0.4, 2, 0.85, 0.05),
+                    colourInput(ns("batch_node_col"), "Node colour:", value = "#ffffff")
+                  ),
+                  tagList(
+                    sliderInput(ns("batch_edge_width"), "Maximum edge width:", 1, 20, 8, 1),
+                    sliderInput(ns("batch_edge_alpha"), "Edge transparency (1 = solid):", 0.1, 1, 0.9, 0.05),
+                    sliderInput(ns("batch_min_edge"), "Hide edges lighter than:", 0, 0.3, 0, 0.01),
+                    layout_columns(
+                      col_widths = c(6, 6),
+                      colourInput(ns("batch_pos_col"), "Positive edges:", value = "#0072B2"),
+                      colourInput(ns("batch_neg_col"), "Negative edges:", value = "#D55E00")
+                    ),
+                    checkboxInput(ns("batch_edge_labels"), "Show edge weights", FALSE)
+                  )
+                ),
+                tags$hr(class = "my-2"),
+                tags$b("Centrality, bridge and predictability plots", class = "small d-block mb-2"),
+                layout_columns(
+                  col_widths = c(4, 4, 4),
+                  sliderInput(ns("batch_cent_text"), "Text size:", 6, 16, 10, 1),
+                  sliderInput(ns("batch_cent_point"), "Point size:", 0.5, 5, 2, 0.5),
+                  sliderInput(ns("batch_cent_line"), "Line width:", 0.2, 2, 0.6, 0.1)
+                ),
+                layout_columns(
+                  col_widths = c(6, 6),
+                  colourInput(ns("batch_cent_col"), "Line colour:", value = "#000000"),
+                  checkboxInput(ns("batch_cent_cb"), "Colourblind-safe palette", FALSE)
+                )
+              )
+            ),
+
             card(
               class = "mt-3",
               card_body(
                 class = "p-3",
-                actionButton(ns("run_batch"), "Run All",
+                actionButton(ns("run_batch"), "Run all",
                              class = "btn-primary btn-lg w-100",
                              icon  = icon("play-circle"))
               )
@@ -354,7 +398,7 @@ batchServer <- function(id, rv) {
               )
             ),
             div(class = "small text-muted mt-1",
-                "Same γ / correlation-type / nlambda semantics as Step 3 — see Step 3 for the full rationale.")
+                "Same γ / correlation-type / nlambda semantics as Estimate — see Estimate for the full rationale.")
           )
         ),
 
@@ -519,6 +563,9 @@ batchServer <- function(id, rv) {
       })
 
       rv$batch_networks <- results
+      record_analysis(rv, "batch", list(
+        presets = names(results), method = method, extras = input$batch_extra,
+        preset_vars = lapply(results, function(r) names(r$node_names))))
 
       n_ok  <- length(results)
       n_tot <- length(selected_presets)
@@ -548,7 +595,7 @@ batchServer <- function(id, rv) {
           choice = sprintf("%s on %d preset%s: %s",
                             method_label, n_ok, if (n_ok == 1) "" else "s",
                             paste(names(results), collapse = ", ")),
-          rationale = "Applies a single shared estimation method/settings across multiple saved variable-subset presets, to compare symptom subsets or scale variants from the same sample without re-running Step 3 repeatedly for each one.",
+          rationale = "Applies a single shared estimation method/settings across multiple saved variable-subset presets, to compare symptom subsets or scale variants from the same sample without re-running Estimate repeatedly for each one.",
           citation_keys = method_citations
         )
       }
@@ -687,7 +734,7 @@ batchServer <- function(id, rv) {
 
     # Edge accuracy + case-dropping bootstraps on the kept bootnet `fit`
     # object — only possible for methods that produce a bootnet
-    # estimateNetwork object (ebicglasso/pcor/cor); ising/mgm/bggm fits are
+    # estimateNetwork object (ebicglasso/pcor/cor/mgm); ising/bggm fits are
     # skipped with a per-preset note (same limitation bootnet itself has).
     batch_compute_stability <- function(fit, n_boots, n_cores) {
       acc <- tryCatch(
@@ -713,22 +760,20 @@ batchServer <- function(id, rv) {
       n       <- length(presets)
       out     <- list()
 
-      # Precompute the Step 7 reuse map once (raw variable name -> community
-      # integer), rather than per-preset — Step 7's community_membership is
-      # aligned to rv$node_names' column order (see mod_communities.R).
+      # Reuse map for Bridge: raw variable name -> community integer, built once.
       step7_map <- NULL
-      if (identical(comm_method, "step7") && !is.null(rv$community_membership) && !is.null(rv$node_names) &&
+      if (identical(opts$comm_method, "step7") && !is.null(rv$community_membership) && !is.null(rv$node_names) &&
           length(rv$community_membership) == length(rv$node_names)) {
         step7_map <- setNames(as.integer(rv$community_membership), names(rv$node_names))
       }
 
-      withProgress(message = "Running full analysis…", value = 0, {
+      withProgress(message = "Running additional analyses…", value = 0, {
         for (i in seq_along(presets)) {
           pn  <- presets[i]
           res <- results[[pn]]
-          incProgress(1 / n, message = sprintf("Full analysis: '%s' (%d/%d)…", pn, i, n))
+          incProgress(1 / n, message = sprintf("'%s' (%d/%d)…", pn, i, n))
 
-          entry <- list()
+          entry <- list(method = res$method)
 
           if ("centrality" %in% extras) {
             entry$centrality <- tryCatch(compute_batch_centrality(res$weight_matrix, unname(res$node_names)), error = function(e) NULL)
@@ -759,10 +804,11 @@ batchServer <- function(id, rv) {
           }
 
           if ("predictability" %in% extras) {
-            entry$predictability <- tryCatch(
-              batch_compute_predictability(res$df, var_manifest),
-              error = function(e) NULL
-            )
+            entry$predictability <- tryCatch(batch_compute_predictability(res$df, opts$var_manifest), error = function(e) NULL)
+            if (!is.null(entry$predictability)) {
+              # show variable labels, not raw column names
+              names(entry$predictability) <- relabel_nodes(names(entry$predictability), res$node_names)
+            }
           }
 
           if ("stability" %in% extras) {
@@ -813,8 +859,7 @@ batchServer <- function(id, rv) {
       rv$batch_full_results <- out
 
       comm_txt <- if ("bridge" %in% extras) {
-        if (identical(comm_method, "step7")) "; communities: reused from Step 7"
-        else sprintf("; communities: auto (%s)", comm_algo)
+        if (identical(opts$comm_method, "step7")) "; communities reused from the Communities page" else sprintf("; communities: auto (%s)", opts$comm_algo)
       } else ""
       nct_txt <- if ("nct" %in% extras) {
         if (identical(opts$nct$mode, "random")) sprintf("; NCT: random split-half, %d permutations", opts$nct$iter)
@@ -832,57 +877,68 @@ batchServer <- function(id, rv) {
         citation_keys = c("epskamp_bootnet", "robinaugh_ei", "van_borkulo_nct", "briganti_bayesian_networks_tutorial")
       )
 
-      showNotification("Full analysis complete.", type = "message")
+      showNotification("Additional analyses complete.", type = "message")
       invisible(out)
     }
 
-    # ── Per-preset Strength centrality (feeds the combined comparison table) ──
-    # Computed directly on each preset's weight matrix (same approach as
-    # mod_centrality.R's qgraph::centrality_auto() call), since batch results
-    # store only the weight matrix, not the full fitted network object.
-    compute_strength <- function(wm) {
-      if (is.null(wm) || ncol(wm) == 0) return(numeric(0))
-      cen <- tryCatch(qgraph::centrality_auto(wm), error = function(e) NULL)
-      if (is.null(cen)) return(setNames(rep(NA_real_, ncol(wm)), colnames(wm)))
-      nc   <- cen$node.centrality
-      col  <- intersect(names(nc), c("Strength", "strength"))[1]
-      vals <- if (length(col) == 1 && !is.na(col)) nc[[col]] else rep(NA_real_, ncol(wm))
-      setNames(vals, colnames(wm))
+    # ── Settings read by every figure (so screen, zip and reports match) ───────
+    net_settings <- reactive(list(
+      layout = input$batch_layout %||% "spring", vsize = input$batch_node_size %||% 8,
+      label_cex = input$batch_label_size %||% 0.85, esize = input$batch_edge_width %||% 8,
+      minimum = input$batch_min_edge %||% 0, alpha = input$batch_edge_alpha %||% 0.9,
+      pos_col = input$batch_pos_col %||% "#0072B2", neg_col = input$batch_neg_col %||% "#D55E00",
+      node_col = input$batch_node_col %||% "#ffffff", edge_labels = isTRUE(input$batch_edge_labels)
+    ))
+    ladder_style <- reactive(list(
+      text = input$batch_cent_text %||% 10, point = input$batch_cent_point %||% 2, line = input$batch_cent_line %||% 0.6,
+      col = input$batch_cent_col %||% "#000000", cb = isTRUE(input$batch_cent_cb)
+    ))
+
+    # Plot height scales with the number of nodes so ladder plots are never squashed.
+    h_ladder <- function(n_nodes) as.integer(max(340, 24 * n_nodes + 140))
+
+    results_nodes_for <- function(preset_name) {
+      nets <- rv$batch_networks
+      if (is.null(nets) || is.null(nets[[preset_name]])) return(character(0))
+      nets[[preset_name]]$node_names
     }
 
-    combined_table <- reactive({
-      nets <- rv$batch_networks
-      req(length(nets) > 0)
-
-      presets  <- names(nets)
-      all_vars <- unique(unlist(lapply(nets, function(r) names(r$node_names))))
-
-      label_map <- setNames(rep(NA_character_, length(all_vars)), all_vars)
-      for (v in all_vars) {
-        for (pn in presets) {
-          nn <- nets[[pn]]$node_names
-          if (v %in% names(nn)) { label_map[v] <- nn[[v]]; break }
-        }
-      }
-
-      mat <- matrix(NA_real_, nrow = length(all_vars), ncol = length(presets),
-                    dimnames = list(all_vars, presets))
-      for (pn in presets) {
-        str_vals <- compute_strength(nets[[pn]]$weight_matrix)
-        common   <- intersect(names(str_vals), all_vars)
-        mat[common, pn] <- str_vals[common]
-      }
-
-      df <- data.frame(
-        Variable = unname(label_map[all_vars]),
-        round(mat, 3),
-        check.names = FALSE, stringsAsFactors = FALSE
+    centrality_plot_for <- function(entry, pn) {
+      st <- ladder_style()
+      nodes    <- entry$centrality$Node
+      measures <- intersect(input$batch_cent_measures %||% c("Strength", "ExpectedInfluence"), colnames(entry$centrality))
+      if (length(measures) == 0) measures <- "Strength"
+      mode_now <- input$batch_cent_mode %||% "raw"
+      build_centrality_ladder(
+        df_wide = entry$centrality, measures = measures,
+        node_order = compute_node_order(nodes, entry$centrality, "Strength", "asc", NULL, NULL),
+        mode = mode_now, mode_ei = mode_now,
+        text_size = st$text, point_size = st$point, line_width = st$line, line_colour = st$col, cb_safe = st$cb
       )
-      rownames(df) <- NULL
-      df
-    })
+    }
+    bridge_plot_for <- function(entry, pn) {
+      st <- ladder_style()
+      build_bridge_ladder(
+        br = entry$bridge$bridge,
+        measures = c("bridge.strength", "bridge.expected.influence.1step"),
+        nodes = unname(results_nodes_for(pn)), sort_by = "alpha", sort_dir = "asc",
+        mode = input$batch_cent_mode %||% "raw", mode_ei = input$batch_cent_mode %||% "raw",
+        text_size = st$text, point_size = st$point, line_width = st$line, line_colour = st$col, cb_safe = st$cb,
+        community_membership = entry$bridge$membership, community_labels = entry$bridge$labels
+      )
+    }
+    pred_plot_for <- function(entry) {
+      st <- ladder_style()
+      build_predictability_ladder(entry$predictability, text_size = st$text, point_size = st$point,
+                                  line_width = st$line, line_colour = st$col)
+    }
+    dag_plot_for <- function(entry, pn) {
+      d <- entry$dag
+      labels <- results_nodes_for(pn)
+      plot_dag(d$adj, node_labels = if (length(labels)) labels else NULL)
+    }
 
-    # ── Results grid — one panel per successfully-estimated preset ───────────
+    # ── Network grid: one panel per preset ─────────────────────────────────────
     output$batch_results_ui <- renderUI({
       nets <- rv$batch_networks
       if (is.null(nets) || length(nets) == 0) return(NULL)
@@ -899,7 +955,7 @@ batchServer <- function(id, rv) {
           card_header(tags$b(pn)),
           card_body(
             class = "p-2",
-            plotOutput(ns(paste0("batch_plot_", make_safe_id(pn))), height = "320px"),
+            plotOutput(ns(paste0("batch_plot_", make_safe_id(pn))), height = "420px"),
             div(class = "small text-muted mt-2",
                 sprintf("N = %d  |  Variables = %d  |  Edges = %d", res$n, res$p, n_edges))
           )
@@ -907,7 +963,7 @@ batchServer <- function(id, rv) {
       })
 
       tagList(
-        h5("Batch Results", class = "mt-4"),
+        tags$h5("Batch results", class = "mt-4"),
         do.call(layout_columns, c(list(col_widths = rep(col_w, n)), panels))
       )
     })
@@ -954,26 +1010,25 @@ batchServer <- function(id, rv) {
     output$batch_centrality_table <- renderDT({
       df <- combined_table()
       req(df)
-      datatable(df, rownames = FALSE, options = list(pageLength = 30, dom = "ft"),
-                class = "compact stripe hover")
+      datatable(df, rownames = FALSE, options = list(pageLength = 30, dom = "ft"), class = "compact stripe hover")
     })
 
-    # ── Full-analysis results UI ──────────────────────────────────────────────
+    # ── Additional-analysis results ────────────────────────────────────────────
     output$batch_full_results_ui <- renderUI({
       full <- rv$batch_full_results
       if (is.null(full) || length(full) == 0) return(NULL)
+      extras <- isolate(input$batch_extra) %||% character(0)
 
       panels <- lapply(names(full), function(pn) {
         entry <- full[[pn]]
         safe  <- make_safe_id(pn)
-        body_items <- list()
+        n_nodes <- length(results_nodes_for(pn))
+        items <- list()
+        add <- function(x) items[[length(items) + 1]] <<- x
 
         if (!is.null(entry$centrality)) {
-          body_items <- c(body_items, list(div(
-            class = "mb-3",
-            tags$b("Centrality"),
-            plotOutput(ns(paste0("bf_cent_", safe)), height = "320px")
-          )))
+          add(div(class = "mb-4", tags$b("Centrality"),
+                  plotOutput(ns(paste0("bf_cent_", safe)), height = sprintf("%dpx", h_ladder(n_nodes)))))
         }
 
         if (!is.null(entry$bridge)) {
@@ -986,11 +1041,8 @@ batchServer <- function(id, rv) {
         }
 
         if (!is.null(entry$predictability)) {
-          body_items <- c(body_items, list(div(
-            class = "mb-3",
-            tags$b("Predictability (R²)"),
-            plotOutput(ns(paste0("bf_pred_", safe)), height = "320px")
-          )))
+          add(div(class = "mb-4", tags$b("Predictability (R²)"),
+                  plotOutput(ns(paste0("bf_pred_", safe)), height = sprintf("%dpx", h_ladder(n_nodes)))))
         }
 
         if (!is.null(entry$stability)) {
@@ -1044,10 +1096,8 @@ batchServer <- function(id, rv) {
           )))
         }
 
-        if (length(body_items) == 0)
-          body_items <- list(div(class = "small text-muted", "No full-analysis results for this preset."))
-
-        accordion_panel(title = pn, do.call(tagList, body_items))
+        if (length(items) == 0) items <- list(div(class = "small text-muted", "No additional results for this preset."))
+        accordion_panel(title = pn, do.call(tagList, items))
       })
 
       tagList(
