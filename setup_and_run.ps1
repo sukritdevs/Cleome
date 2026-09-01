@@ -162,6 +162,17 @@ if (-not $Rscript) {
 
 Write-Host "Using R at: $Rscript"
 
+# Cleome needs R 4.1 or newer (it uses the native |> pipe).
+$rVersionText = (& $Rscript -e 'cat(as.character(getRversion()))') | Select-Object -Last 1
+try { $rVersion = [version]$rVersionText } catch { $rVersion = $null }
+if ($rVersion -and $rVersion -lt [version]"4.1.0") {
+    Write-Host ""
+    Write-Host "Your R is version $rVersionText, but Cleome needs R 4.1 or newer."
+    Write-Host "Please install the latest R from https://cran.r-project.org/bin/windows/base/ and run this script again."
+    Pause-AndExit 1
+}
+Write-Host "R version: $rVersionText"
+
 # --- 2. Install/refresh all required (and optional) packages ----------------
 Write-Banner "Checking packages (only missing ones will be installed)"
 Write-Host "This can take several minutes the first time - subsequent launches are fast."
@@ -177,13 +188,24 @@ if ($LASTEXITCODE -ne 0) {
 
 # --- 3. Launch the app --------------------------------------------------------
 Write-Banner "Setup complete - launching Cleome"
-Write-Host "Your web browser will open automatically."
+Write-Host "Your web browser will open automatically on the Home page."
+Write-Host "  - Click 'Try an example dataset' to explore, or 'Upload my data'."
+Write-Host "  - Ctrl+K jumps to any page; Ctrl+S saves your project."
+Write-Host ""
 Write-Host "Keep this window open while you use the app."
 Write-Host "Close this window (or press Ctrl+C) to stop the app."
 Write-Host ""
 
-& $Rscript -e "shiny::runApp('app.R', launch.browser = TRUE)"
+# A random free port avoids "address already in use" if another app (or a
+# previous Cleome window) is still running.
+& $Rscript -e "shiny::runApp('app.R', port = httpuv::randomPort(), launch.browser = TRUE)"
+$appExit = $LASTEXITCODE
 
 Write-Host ""
+if ($appExit -ne 0) {
+    Write-Host "The app stopped with an error (see the messages above)."
+    Pause-AndExit $appExit
+}
+# Normal shutdown: the .bat wrapper shows the single "press any key" prompt.
 Write-Host "App closed."
-Pause-AndExit 0
+exit 0

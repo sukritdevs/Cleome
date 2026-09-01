@@ -2,12 +2,7 @@
 
 Potential future enhancements for Cleome, organised by area. None of this is committed or scheduled — it's a running list of ideas worth considering, based on gaps observed during development and features common in comparable tools/literature.
 
-## Testing and reliability
-
-- **Automated test suite.** The app currently has no automated tests; every change is validated manually by running the app and exercising the affected step. Adding `testthat` unit tests for pure helper functions (`R/helpers/*.R` — `slugify()`, `fig_number_for_key()`, `result_importance_for()`, `diagnose_bootstrap_failure()`, etc.) would catch regressions in isolation, without needing a running Shiny session.
-- **End-to-end UI tests.** `shinytest2` could drive a handful of full workflows (import example data → estimate → visualise → export APA doc) and snapshot-compare outputs, catching the class of "button does nothing" / "blank tab" bugs that have historically required manual reproduction.
-- **Continuous integration.** Even a lightweight GitHub Actions workflow that runs `R CMD check`-style package installation and the `testthat` suite on push would catch missing-package and syntax issues before they reach a user session.
-- **Golden-file regression tests for the APA export.** Since `apa_export.R` is one of the most complex and highest-stakes files (final deliverable to a researcher), snapshotting a rendered `.docx`'s extracted text/table structure against a known-good version would catch silent formatting regressions.
+Everything previously listed here as planned (test suite and CI, moderated networks, relative importance networks, power guidance, multi-group NCT, DAG/undirected comparison, PDF report, importance tiers, methods draft, named projects, undo, async all-pairs NCT, i18n groundwork, deployment and contributor guides, walkthrough) has shipped; see `README.md` and `REDESIGN_PLAN.md` for where each lives. Only open ideas remain below.
 
 ## Statistical/methodological coverage
 

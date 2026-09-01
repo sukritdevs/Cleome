@@ -18,6 +18,7 @@ record_analysis <- function(rv, key, params) {
   rv$analysis_params <- cur
   invisible(NULL)
 }
+.rs_section <- function(n, title) sprintf("# ---- %s. %s %s\n", n, title, strrep("-", max(3, 62 - nchar(title))))
 
   add("# Cleome: R replication script\n",
       "# Generated: ", format(Sys.time(), "%Y-%m-%d %H:%M"), "\n",
