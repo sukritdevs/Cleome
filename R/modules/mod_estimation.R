@@ -90,8 +90,8 @@ estimationServer <- function(id, rv) {
           selectInput(ns("var_preset"), label = "Run this estimation on:",
                       choices = choices, selected = isolate(input$var_preset) %||% "__all__"),
           div(class = "small text-muted",
-              "Scopes this estimation run to a saved variable preset (from Step 1) ",
-              "instead of all currently included variables. Does not change your Step 1 selections.")
+              "Scopes this estimation run to a saved variable preset (from Import) ",
+              "instead of all currently included variables. Does not change your Import selections.")
         )
       )
     })
@@ -144,7 +144,7 @@ estimationServer <- function(id, rv) {
             div(
               tags$b("Using original data with missing values."),
               tags$span(class = "ms-2 text-muted",
-                        sprintf("%d missing cell(s) detected. Go to Step 1 → Strategy to apply imputation.", n_miss))
+                        sprintf("%d missing cell(s) detected. Go to Import → Strategy to apply imputation.", n_miss))
             )
           )
         } else {
@@ -479,7 +479,7 @@ estimationServer <- function(id, rv) {
     observeEvent(input$run_estimation, {
       if (is.null(rv$data)) {
         showNotification(
-          "No data found — please import a dataset in Step 1 before estimating a network.",
+          "No data found — please import a dataset in Import before estimating a network.",
           type = "error", duration = NULL
         )
         return()
@@ -549,6 +549,9 @@ estimationServer <- function(id, rv) {
           ising_rule     = input$ising_rule,
           missing_method = rv$missing_method,
           mgm_k          = input$mgm_k,
+          mgm_rule       = input$mgm_rule,
+          mgm_criterion  = input$mgm_criterion,
+          mgm_tuning     = input$mgm_tuning,
           var_manifest   = rv$var_manifest,
           bggm_iter      = input$bggm_iter,
           missing_arg    = missing_arg
@@ -598,7 +601,7 @@ estimationServer <- function(id, rv) {
               result$graph    <- pooled
               rv$mi_pooled_sd <- apply(arr, 1:2, sd)
               showNotification(
-                sprintf("Pooled network estimated across %d imputed datasets (Rubin's Rule 1: mean edge weight). Step 5 Stability will still resample from Dataset 1.", length(mats)),
+                sprintf("Pooled network estimated across %d imputed datasets (Rubin's Rule 1: mean edge weight). Stability Stability will still resample from Dataset 1.", length(mats)),
                 type = "message", duration = 10
               )
             } else {
@@ -622,7 +625,14 @@ estimationServer <- function(id, rv) {
             nlambda  = input$nlambda %||% NA,
             n        = nrow(df),
             p        = ncol(df),
-            pooled   = use_pooling && !is.null(rv$mi_pooled_sd)
+            pooled   = use_pooling && !is.null(rv$mi_pooled_sd),
+            alpha_pcor = if (identical(input$method, "pcor")) input$alpha_pcor %||% 0.05 else NA,
+            ising_rule = if (identical(input$method, "ising")) input$ising_rule %||% "AND" else NA,
+            bggm_iter  = if (identical(input$method, "bggm")) input$bggm_iter %||% 5000 else NA,
+            mgm_k         = if (identical(input$method, "mgm")) input$mgm_k %||% 2 else NA,
+            mgm_rule      = if (identical(input$method, "mgm")) input$mgm_rule %||% "AND" else NA,
+            mgm_criterion = if (identical(input$method, "mgm")) input$mgm_criterion %||% "EBIC" else NA,
+            mgm_tuning    = if (identical(input$method, "mgm")) input$mgm_tuning %||% 0.25 else NA
           )
           # Increment estimation_id so downstream modules can detect stale results
           rv$estimation_id <- (rv$estimation_id %||% 0L) + 1L
@@ -632,7 +642,11 @@ estimationServer <- function(id, rv) {
                                   input$gamma %||% "?", input$cor_type_ebic %||% "?"),
             pcor       = sprintf("Unregularised partial correlation (threshold=%s)", input$alpha_pcor %||% "?"),
             ising      = sprintf("Ising model (IsingFit, %s rule)", input$ising_rule %||% "AND"),
-            mgm        = sprintf("Mixed graphical model (mgm, k=%s)", input$mgm_k %||% "?"),
+            mgm        = sprintf("Mixed graphical model (mgm via bootnet, k=%s, %s rule, %s%s)",
+                                  input$mgm_k %||% "?", input$mgm_rule %||% "AND",
+                                  input$mgm_criterion %||% "EBIC",
+                                  if (identical(input$mgm_criterion %||% "EBIC", "EBIC"))
+                                    sprintf(" gamma=%s", input$mgm_tuning %||% 0.25) else ""),
             cor        = "Correlation network (unregularised, exploratory)",
             bggm       = sprintf("Bayesian GGM (BGGM, iter=%s)", input$bggm_iter %||% "?"),
             input$method

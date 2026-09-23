@@ -19,6 +19,26 @@ methods_sections <- function(rv) {
   pv <- p$p %||% (if (net) ncol(rv$weight_matrix) else NA)
   if (!is.null(miss) && !is.null(rv$data)) add("Missing data", trimws(miss), c("little_rubin", "van_buuren_mice", "doove_cart"))
 
+  # ── Estimation ──────────────────────────────────────────────────────────────
+  if (net) {
+    est <- methods_estimation_sentence(rv)
+    cor_txt <- if (identical(p$method, "ebicglasso")) {
+      switch(as.character(p$cor_type %||% "cor_auto"),
+        cor_auto = " Correlations were computed with the cor_auto procedure (polychoric, polyserial or Pearson correlations, depending on variable type; Epskamp et al., 2012).",
+        spearman = " Spearman rank correlations were used as input.",
+        cor      = " Pearson correlations were used as input.", "")
+    } else ""
+    lam <- if (identical(p$method, "ebicglasso") && !is.null(p$nlambda) && !is.na(p$nlambda))
+      sprintf(" The regularisation path comprised %s penalty values.", p$nlambda) else ""
+    wm <- rv$weight_matrix; k <- ncol(wm); pairs <- k * (k - 1) / 2
+    nz <- sum(wm[upper.tri(wm)] != 0, na.rm = TRUE)
+    stat <- sprintf(" The estimated network contained %d of %d possible edges (density = %.2f).", nz, pairs, nz / max(pairs, 1))
+    keys <- switch(as.character(p$method), ebicglasso = c("friedman_glasso", "foygel_ebic", "epskamp_tutorial", "epskamp_qgraph"),
+                   pcor = c("williams_rast"), ising = c("van_borkulo_ising"), mgm = c("haslbeck_mgm"),
+                   bggm = c("williams_bggm"), character(0))
+    add("Network estimation", paste0(est, cor_txt, lam, stat), c(keys, "isvoranu_epskamp"))
+  }
+
   # ── Communities and bridge ──────────────────────────────────────────────────
   if (net && !is.null(rv$community_membership)) {
     k <- length(unique(rv$community_membership)); src <- rv$community_source %||% "manual"

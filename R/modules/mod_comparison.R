@@ -1208,6 +1208,12 @@ comparisonServer <- function(id, rv) {
         if (is_multi)
           nav_panel("Bridge Centrality", icon = bsicons::bs_icon("diagram-2"),
             div(class = "p-3", uiOutput(ns("multi_bridge_ui")))
+          ) else NULL,
+
+        # ── All-Pairs NCT (multi-group only; k-group extension) ───────────────
+        if (is_multi)
+          nav_panel("All-Pairs NCT", icon = bsicons::bs_icon("clipboard-data"),
+            div(class = "p-3", uiOutput(ns("multi_nct_ui")))
           ) else NULL
 
       )

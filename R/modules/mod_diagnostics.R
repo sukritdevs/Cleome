@@ -122,12 +122,40 @@ diagnosticsServer <- function(id, rv) {
     output$distribution_ui <- renderUI({
       req(rv$data)
       df <- active_data()
-      layout_columns(
-        col_widths = c(4, 8),
-        selectInput(ns("dist_var"), "Select variable:",
-                    choices = colnames(df), selected = colnames(df)[1]),
+      keep <- isolate(input$dist_var)
+      sel  <- if (!is.null(keep) && keep %in% colnames(df)) keep else colnames(df)[1]
+      tagList(
+        div(
+          class = "cl-stepper d-flex align-items-end gap-2 flex-wrap mb-2",
+          actionButton(ns("dist_prev"), bsicons::bs_icon("chevron-left"),
+                       class = "btn-outline-secondary cl-var-prev mb-3", `aria-label` = "Previous variable"),
+          div(style = "flex:1; min-width:200px; max-width:360px;",
+              selectInput(ns("dist_var"), "Variable", choices = colnames(df), selected = sel, width = "100%")),
+          actionButton(ns("dist_next"), bsicons::bs_icon("chevron-right"),
+                       class = "btn-outline-secondary cl-var-next mb-3", `aria-label` = "Next variable"),
+          div(class = "pb-3 text-muted small", uiOutput(ns("dist_counter"), inline = TRUE))
+        ),
         uiOutput(ns("dist_stats_inline"))
       )
+    })
+
+    # Step through variables with the arrow buttons (or the left/right arrow keys)
+    step_variable <- function(delta) {
+      vars <- colnames(active_data())
+      if (length(vars) == 0) return()
+      cur <- match(input$dist_var, vars)
+      if (is.na(cur)) cur <- 1L
+      new <- ((cur - 1L + delta) %% length(vars)) + 1L
+      updateSelectInput(session, "dist_var", selected = vars[new])
+    }
+    observeEvent(input$dist_prev, step_variable(-1L))
+    observeEvent(input$dist_next, step_variable(+1L))
+
+    output$dist_counter <- renderUI({
+      vars <- colnames(active_data())
+      cur  <- match(input$dist_var, vars)
+      if (is.na(cur)) return(NULL)
+      tagList(sprintf("%d of %d", cur, length(vars)), tags$span(class = "d-none d-md-inline", " \u00b7 use \u2190 \u2192 keys"))
     })
 
     output$dist_stats_inline <- renderUI({
