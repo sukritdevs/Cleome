@@ -30,13 +30,13 @@ REFS <- list(
   ),
   williams_rast = c(
     "Williams & Rast (2020) — Back to the basics: Rethinking partial correlation network methodology",
-    "https://doi.org/10.1111/bmsp.12186"
+    "https://doi.org/10.1111/bmsp.12173"
   ),
 
   # --- Ising / binary / mixed ---
   van_borkulo_ising = c(
     "van Borkulo et al. (2014) — A new method for constructing networks from binary data",
-    "https://doi.org/10.1371/journal.pone.0112375"
+    "https://doi.org/10.1038/srep05918"
   ),
   haslbeck_mgm = c(
     "Haslbeck & Waldorp (2015/2020) — mgm: Estimating time-varying mixed graphical models",
@@ -91,8 +91,8 @@ REFS <- list(
     "https://doi.org/10.3390/psych3030032"
   ),
   christensen_goldbricker = c(
-    "Christensen et al. (2019) — Unique variable analysis: A novel approach to detect redundant variables",
-    "https://doi.org/10.1037/met0000215"
+    "Christensen, Garrido & Golino (2023) — Unique variable analysis: A network psychometrics method to detect local dependence",
+    "https://doi.org/10.1080/00273171.2023.2194606"
   ),
 
   # --- Bridge ---

@@ -139,6 +139,21 @@ comparisonServer <- function(id, rv) {
               uiOutput(ns("group_size_info"))
             )
 
+          } else if (type == "random") {
+            tagList(
+              div(class = "alert alert-warning small py-2",
+                  bsicons::bs_icon("exclamation-triangle"), tags$b(" Limited utility. "), NCT_RANDOM_SPLIT_NOTE),
+              tags$p(class = "small mb-2",
+                     tags$b("What it is good for: "),
+                     "(1) an internal replicability check: if the networks from the two halves have similar edge weights (see the network correlation) and centrality profiles, your structure is unlikely to be a fluke of this particular sample; ",
+                     "(2) a sanity check that NCT is not flagging differences where none can exist; ",
+                     "(3) a rough feel for how much your estimates change when the sample is roughly halved. ",
+                     "Results depend on the particular random split, so re-run with a few different seeds. ",
+                     "It does not replace the bootstrap on the Stability page."),
+              numericInput(ns("rand_seed"), "Random seed:", value = 42, min = 1, step = 1),
+              uiOutput(ns("rand_size_info"))
+            )
+
           } else if (type == "multigroup") {
             tagList(
               tags$p(class = "small text-muted mb-2",
@@ -244,6 +259,18 @@ comparisonServer <- function(id, rv) {
             div(class = paste0("fw-bold ", n_size_class(n2)), paste0("N = ", n2)),
             div(class = "small text-muted", n_size_label(n2)))
       )
+    })
+
+    output$rand_size_info <- renderUI({
+      req(rv$data)
+      df <- rv$data_processed %||% rv$data
+      if (!is.null(rv$var_manifest)) {
+        incl <- names(Filter(function(v) isTRUE(v$include), rv$var_manifest))
+        df <- df[, intersect(incl, colnames(df)), drop = FALSE]
+      }
+      df <- df[, vapply(df, is.numeric, logical(1)), drop = FALSE]
+      n_ok <- sum(complete.cases(df))
+      div(class = "small text-muted", sprintf("%d complete cases will be split into two halves of about %d each.", n_ok, floor(n_ok / 2)))
     })
 
     output$multi_group_size_info <- renderUI({
@@ -581,6 +608,10 @@ comparisonServer <- function(id, rv) {
       df_full <- rv$data_processed %||% rv$data
       type    <- input$comp_type
       gamma   <- input$gamma %||% 0.5
+      record_analysis(rv, "comparison", list(
+        type = type, gamma = gamma,
+        group_var = if (type == "multigroup") input$multi_group_var else input$group_var,
+        do_nct = isTRUE(input$do_nct), nct_iter = 1000, rand_seed = input$rand_seed))
 
       get_net_cols <- function(df) {
         use_all <- isTRUE(input$incl_all_vars) || type %in% c("subnet", "multigroup")
@@ -632,6 +663,28 @@ comparisonServer <- function(id, rv) {
             net_matrix_A(nA$graph); net_matrix_B(nB$graph)
             raw_data_A(g1);         raw_data_B(g2)
             label_A(paste0("Group: ", lvs[1])); label_B(paste0("Group: ", lvs[2]))
+
+          # ── Random split-half (replicability check) ─────────────────────────
+          } else if (type == "random") {
+            df_net <- get_net_cols(df_full)
+            grp <- nct_prepare_groups(df_net, mode = "random", seed = input$rand_seed %||% 42)
+            if (!is.null(grp$error)) {
+              showNotification(grp$error, type = "error", duration = NULL)
+              return()
+            }
+            incProgress(0.2, "Estimating network for half 1…")
+            nA <- bootnet::estimateNetwork(grp$d1, default = "EBICglasso", tuning = gamma, verbose = FALSE)
+            incProgress(0.5, "Estimating network for half 2…")
+            nB <- bootnet::estimateNetwork(grp$d2, default = "EBICglasso", tuning = gamma, verbose = FALSE)
+            net_matrix_A(nA$graph); net_matrix_B(nB$graph)
+            raw_data_A(grp$d1);     raw_data_B(grp$d2)
+            label_A(sprintf("Random half 1 (n = %d)", grp$n1)); label_B(sprintf("Random half 2 (n = %d)", grp$n2))
+            log_decision(
+              rv, step = "Network Comparison", decision = "Random split-half",
+              choice = sprintf("Sample randomly split into two halves (n = %d and %d, seed = %s).", grp$n1, grp$n2, input$rand_seed %||% 42),
+              rationale = "Internal replicability check of the network structure. Both halves come from the same sample, so a significant NCT result is only expected at the nominal false-positive rate.",
+              citation_keys = c("van_borkulo_nct")
+            )
 
           # ── Multi-group (N groups) ───────────────────────────────────────────
           } else if (type == "multigroup") {

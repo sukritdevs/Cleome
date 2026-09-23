@@ -832,7 +832,7 @@ communitiesServer <- function(id, rv) {
             div(
               class = "alert alert-info small py-2 mb-3",
               bsicons::bs_icon("info-circle"),
-              " Go to Step 4 Visualise → 'Color nodes by: Community' to see communities on the network."
+              " Go to Visualise Visualise → 'Color nodes by: Community' to see communities on the network."
             ),
             layout_columns(
               col_widths = c(7, 5),
@@ -841,8 +841,8 @@ communitiesServer <- function(id, rv) {
                 class = "small text-muted",
                 tags$p("Community assignments are now available for:"),
                 tags$ul(
-                  tags$li("Network visualisation (Step 4) — color nodes by community"),
-                  tags$li("Bridge analysis (Step 8) — cross-community connections")
+                  tags$li("Network visualisation (Visualise) — color nodes by community"),
+                  tags$li("Bridge analysis (Bridge) — cross-community connections")
                 ),
                 downloadButton(ns("dl_community_csv"), "Download CSV",
                                class = "btn-sm btn-outline-secondary"),
@@ -852,9 +852,7 @@ communitiesServer <- function(id, rv) {
               )
             )
           )
-        ),
-        next_step_card("Bridge Analysis", "bridge",
-                       "Identify nodes that link different communities — potential cross-disorder bridges.")
+        )
       )
     })
 

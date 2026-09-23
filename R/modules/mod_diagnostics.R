@@ -369,16 +369,16 @@ diagnosticsServer <- function(id, rv) {
           div(class = "alert alert-success small",
               bsicons::bs_icon("check-circle"), " ",
               "No pairs with r > 0.90 detected — no redundancy concerns found. ",
-              tags$a("Christensen et al. (2019)",
-                     href = "https://doi.org/10.1037/met0000215", target = "_blank"),
+              tags$a("Christensen, Garrido, & Golino (2023)",
+                     href = "https://doi.org/10.1080/00273171.2023.2194606", target = "_blank"),
               " recommend the r > 0.90 threshold as the point at which partial correlations
                become unreliable due to near-collinearity.")
         else
           div(class = "alert alert-warning small",
               bsicons::bs_icon("exclamation-triangle"), " ",
               length(gb$pairs), " pair(s) with r > 0.90 flagged. See ",
-              tags$a("Christensen et al. (2019)",
-                     href = "https://doi.org/10.1037/met0000215", target = "_blank"),
+              tags$a("Christensen, Garrido, & Golino (2023)",
+                     href = "https://doi.org/10.1080/00273171.2023.2194606", target = "_blank"),
               " (Goldbricker). Highlighted pairs may share so much variance that
                their network edges are unstable. Removing one variable is a ",
               tags$em("theoretical"), " decision — check measurement model first."),
@@ -387,12 +387,12 @@ diagnosticsServer <- function(id, rv) {
             "Detection method: ",
             if (gb$method == "UVA")
               tagList("EGAnet Unique Variable Analysis — ",
-                      tags$a("Christensen et al. (2019)",
-                             href = "https://doi.org/10.1037/met0000215", target = "_blank"))
+                      tags$a("Christensen, Garrido, & Golino (2023)",
+                             href = "https://doi.org/10.1080/00273171.2023.2194606", target = "_blank"))
             else
               tagList("Pairwise Pearson correlation (r > 0.90 threshold) — ",
-                      tags$a("Christensen et al. (2019)",
-                             href = "https://doi.org/10.1037/met0000215", target = "_blank"))),
+                      tags$a("Christensen, Garrido, & Golino (2023)",
+                             href = "https://doi.org/10.1080/00273171.2023.2194606", target = "_blank"))),
 
         tags$h6(class = "mt-3", "Pairwise Correlation Matrix"),
         DTOutput(ns("redundancy_cormat")),

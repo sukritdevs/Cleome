@@ -58,6 +58,15 @@ methods_sections <- function(rv) {
 
   # ── Comparison ──────────────────────────────────────────────────────────────
   cmp <- ap$comparison
+  if (!is.null(cmp) || !is.null(nct)) {
+    what <- switch(as.character(cmp$type %||% ""), within = sprintf("two groups defined by %s", cmp$group_var %||% "a grouping variable"),
+                   random = "two random halves of the sample (a replicability check)", multigroup = sprintf("all groups of %s", cmp$group_var %||% "a grouping variable"),
+                   cross = "two datasets", subnet = "two variable subsets", "networks")
+    txt <- sprintf("Networks for %s were compared.", what)
+    if (isTRUE(cmp$do_nct) || !is.null(nct))
+      txt <- paste(txt, sprintf("The Network Comparison Test (van Borkulo et al., 2023) was used to test invariance of network structure and global strength with %s permutations, and of individual edges with Holm correction.", format(cmp$nct_iter %||% 1000, big.mark = ",")))
+    add("Network comparison", txt, c("van_borkulo_nct", "burger_reporting_standards"))
+  }
   if (!is.null(ap$relimp)) {
     add("Relative importance network", sprintf("A relative importance network (LMG metric; Grömping, 2006) was estimated for %d variables to show how the explained variance of each variable is distributed across the others (cf. Robinaugh et al., 2014).", length(ap$relimp$vars)),
         c("groemping_relaimpo", "robinaugh_2014_relimp"))

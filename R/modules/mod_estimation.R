@@ -228,7 +228,7 @@ estimationServer <- function(id, rv) {
                    href = "https://doi.org/10.1080/00273171.2019.1575716", target = "_blank"),
             "; ",
             tags$a("Williams & Rast, 2020",
-                   href = "https://doi.org/10.1111/bmsp.12186", target = "_blank"),
+                   href = "https://doi.org/10.1111/bmsp.12173", target = "_blank"),
             ")"
           )
         ),
@@ -331,7 +331,7 @@ estimationServer <- function(id, rv) {
                  At large N (> 1000), even trivially small partial correlations become
                  significant — consider α = 0.01 or a stricter threshold. See ",
                 tags$a("Williams & Rast (2020)",
-                       href = "https://doi.org/10.1111/bmsp.12186", target = "_blank"), "."),
+                       href = "https://doi.org/10.1111/bmsp.12173", target = "_blank"), "."),
             selectInput(ns("fdr_method"), "Multiple comparison correction:",
                         choices = c("Holm (recommended)" = "holm",
                                     "Benjamini-Hochberg (FDR)" = "BH",
@@ -389,7 +389,7 @@ estimationServer <- function(id, rv) {
                 tags$p(class = "mt-1 mb-0",
                        "Introduced by ",
                        tags$a("van Borkulo et al. (2014)",
-                              href = "https://doi.org/10.1371/journal.pone.0112375",
+                              href = "https://doi.org/10.1038/srep05918",
                               target = "_blank"),
                        ". AND rule is the standard choice in comorbidity research.")
             )

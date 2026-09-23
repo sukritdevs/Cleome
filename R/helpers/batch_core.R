@@ -198,3 +198,14 @@ nct_centrality_table <- function(res, labels = NULL) {
   }
   out
 }
+
+# ── Plain-language NCT notes ─────────────────────────────────────────────────
+
+NCT_RANDOM_SPLIT_NOTE <- paste(
+  "A random split-half comparison is of limited use as a hypothesis test: because the two groups are drawn from the same sample,",
+  "the true difference is zero by construction, so a significant result is only expected at the nominal error rate.",
+  "It is best treated as a replicability or internal-consistency check (do the networks estimated on two halves of the sample agree?),",
+  "or as a sanity check that NCT does not flag differences where none exist. It cannot tell you whether two real groups differ;",
+  "for that, compare genuine groups (for example by gender or clinical status)."
+)
+
