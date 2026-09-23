@@ -92,15 +92,16 @@ source("R/modules/mod_home.R")
 source("R/modules/mod_pipeline.R")
 
 # ── Theme ─────────────────────────────────────────────────────────────────────
+# Colours/spacing live in www/custom.css as design tokens (light + dark);
+# this only aligns Bootstrap's own components with them.
 app_theme <- bs_theme(
   version    = 5,
-  bootswatch = "flatly",
-  primary    = "#3498db",
-  secondary  = "#95a5a6",
-  success    = "#27ae60",
-  danger     = "#c0392b",
-  warning    = "#e67e22",
-  info       = "#2980b9",
+  primary    = "#2563eb",
+  secondary  = "#64748b",
+  success    = "#16a34a",
+  danger     = "#dc2626",
+  warning    = "#d97706",
+  info       = "#0284c7",
   base_font  = font_google("Inter"),
   `enable-rounded` = TRUE
 )

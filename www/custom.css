@@ -5,9 +5,39 @@
  * 10. Module widgets (unchanged behaviour)   11. Dark theme   12. Responsive
  * ───────────────────────────────────────────────────────────────────────────── */
 
-/* ── Global scale: 1rem = 14px instead of Bootstrap's 16px default ─────── */
-html {
-  font-size: 14px;
+/* ── 1. Tokens ─────────────────────────────────────────────────────────────── */
+:root {
+  --cl-primary:       #2563eb;
+  --cl-primary-hover: #1d4ed8;
+  --cl-primary-soft:  #e8f0ff;
+  --cl-accent:        #0ea5a4;
+
+  --cl-bg:        #f4f6fb;
+  --cl-surface:   #ffffff;
+  --cl-surface-2: #f8fafc;
+  --cl-border:    #e2e8f0;
+  --cl-border-strong: #cbd5e1;
+  --cl-text:      #1e293b;
+  --cl-text-strong: #0f172a;
+  --cl-muted:     #64748b;
+
+  --cl-success: #16a34a;
+  --cl-warning: #d97706;
+  --cl-danger:  #dc2626;
+  --cl-info:    #0284c7;
+
+  --cl-side-bg:     #0f172a;
+  --cl-side-bg-2:   #172033;
+  --cl-side-text:   #cbd5e1;
+  --cl-side-muted:  #7c8aa3;
+  --cl-side-active: rgba(96, 165, 250, .16);
+  --cl-side-w:      264px;
+
+  --cl-radius:    12px;
+  --cl-radius-sm: 8px;
+  --cl-shadow-sm: 0 1px 2px rgba(15, 23, 42, .05);
+  --cl-shadow:    0 1px 3px rgba(15, 23, 42, .06), 0 4px 14px rgba(15, 23, 42, .05);
+  --cl-shadow-lg: 0 12px 40px rgba(15, 23, 42, .18);
 }
 
 html[data-bs-theme="dark"] {

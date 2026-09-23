@@ -545,6 +545,15 @@ dagServer <- function(id, rv) {
       rv$dag_arc_strength  <- if (is_hc_boot) result$arc_str else NULL
       rv$dag_seed_used     <- result$seed    %||% NA_integer_
       rv$dag_cores_used    <- if (is_hc_boot) (result$n_cores %||% NA_integer_) else NA_integer_
+      # Persisted so the APA export's DAG main-text sentences (result_importance.R)
+      # can cite "(B = N resamples)" the same way edge_accuracy's does — this was
+      # previously only ever embedded in the Decision Log's free-text string
+      # below, never assigned to a queryable rv$ field.
+      rv$dag_n_boot        <- if (is_hc_boot) result$n_boot else NULL
+      record_analysis(rv, "dag", list(
+        method = method, pc_alpha = input$pc_alpha, score = result$score, restart = result$restart,
+        perturb = result$perturb, threshold_mode = result$threshold_mode, threshold = result$threshold_value,
+        n_boot = result$n_boot, seed = result$seed, npn = npn_applied))
 
       # Shared node layout for the two hill-climbing bootstrap figures
       # (Figure A / Figure B), computed once here (not per-render) so

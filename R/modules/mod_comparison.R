@@ -35,17 +35,45 @@ comparisonServer <- function(id, rv) {
     custom_perm_res    <- reactiveVal(NULL)
     networks_ready     <- reactiveVal(FALSE)
 
+    # output$method_checkboxes below is a single renderUI whose deps include
+    # input$comp_type and rv$community_membership — EVERY checkbox inside it
+    # (including "Bridge centrality comparison…") gets torn down and rebuilt
+    # from a hardcoded `value = ...` literal whenever either changes, e.g.
+    # switching comp_type while exploring options, or simply re-running Step
+    # 7 Communities in another tab (this module's server runs continuously
+    # regardless of which tab is visible). That silently reverted a checkbox
+    # the user HAD checked back to unchecked before "Run Comparison" was
+    # ever clicked — the reported "Bridge comparison was not run" message
+    # even though bridge comparison genuinely was enabled at some point.
+    # Fix: track each checkbox's last-known value here, independent of the
+    # renderUI's own lifecycle, and rebuild each checkbox from THIS instead
+    # of a hardcoded default.
+    method_checkbox_state <- reactiveValues(
+      do_nct = TRUE, do_visual = TRUE, do_centrality = TRUE, do_bridge = FALSE,
+      do_bridge_compare = FALSE, do_centrality_compare = FALSE
+    )
+    observeEvent(input$do_nct,               { method_checkbox_state$do_nct               <- input$do_nct })
+    observeEvent(input$do_visual,             { method_checkbox_state$do_visual             <- input$do_visual })
+    observeEvent(input$do_centrality,         { method_checkbox_state$do_centrality         <- input$do_centrality })
+    observeEvent(input$do_bridge,             { method_checkbox_state$do_bridge             <- input$do_bridge })
+    observeEvent(input$do_bridge_compare,     { method_checkbox_state$do_bridge_compare     <- input$do_bridge_compare })
+    observeEvent(input$do_centrality_compare, { method_checkbox_state$do_centrality_compare <- input$do_centrality_compare })
+
     # Multi-group state
     net_matrices_multi <- reactiveVal(list())
     raw_data_multi     <- reactiveVal(list())
     group_labels_multi <- reactiveVal(character())
+    multi_nct_res       <- reactiveVal(NULL)
+    multi_nct_error     <- reactiveVal(NULL)
+    multi_nct_running   <- reactiveVal(FALSE)
+    multi_nct_start_time <- reactiveVal(NULL)
 
     # ── Gate ──────────────────────────────────────────────────────────────────
     output$gate_msg <- renderUI({
       if (is.null(rv$data))
         div(class = "alert alert-info",
             bsicons::bs_icon("info-circle"),
-            " Import data in Step 1 first.")
+            " Import data in Import first.")
     })
 
     # ── Main UI ───────────────────────────────────────────────────────────────
@@ -53,6 +81,19 @@ comparisonServer <- function(id, rv) {
       req(rv$data)
 
       tagList(
+        if (isTRUE((rv$network_method %||% "") == "mgm")) div(
+          class = "alert alert-warning d-flex gap-2 align-items-start mb-3",
+          bsicons::bs_icon("exclamation-triangle-fill", class = "fs-5 mt-1 flex-shrink-0"),
+          div(
+            tags$b("This tab does not use your MGM model. "),
+            tags$p(class = "mb-0 small mt-1",
+              "The Network Comparison Test and the group / subgroup comparisons below
+               re-estimate EBICglasso Gaussian networks from the raw data regardless of the
+               method chosen in Estimate. NetworkComparisonTest has no mixed-graphical-model
+               mode. Results here are GGM comparisons, not MGM comparisons — report them as
+               such, or compare MGM networks outside this tool.")
+          )
+        ),
         layout_columns(
           col_widths = c(5, 7),
 
@@ -66,6 +107,7 @@ comparisonServer <- function(id, rv) {
                   label = NULL,
                   choices = c(
                     "Split data by group — 2 groups (NCT available)"     = "within",
+                    "Random split-half of the sample (replicability check)" = "random",
                     "Split data by group — all N groups (multi-network)"  = "multigroup",
                     "Compare to a second uploaded dataset"                = "cross",
                     "Compare two variable subsets (sub-networks)"         = "subnet"
@@ -360,10 +402,10 @@ comparisonServer <- function(id, rv) {
           if (!input$comp_type %in% c("subnet", "multigroup")) {
             div(class = "mt-2",
                 checkboxInput(ns("incl_all_vars"),
-                              "Include ALL numeric variables (ignore Step 1 selection)",
+                              "Include ALL numeric variables (ignore Import selection)",
                               value = FALSE),
                 tags$p(class = "small text-muted",
-                       "By default, only variables marked as included in Step 1 are used."))
+                       "By default, only variables marked as included in Import are used."))
           }
         )
       )
@@ -381,8 +423,8 @@ comparisonServer <- function(id, rv) {
           selectInput(ns("comp_var_preset"), label = "Run this comparison on:",
                       choices = choices, selected = isolate(input$comp_var_preset) %||% "__all__"),
           div(class = "small text-muted",
-              "Scopes every network in this comparison to a saved variable preset (from Step 1) ",
-              "instead of all currently included variables. Does not change your Step 1 selections. ",
+              "Scopes every network in this comparison to a saved variable preset (from Import) ",
+              "instead of all currently included variables. Does not change your Import selections. ",
               "Applied in addition to (not instead of) the sub-network variable pickers below, when using ",
               tags$em("Compare two variable subsets"), ".")
         )
@@ -399,9 +441,16 @@ comparisonServer <- function(id, rv) {
       nt_avail     <- requireNamespace("networktools", quietly = TRUE)
       comms_ready  <- !is.null(rv$community_membership)
 
+      s <- method_checkbox_state  # isolate() not needed for the value= literals below —
+                                   # reading reactiveValues here only under renderUI's own
+                                   # existing invalidation (comp_type/community_membership),
+                                   # not on every checkbox click, since the checkboxes' own
+                                   # observeEvent()s above already write here without going
+                                   # through this renderUI.
+
       tagList(
         if (nct_eligible && nct_avail)
-          checkboxInput(ns("do_nct"), "Network Comparison Test (NCT)", value = TRUE),
+          checkboxInput(ns("do_nct"), "Network Comparison Test (NCT)", value = isolate(s$do_nct)),
         if (nct_eligible && !nct_avail)
           div(class = "text-muted small mb-1",
               bsicons::bs_icon("x-circle"), " NCT not available — install ",
@@ -411,14 +460,14 @@ comparisonServer <- function(id, rv) {
               bsicons::bs_icon("info-circle"),
               if (is_multi) " NCT is only available for 2-group comparisons."
               else " NCT requires identical variable sets — not available for sub-network comparison."),
-        checkboxInput(ns("do_visual"),     "Visual comparison (network plot grid)",      value = TRUE),
-        checkboxInput(ns("do_centrality"), "Centrality profile comparison",               value = TRUE),
+        checkboxInput(ns("do_visual"),     "Visual comparison (network plot grid)",      value = isolate(s$do_visual)),
+        checkboxInput(ns("do_centrality"), "Centrality profile comparison",               value = isolate(s$do_centrality)),
         if (is_multi)
-          checkboxInput(ns("do_bridge"), "Bridge centrality per group (requires Step 7 communities)", value = FALSE),
+          checkboxInput(ns("do_bridge"), "Bridge centrality per group (requires Communities communities)", value = isolate(s$do_bridge)),
         if (nct_eligible && nt_avail && comms_ready)
           checkboxInput(ns("do_bridge_compare"),
                         "Bridge centrality comparison with permutation test (bootstrap CIs + Holm-corrected group difference)",
-                        value = FALSE),
+                        value = isolate(s$do_bridge_compare)),
         if (nct_eligible && !nt_avail)
           div(class = "text-muted small mb-1",
               bsicons::bs_icon("x-circle"), " Bridge comparison not available — install ",
@@ -426,11 +475,11 @@ comparisonServer <- function(id, rv) {
         if (nct_eligible && nt_avail && !comms_ready)
           div(class = "text-muted small mb-1",
               bsicons::bs_icon("info-circle"),
-              " Bridge comparison requires a fixed community partition — run Step 7 (Communities) first."),
+              " Bridge comparison requires a fixed community partition — run Communities first."),
         if (nct_eligible)
           checkboxInput(ns("do_centrality_compare"),
                         "Standard centrality comparison with permutation test (bootstrap CIs + Holm-corrected group difference)",
-                        value = FALSE)
+                        value = isolate(s$do_centrality_compare))
       )
     })
 
@@ -471,7 +520,7 @@ comparisonServer <- function(id, rv) {
         if (nct_eligible) div(class = "mb-3",
           tags$b("Bridge centrality comparison", class = "small"),
           tags$p(class = "small text-muted mb-1",
-            "Fixes the community partition from Step 7 (the same partition for both groups — bridge centrality is only ",
+            "Fixes the community partition from Communities (the same partition for both groups — bridge centrality is only ",
             "interpretable relative to a fixed community structure, ",
             tags$a(REFS$jones_bridge[1], href = REFS$jones_bridge[2], target = "_blank"),
             "), computes bridge centrality per group, bootstraps each group's network to get a 95% CI per node, and runs ",
@@ -787,7 +836,7 @@ comparisonServer <- function(id, rv) {
           # node set in the same order, which "within" and "cross" guarantee
           # by construction (multigroup/subnet may have differing variable
           # sets, so this is skipped there).
-          if (type %in% c("within", "cross")) {
+          if (type %in% c("within", "random", "cross")) {
             matA <- net_matrix_A(); matB <- net_matrix_B()
             if (!is.null(matA) && !is.null(matB) &&
                 identical(colnames(matA), colnames(matB)) && nrow(matA) >= 2) {
@@ -808,7 +857,7 @@ comparisonServer <- function(id, rv) {
           }
 
           # ── NCT (2-group only: within-sample split or cross-dataset) ────────
-          if (isTRUE(input$do_nct) && type %in% c("within", "cross") &&
+          if (isTRUE(input$do_nct) && type %in% c("within", "random", "cross") &&
               requireNamespace("NetworkComparisonTest", quietly = TRUE)) {
             incProgress(0.85, "Running NCT (this may take a minute)…")
             clean_nct <- function(df) { df <- df[complete.cases(df), , drop = FALSE]; df[apply(df, 1, function(r) all(is.finite(r))), , drop = FALSE] }
@@ -841,16 +890,24 @@ comparisonServer <- function(id, rv) {
           }
 
           # ── Bridge centrality comparison (2-group only) ─────────────────────
-          if (isTRUE(input$do_bridge_compare) && type %in% c("within", "cross") &&
+          if (isTRUE(input$do_bridge_compare) && type %in% c("within", "random", "cross") &&
               requireNamespace("networktools", quietly = TRUE)) {
 
             comm <- map_communities_to_nodes(colnames(net_matrix_A()))
 
             if (is.null(comm)) {
-              showNotification(
-                "Bridge comparison skipped — Step 7 community membership doesn't align with this comparison's variables. Re-run Step 7 on the full variable set first.",
-                type = "warning", duration = 10
-              )
+              msg <- "Bridge comparison skipped — Communities community membership doesn't align with this comparison's variables. Re-run Communities on the full variable set first."
+              showNotification(msg, type = "warning", duration = 10)
+              # Persisted (not just a transient toast) so the results panel
+              # below shows this SPECIFIC reason instead of the generic
+              # "Bridge comparison was not run. Enable it in the Methods
+              # panel..." message, which was misleading here — the checkbox
+              # genuinely was enabled; a real Step 7 variable-alignment
+              # mismatch is why nothing ran. Wrapped the same way
+              # diagnose_group_comparison_failure() below wraps its own
+              # message, since output$bridge_compare_ui renders this value
+              # directly as UI (renderUI), not as plain text.
+              bridge_compare_error(div(class = "alert alert-warning mt-2", style = "font-size:0.85rem;", msg))
             } else {
               nboot <- input$bc_nboot %||% 250
               nperm <- input$bc_nperm %||% 500
@@ -860,7 +917,12 @@ comparisonServer <- function(id, rv) {
               dA <- clean_bc(raw_data_A()); dB <- clean_bc(raw_data_B())
 
               if (nrow(dA) < 20 || nrow(dB) < 20) {
-                showNotification("Bridge comparison skipped — need ≥ 20 complete cases per group.", type = "error", duration = NULL)
+                msg <- sprintf(
+                  "Bridge comparison skipped — need ≥ 20 complete cases per group (got %d in %s, %d in %s).",
+                  nrow(dA), label_A(), nrow(dB), label_B()
+                )
+                showNotification(msg, type = "error", duration = NULL)
+                bridge_compare_error(div(class = "alert alert-danger mt-2", style = "font-size:0.85rem;", msg))  # same reasoning as the comm==NULL branch above
               } else {
                 incProgress(0.85, "Bootstrapping bridge centrality (group A)…")
                 bootA <- bridge_boot_group(dA, comm, gamma, nboot, nc)
@@ -914,7 +976,7 @@ comparisonServer <- function(id, rv) {
           # permutation_test()), applied to Strength / Expected Influence /
           # Betweenness / Closeness instead of bridge measures. Does not
           # require networktools or a Step 7 community partition.
-          if (isTRUE(input$do_centrality_compare) && type %in% c("within", "cross")) {
+          if (isTRUE(input$do_centrality_compare) && type %in% c("within", "random", "cross")) {
 
             nboot <- input$cc_nboot %||% 250
             nperm <- input$cc_nperm %||% 500
@@ -1148,9 +1210,7 @@ comparisonServer <- function(id, rv) {
             div(class = "p-3", uiOutput(ns("multi_bridge_ui")))
           ) else NULL
 
-      ),
-      next_step_card("Reporting & Export", "report",
-                     "Generate your methods paragraph, download all results, and export a reproducibility bundle.")
+      )
       )
     })
 
@@ -1759,10 +1819,10 @@ comparisonServer <- function(id, rv) {
       if (is.null(rv$community_membership)) {
         return(div(class = "alert alert-warning",
                    bsicons::bs_icon("exclamation-triangle"),
-                   " Community detection (Step 7) must be run first — bridge centrality requires community membership assignments.",
+                   " Community detection (Communities) must be run first — bridge centrality requires community membership assignments.",
                    tags$br(),
                    tags$small(class = "text-muted mt-1 d-block",
-                              "Run Step 7, then return here and click Run Comparison again.")))
+                              "Run Communities, then return here and click Run Comparison again.")))
       }
       mats   <- net_matrices_multi()
       labels <- group_labels_multi()
@@ -1776,7 +1836,7 @@ comparisonServer <- function(id, rv) {
       tagList(
         div(class = "alert alert-light border mb-3 small",
             tags$b("Bridge centrality "), "measures how strongly each node connects to nodes outside its community. ",
-            "Values are computed per group using the community structure from Step 7. ",
+            "Values are computed per group using the community structure from Communities. ",
             "Comparisons should be made cautiously — community membership may differ across groups in practice. ",
             tags$a("Jones, Ma & McNally (2021)", href = REFS$jones_bridge[2], target = "_blank"), "."),
         selectInput(ns("bridge_measure"), "Bridge measure:",
@@ -2209,7 +2269,7 @@ comparisonServer <- function(id, rv) {
       if (is.null(rv$weight_matrix)) {
         return(div(class = "alert alert-info small",
                    bsicons::bs_icon("info-circle"),
-                   " Estimate a network in Step 3 before running a custom permutation test."))
+                   " Estimate a network in Estimate before running a custom permutation test."))
       }
       raw_nodes <- colnames(rv$weight_matrix)
       disp      <- get_net_labels(raw_nodes)
@@ -2218,7 +2278,7 @@ comparisonServer <- function(id, rv) {
       tagList(
         tags$p(class = "small text-muted mb-2",
                "Test an arbitrary hypothesis about edge weights within/between two node sets from the ",
-               "currently estimated network (Step 3) — e.g. \"is the average edge weight within an anxiety-item ",
+               "currently estimated network (Estimate) — e.g. \"is the average edge weight within an anxiety-item ",
                "subset different from the average edge weight within a depression-item subset?\" Node-to-set ",
                "labels are randomly reshuffled (set sizes held fixed) to build a null distribution; this is a ",
                "bespoke, ad hoc test — not a substitute for NCT or the difference tests above."),
@@ -2391,7 +2451,7 @@ diagnose_group_comparison_failure <- function(dA, dB, labA, labB, bootA, bootB) 
     if (length(near_const) > 0)
       reasons <- c(reasons, sprintf("highly skewed/near-constant variable(s) (>95%% one value): %s", paste(near_const, collapse = ", ")))
     if (length(reasons) == 0)
-      reasons <- "no obvious data issue detected — this may be a borderline case where EBICglasso failed to converge on the full sample for this specific gamma/tuning value; try a larger gamma (more regularisation) in Step 3."
+      reasons <- "no obvious data issue detected — this may be a borderline case where EBICglasso failed to converge on the full sample for this specific gamma/tuning value; try a larger gamma (more regularisation) in Estimate."
 
     sprintf("%s (n = %d): %s", label, n, paste(reasons, collapse = "; "))
   }
@@ -2412,8 +2472,8 @@ diagnose_group_comparison_failure <- function(dA, dB, labA, labB, bootA, bootB) 
       "This reflects a property of that group's data, not an app error."),
     tags$ul(class = "mb-1", lapply(lines, tags$li)),
     tags$p(class = "mb-0 small text-muted",
-      "General remedies: increase that group's sample size, apply multiple imputation instead of pairwise/listwise deletion (Step 1), ",
-      "exclude near-constant/rare variables (Step 1 → Variable Setup), or increase EBIC gamma (Step 3) for a sparser, more stable model.")
+      "General remedies: increase that group's sample size, apply multiple imputation instead of pairwise/listwise deletion (Import), ",
+      "exclude near-constant/rare variables (Import → Variable Setup), or increase EBIC gamma (Estimate) for a sparser, more stable model.")
   )
 }
 
