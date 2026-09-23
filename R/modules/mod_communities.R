@@ -77,7 +77,17 @@ communitiesServer <- function(id, rv) {
 
     comm_defs <- reactiveVal(list())  # list of list(name, color)
 
+    # Assignments are synced into rv$manual_communities as they are made and the
+    # communities are applied automatically once every variable has one, so
+    # there is no Apply button. The widgets are rebuilt only when definitions
+    # change or an assignment is made in bulk (assign_epoch), never for a
+    # single dropdown change.
+    assign_epoch <- reactiveVal(0L)
+    bump_assign  <- function() assign_epoch(assign_epoch() + 1L)
+
     output$manual_community_ui <- renderUI({
+      assign_epoch()
+      mc_now     <- isolate(rv$manual_communities)
       nodes      <- rv$node_names %||% colnames(rv$weight_matrix)
       defs       <- comm_defs()
       comm_names <- sapply(defs, `[[`, "name")
@@ -106,7 +116,7 @@ communitiesServer <- function(id, rv) {
           card_header(
             layout_columns(
               col_widths = c(7, 5),
-              tags$b("Step 1 — Define Communities"),
+              tags$b("Define communities"),
               div(
                 class = "text-end",
                 actionButton(ns("import_group_defs"), "Import from Variable Groups",
@@ -121,13 +131,21 @@ communitiesServer <- function(id, rv) {
             uiOutput(ns("comm_def_list")),
             tags$hr(class = "my-2"),
             div(
-              class = "d-flex gap-2 align-items-end",
-              div(style = "flex:1;",
-                  textInput(ns("new_comm_name"), NULL, placeholder = "Community name (e.g. Depression)")),
-              div(colourInput(ns("new_comm_color"), NULL, value = "#3498db")),
-              div(class = "pb-1",
-                  actionButton(ns("add_comm_def"), "Add",
-                               class = "btn-primary btn-sm"))
+              class = "p-3 rounded",
+              style = "border:1px dashed var(--cl-border-strong); background:var(--cl-surface-2);",
+              div(class = "fw-semibold mb-1", bsicons::bs_icon("plus-circle"), " Create a new community"),
+              div(class = "small text-muted mb-2",
+                  "Adds one more, empty community to the list above. Communities imported from your variable groups are already listed there \u2014 use this only if you need an extra one."),
+              div(
+                class = "d-flex gap-2 align-items-end flex-wrap",
+                div(style = "flex:1; min-width:180px;",
+                    textInput(ns("new_comm_name"), "Name of the new community",
+                              placeholder = "e.g. Anxiety")),
+                div(colourInput(ns("new_comm_color"), "Colour", value = "#3498db")),
+                div(class = "pb-3",
+                    actionButton(ns("add_comm_def"), tagList(bsicons::bs_icon("plus-lg"), " Add new community"),
+                                 class = "btn-primary btn-sm"))
+              )
             )
           )
         ),
@@ -135,7 +153,7 @@ communitiesServer <- function(id, rv) {
         # Step 2: Assign nodes (with batch assignment at top)
         card(
           class = "mt-3",
-          card_header(tags$b("Step 2 — Assign Variables to Communities")),
+          card_header(tags$b("Assign variables to communities")),
           card_body(
             if (length(defs) > 0) div(
               class = "mb-3 p-2 bg-white rounded border",
@@ -160,7 +178,7 @@ communitiesServer <- function(id, rv) {
                   div(
                     class = "vcl-body", id = ns("batch_vars"),
                     lapply(nodes, function(v) {
-                      cur_comm <- rv$manual_communities[[v]] %||% ""
+                      cur_comm <- mc_now[[v]] %||% ""
                       lbl      <- if (nchar(cur_comm) > 0) paste0(v, " [", cur_comm, "]") else v
                       tags$label(
                         class = "vcl-item",
@@ -181,9 +199,7 @@ communitiesServer <- function(id, rv) {
             ),
             uiOutput(ns("node_assignment_rows")),
             tags$hr(),
-            actionButton(ns("apply_manual"), "Apply Communities",
-                         class = "btn-primary", icon = icon("check")),
-            uiOutput(ns("manual_feedback"))
+            uiOutput(ns("manual_status"))
           )
         ),
 
@@ -304,8 +320,12 @@ communitiesServer <- function(id, rv) {
       }
       mc <- rv$manual_communities
       if (is.null(mc)) mc <- list()
+      sync_assignments()
+      mc <- rv$manual_communities %||% list()
       for (v in vars) mc[[v]] <- comm
       rv$manual_communities <- mc
+      bump_assign()
+      apply_manual_communities()
       showNotification(
         paste0("Assigned ", length(vars), " variable(s) to '", comm, "'."),
         type = "message"
@@ -339,6 +359,7 @@ communitiesServer <- function(id, rv) {
         if (!is.null(config$variable_assignments)) {
           mc <- as.list(config$variable_assignments)
           rv$manual_communities <- mc
+          bump_assign()
         }
         # Restore labels if present and var_manifest exists
         if (!is.null(config$var_manifest_labels) && !is.null(rv$var_manifest)) {
@@ -358,15 +379,17 @@ communitiesServer <- function(id, rv) {
 
     # Render per-node selectInput using defined communities
     output$node_assignment_rows <- renderUI({
+      assign_epoch()
+      mc_now <- isolate(rv$manual_communities)
       nodes <- rv$node_names %||% colnames(rv$weight_matrix)
       defs  <- comm_defs()
       if (length(defs) == 0)
-        return(div(class = "text-muted small", "Define communities in Step 1 above first."))
+        return(div(class = "text-muted small", "Define communities in Import above first."))
 
       choices <- c("— Unassigned —" = "", setNames(sapply(defs, `[[`, "name"), sapply(defs, `[[`, "name")))
 
       lapply(nodes, function(v) {
-        cur_val <- rv$manual_communities[[v]] %||% ""
+        cur_val <- mc_now[[v]] %||% ""
         # get color for current assignment
         def_match <- Filter(function(d) d$name == cur_val, defs)
         bg <- if (length(def_match) > 0) hex_alpha(def_match[[1]]$color, 0.15) else "transparent"
@@ -382,51 +405,86 @@ communitiesServer <- function(id, rv) {
       })
     })
 
-    # Apply manual communities
-    observeEvent(input$apply_manual, {
-      nodes <- rv$node_names %||% colnames(rv$weight_matrix)
+    # Pull the per-variable dropdown values into rv$manual_communities
+    sync_assignments <- function() {
+      nodes <- isolate(rv$node_names) %||% colnames(isolate(rv$weight_matrix))
+      mc    <- isolate(rv$manual_communities) %||% list()
+      changed <- FALSE
+      for (v in nodes) {
+        val <- isolate(input[[paste0("assign_", v)]])
+        if (!is.null(val) && !identical(val, mc[[v]] %||% "")) { mc[[v]] <- val; changed <- TRUE }
+      }
+      if (changed) rv$manual_communities <- mc
+      invisible(changed)
+    }
+
+    # Apply manual communities as soon as they are complete and consistent.
+    apply_manual_communities <- function() {
+      nodes <- isolate(rv$node_names) %||% colnames(isolate(rv$weight_matrix))
       defs  <- comm_defs()
-      if (length(defs) == 0) {
-        showNotification("Define communities first.", type = "warning"); return()
-      }
+      if (length(defs) == 0 || is.null(nodes)) return(invisible(FALSE))
+      mc <- isolate(rv$manual_communities) %||% list()
+      labels <- vapply(nodes, function(v) as.character(mc[[v]] %||% ""), "")
+      if (any(!nzchar(labels))) return(invisible(FALSE))
+      unique_comms <- vapply(defs, `[[`, "", "name")
+      membership   <- match(labels, unique_comms)
+      if (anyNA(membership)) return(invisible(FALSE))
+      cols <- setNames(vapply(defs, `[[`, "", "color"), unique_comms)
 
-      labels <- sapply(nodes, function(v) {
-        val <- input[[paste0("assign_", v)]]
-        if (is.null(val) || val == "") "Unassigned" else val
-      })
+      unchanged <- identical(isolate(rv$community_source), "manual") &&
+        identical(isolate(rv$community_membership), membership) &&
+        identical(isolate(rv$community_labels), unique_comms) &&
+        identical(isolate(rv$community_colors), cols)
+      if (unchanged) return(invisible(TRUE))
 
-      if (any(labels == "Unassigned")) {
-        showNotification(paste0(sum(labels == "Unassigned"),
-                                " variable(s) unassigned."), type = "warning")
-        return()
-      }
-
-      unique_comms    <- sapply(defs, `[[`, "name")
-      comm_membership <- match(labels, unique_comms)
-      rv$community_membership <- comm_membership
+      rv$community_membership <- membership
       rv$community_labels     <- unique_comms
-      rv$community_colors     <- setNames(sapply(defs, `[[`, "color"), unique_comms)
+      rv$community_colors     <- cols
       rv$community_source     <- "manual"
-      rv$communities_est_id   <- rv$estimation_id %||% 0L
+      rv$communities_est_id   <- isolate(rv$estimation_id) %||% 0L
       rv$manual_communities   <- as.list(setNames(labels, nodes))
 
       log_decision(
         rv, step = "Community Detection", decision = "Algorithm",
-        choice = sprintf("Manual (a priori) assignment — %d communities", length(unique_comms)),
+        choice = sprintf("Manual (a priori) assignment \u2014 %d communities", length(unique_comms)),
         rationale = "Communities defined a priori from theory/prior research rather than detected algorithmically.",
         citation_keys = character(0)
       )
+      invisible(TRUE)
+    }
 
-      showNotification(paste0("Applied ", length(unique_comms), " communities."), type = "message")
+    assign_inputs <- reactive({
+      nodes <- rv$node_names %||% colnames(rv$weight_matrix)
+      lapply(nodes, function(v) input[[paste0("assign_", v)]])
     })
+    assign_inputs_d <- debounce(assign_inputs, 300)
 
-    output$manual_feedback <- renderUI({
-      req(rv$community_source == "manual")
-      div(
-        class = "alert alert-success mt-2 small",
-        icon("check"), " Manual communities applied: ",
-        tags$b(length(rv$community_labels)), " communities."
-      )
+    observeEvent(list(assign_inputs_d(), comm_defs()), {
+      if (!identical(input$community_mode, "manual")) return()
+      sync_assignments()
+      apply_manual_communities()
+    }, ignoreInit = TRUE)
+
+    observeEvent(input$community_mode, {
+      if (identical(input$community_mode, "manual")) apply_manual_communities()
+    }, ignoreInit = TRUE)
+
+    output$manual_status <- renderUI({
+      nodes <- rv$node_names %||% colnames(rv$weight_matrix)
+      mc    <- rv$manual_communities %||% list()
+      n_assigned <- sum(vapply(nodes, function(v) nzchar(as.character(mc[[v]] %||% "")), TRUE))
+      applied <- identical(rv$community_source, "manual") && !is.null(rv$community_membership)
+      if (length(comm_defs()) == 0) {
+        div(class = "small text-muted", "Create at least one community above, then assign variables to it.")
+      } else if (applied && n_assigned == length(nodes)) {
+        div(class = "alert alert-success py-2 mb-0 small",
+            bsicons::bs_icon("check-circle-fill"), " Applied automatically: ",
+            tags$b(length(rv$community_labels)), " communities covering all ", length(nodes), " variables.")
+      } else {
+        div(class = "small text-muted",
+            bsicons::bs_icon("hourglass-split"), sprintf(" %d of %d variables assigned. ", n_assigned, length(nodes)),
+            "Communities are applied automatically as soon as every variable belongs to one.")
+      }
     })
 
     # ── ALGORITHMIC COMMUNITY DETECTION ──────────────────────────────────────
@@ -478,6 +536,7 @@ communitiesServer <- function(id, rv) {
         walktrap  = numericInput(ns("walktrap_steps"), "Random walk steps:", 4, 2, 10),
         louvain   = numericInput(ns("louvain_runs"), "Runs (modal solution used):", 100, 10, 500),
         leiden    = numericInput(ns("leiden_res"), "Resolution parameter:", 1, 0.1, 5),
+        infomap   = numericInput(ns("infomap_trials"), "Number of trials (best solution used):", 10, 1, 100),
         spinglass = div(
           critical_warning("Spinglass requires a fully connected network. It will fail
                            if any edges are zero (which is common after EBICglasso
@@ -522,6 +581,15 @@ communitiesServer <- function(id, rv) {
           tags$a("Traag et al., 2019", href = "https://doi.org/10.1038/s41598-019-41695-z",
                  target = "_blank"), ")"
         ),
+        infomap = div(class = "alert alert-secondary small p-2 mt-2",
+          tags$b("Infomap: "), "Models information flow (random walks) across the network and
+          finds the community structure that best compresses a description of that flow —
+          a different theoretical basis than Walktrap/Louvain/Leiden's direct optimisation of
+          a modularity-style score, and sometimes better suited to denser or larger networks. Runs ",
+          code(input$infomap_trials %||% 10), " trials and keeps the best (lowest description length). (",
+          tags$a("Rosvall & Bergstrom, 2008", href = "https://doi.org/10.1073/pnas.0706851105",
+                 target = "_blank"), ")"
+        ),
         NULL
       )
     })
@@ -543,6 +611,12 @@ communitiesServer <- function(id, rv) {
             },
 
             ega = {
+              if (isTRUE((rv$network_method %||% "") == "mgm")) {
+                showNotification(
+                  "EGA fits its own Gaussian graphical model from the raw data — it does not use your MGM estimate from Estimate. Walktrap or Louvain operate directly on the MGM weight matrix.",
+                  type = "warning", duration = 10
+                )
+              }
               ega_res <- EGAnet::EGA(
                 rv$analysis_data %||% as.data.frame(rv$weight_matrix),
                 model  = "glasso",
@@ -589,6 +663,17 @@ communitiesServer <- function(id, rv) {
               list(membership = res)
             },
 
+            infomap = {
+              g <- igraph::graph_from_adjacency_matrix(
+                abs(wm), mode = "undirected", weighted = TRUE, diag = FALSE
+              )
+              # cluster_infomap() already runs nb.trials internally and keeps
+              # the best (lowest description length) solution itself, unlike
+              # cluster_louvain() above — no separate label-alignment/modal-
+              # voting step is needed here.
+              igraph::cluster_infomap(g, nb.trials = input$infomap_trials %||% 10)
+            },
+
             spinglass = {
               g <- igraph::graph_from_adjacency_matrix(
                 abs(wm), mode = "undirected", weighted = TRUE, diag = FALSE
@@ -633,6 +718,7 @@ communitiesServer <- function(id, rv) {
             ega       = "Exploratory Graph Analysis (EGA, glasso model)",
             louvain   = sprintf("Louvain (%d runs, modal solution)", input$louvain_runs %||% 100),
             leiden    = sprintf("Leiden (resolution=%s)", input$leiden_res %||% 1),
+            infomap   = sprintf("Infomap (%d trials, best solution)", input$infomap_trials %||% 10),
             spinglass = sprintf("Spinglass (spins=%d)", input$spinglass_spins %||% 25),
             input$algo
           )

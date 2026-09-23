@@ -18,7 +18,42 @@ record_analysis <- function(rv, key, params) {
   rv$analysis_params <- cur
   invisible(NULL)
 }
+
+.rs_q   <- function(x) paste0('"', gsub('(["\\\\])', "\\\\\\1", as.character(x)), '"')
+.rs_vec <- function(x) paste0("c(", paste(.rs_q(x), collapse = ", "), ")")
+.rs_num <- function(x, default = "NA") if (is.null(x) || length(x) == 0 || is.na(x[1])) default else format(x[1], trim = TRUE, digits = 10)
 .rs_section <- function(n, title) sprintf("# ---- %s. %s %s\n", n, title, strrep("-", max(3, 62 - nchar(title))))
+
+#' The script as a single string.
+build_replication_script <- function(rv) {
+  p       <- rv$estimation_params %||% list()
+  method  <- p$method %||% NA_character_
+  ap      <- rv$analysis_params %||% list()
+  has_net <- !is.null(rv$network_object) && !is.null(rv$weight_matrix)
+  seed    <- suppressWarnings(as.integer(rv$dag_seed_used %||% ap$seed %||% 42L)); if (is.na(seed)) seed <- 42L
+  out <- character(); add <- function(...) out <<- c(out, paste0(...))
+  sec <- 0L; nxt <- function() { sec <<- sec + 1L; sec }
+
+  raw_vars <- if (has_net) colnames(rv$weight_matrix) else character(0)
+  if (length(raw_vars) == 0 && !is.null(rv$var_manifest))
+    raw_vars <- names(Filter(function(v) isTRUE(v$include), rv$var_manifest))
+  map <- node_label_map(rv)
+  labels <- if (!is.null(map)) relabel_nodes(raw_vars, map) else raw_vars
+
+  # which packages are actually needed
+  pk <- c("qgraph", "bootnet", "igraph")
+  if (identical(method, "ising")) pk <- c(pk, "IsingFit")
+  if (identical(method, "mgm") || !is.null(rv$r2_values) || !is.null(ap$moderation)) pk <- c(pk, "mgm")
+  if (identical(method, "bggm")) pk <- c(pk, "BGGM")
+  if (!is.null(rv$bridge_result)) pk <- c(pk, "networktools")
+  if (identical(rv$community_source, "ega") || !is.null(rv$ega_result)) pk <- c(pk, "EGAnet")
+  if (!is.null(ap$comparison)) pk <- c(pk, "NetworkComparisonTest")
+  if (!is.null(rv$dag_object)) pk <- c(pk, if (identical(rv$dag_method, "pc")) "pcalg" else "bnlearn")
+  if (!is.null(ap$relimp)) pk <- c(pk, "relaimpo")
+  if ((rv$missing_method %||% "") %in% c("mice_pmm", "mice_cart")) pk <- c(pk, "mice")
+  if (identical(rv$missing_method, "missforest")) pk <- c(pk, "missForest")
+  if (!is.null(ap$powercalc)) pk <- c(pk, "powerly")
+  pk <- unique(pk)
 
   add("# Cleome: R replication script\n",
       "# Generated: ", format(Sys.time(), "%Y-%m-%d %H:%M"), "\n",
@@ -26,6 +61,25 @@ record_analysis <- function(rv, key, params) {
       "  |  N = ", p$n %||% "?", ", p = ", p$p %||% "?", "\n",
       "# Only the analyses run in the app session are included, with the settings that were used.\n",
       "# Every value below (including plot settings) is taken from the session; edit as needed.\n\n")
+
+  add(.rs_section(nxt(), "Packages and reproducibility"))
+  add("required_packages <- ", .rs_vec(pk), "\n",
+      "for (pkg in required_packages) if (!requireNamespace(pkg, quietly = TRUE)) install.packages(pkg)\n",
+      "invisible(lapply(required_packages, library, character.only = TRUE))\n",
+      "set.seed(", seed, ")   # seed used for every resampling / random procedure below\n\n")
+
+  add(.rs_section(nxt(), "Data and variables"))
+  add("# data <- rio::import(", .rs_q(paste0(rv$data_name %||% "your_data", ".csv")), ")   # <- point this at your file\n")
+  if (length(raw_vars) > 0) {
+    add("vars   <- ", .rs_vec(raw_vars), "\n",
+        "labels <- ", .rs_vec(labels), "   # display labels chosen in the app\n",
+        "df <- data[, vars]\n")
+    types <- vapply(raw_vars, function(v) rv$var_manifest[[v]]$type %||% "continuous", "")
+    add("# variable types in the app: ", paste(sprintf("%s = %s", raw_vars, types), collapse = ", "), "\n\n")
+  } else add("# vars <- c(\"var1\", \"var2\")   # no variables selected yet\n# df <- data[, vars]\n\n")
+
+  mm <- rv$missing_method %||% "pairwise"
+  add(.rs_section(nxt(), "Missing data"))
   add(switch(mm,
     mean = paste0("for (v in names(df)) if (is.numeric(df[[v]])) df[[v]][is.na(df[[v]])] <- mean(df[[v]], na.rm = TRUE)   # mean substitution\n\n"),
     mice_pmm = paste0("imp <- mice::mice(df, m = ", rv$mice_m %||% 5, ", method = \"pmm\", seed = ", seed, ", printFlag = FALSE)   # multiple imputation (PMM)\n",
@@ -35,3 +89,109 @@ record_analysis <- function(rv, key, params) {
     missforest = "imp <- missForest::missForest(df); df <- imp$ximp   # random-forest imputation\n\n",
     listwise = "df <- df[complete.cases(df), ]   # listwise deletion\n\n",
     "# pairwise deletion: handled inside estimateNetwork() via missing = \"pairwise\"\n\n"))
+
+  add("colnames(df) <- labels   # use the display labels from here on\n\n")
+
+  # ── estimation ─────────────────────────────────────────────────────────────
+  add(.rs_section(nxt(), "Network estimation"))
+
+  # ── communities & bridge ───────────────────────────────────────────────────
+  if (has_net && !is.null(rv$community_membership)) {
+    cp <- ap$communities %||% list()
+    add(.rs_section(nxt(), "Communities"))
+    src <- rv$community_source %||% "manual"
+    if (identical(src, "manual") || is.null(cp$algo)) {
+      add("membership <- ", .rs_vec(rv$community_labels[rv$community_membership]), "   # defined a priori in the app\n")
+    } else {
+      add("g <- igraph::graph_from_adjacency_matrix(abs(W), mode = \"undirected\", weighted = TRUE, diag = FALSE)\n",
+          switch(cp$algo,
+            walktrap = paste0("membership <- igraph::membership(igraph::cluster_walktrap(g, steps = ", .rs_num(cp$walktrap_steps, "4"), "))\n"),
+            louvain  = paste0("membership <- igraph::membership(igraph::cluster_louvain(g))   # the app takes the modal solution over ", .rs_num(cp$louvain_runs, "100"), " runs\n"),
+            leiden   = paste0("membership <- leiden::leiden(g, resolution_parameter = ", .rs_num(cp$leiden_res, "1"), ")\n"),
+            infomap  = paste0("membership <- igraph::membership(igraph::cluster_infomap(g, nb.trials = ", .rs_num(cp$infomap_trials, "10"), "))\n"),
+            spinglass = paste0("membership <- igraph::membership(igraph::cluster_spinglass(g, spins = ", .rs_num(cp$spinglass_spins, "25"), "))\n"),
+            ega = paste0("ega <- EGAnet::EGA(df, model = \"glasso\", plot.EGA = FALSE)\nmembership <- ega$wc\n"),
+            paste0("membership <- igraph::membership(igraph::cluster_walktrap(g))\n")),
+          "# app result: ", paste(rv$community_labels[rv$community_membership], collapse = ", "), "\n")
+    }
+    add("\n")
+    if (!is.null(rv$bridge_result)) {
+      add(.rs_section(nxt(), "Bridge centrality"))
+      add("bridge_res <- networktools::bridge(W, communities = as.character(membership))\n",
+          "bridge_res   # Bridge Strength, Bridge EI (1- and 2-step), Bridge Betweenness, Bridge Closeness\n",
+          "plot(bridge_res, order = \"raw\", include = c(\"Bridge Strength\", \"Bridge Expected Influence (1-step)\"))\n\n")
+    }
+  }
+
+  # ── bootstraps ─────────────────────────────────────────────────────────────
+  b_acc  <- tryCatch(length(rv$boot_accuracy$boots), error = function(e) 0L)
+  b_stab <- tryCatch(length(rv$boot_stability$boots), error = function(e) 0L)
+  if (has_net && (b_acc > 0 || b_stab > 0)) {
+    add(.rs_section(nxt(), "Accuracy and stability (bootstrap)"))
+    if (b_acc > 0)
+      add("boot_acc <- bootnet::bootnet(network, nBoots = ", b_acc, ", type = \"nonparametric\", statistics = c(\"edge\", \"strength\", \"expectedInfluence\"), nCores = 1)\n",
+          "summary(boot_acc, statistics = \"edge\")   # mean and range of the 95% CI widths\n",
+          "plot(boot_acc, labels = TRUE, order = \"sample\")\n",
+          "plot(boot_acc, \"edge\", plot = \"difference\", onlyNonZero = TRUE, order = \"sample\")\n")
+    if (b_stab > 0) {
+      stab_measures <- intersect(c("strength", "expectedInfluence", "betweenness", "closeness"), names(rv$cs_coefficients %||% list()))
+      if (length(stab_measures) == 0) stab_measures <- c("strength", "expectedInfluence")
+      add("boot_stab <- bootnet::bootnet(network, nBoots = ", b_stab, ", type = \"case\", statistics = ", .rs_vec(stab_measures), ", nCores = 1)\n",
+          "plot(boot_stab, statistics = ", .rs_vec(stab_measures), ")\n",
+          "bootnet::corStability(boot_stab)   # CS-coefficients (>= 0.25 minimum, >= 0.50 good)\n")
+    }
+    add("\n")
+  }
+
+  # ── DAG ────────────────────────────────────────────────────────────────────
+  if (!is.null(rv$dag_object)) {
+    add(.rs_section(nxt(), "Directed acyclic graph (DAG)"))
+    dl <- .apa_dlog_latest(rv, "DAG Estimation", "Algorithm")
+    dv <- rv$dag_display_settings %||% list()
+    add("df_dag <- df[complete.cases(df), ]\n")
+    if (identical(rv$dag_method, "pc")) {
+      add("cor_mat <- qgraph::cor_auto(df_dag)\n",
+          "dag_fit <- pcalg::pc(suffStat = list(C = cor_mat, n = nrow(df_dag)), indepTest = pcalg::gaussCItest, alpha = ",
+          .rs_num(ap$dag$pc_alpha, "0.05"), ", labels = colnames(df_dag))\n")
+    } else if (isTRUE(rv$dag_hc_bootstrap)) {
+      add("dag_boot <- bnlearn::boot.strength(df_dag, R = ", .rs_num(rv$dag_n_boot, "500"), ", algorithm = \"hc\",\n",
+          "  algorithm.args = list(score = ", .rs_q(ap$dag$score %||% "bic-g"), ", restart = ", .rs_num(ap$dag$restart, "50"), ", perturb = ", .rs_num(ap$dag$perturb, "100"), "))\n",
+          "dag_fit  <- bnlearn::averaged.network(dag_boot", if (identical(ap$dag$threshold_mode, "manual")) paste0(", threshold = ", .rs_num(ap$dag$threshold, "0.85")) else "", ")\n")
+    } else {
+      add("dag_fit <- bnlearn::hc(df_dag, score = ", .rs_q(ap$dag$score %||% "bic-g"), ", restart = ", .rs_num(ap$dag$restart, "50"), ", perturb = ", .rs_num(ap$dag$perturb, "100"), ")\n")
+    }
+    add("# app result: ", if (!is.null(dl)) dl$choice else "", "\n\n")
+  }
+
+  # ── comparison ─────────────────────────────────────────────────────────────
+  cmp <- ap$comparison
+  if (!is.null(cmp)) {
+    add(.rs_section(nxt(), "Network comparison"))
+    add("# comparison type in the app: ", cmp$type %||% "?", if (!is.null(cmp$group_var)) paste0(" (grouping variable: ", cmp$group_var, ")") else "", "\n")
+    if (identical(cmp$type, "within") && !is.null(cmp$group_var)) {
+      add("g <- data[[", .rs_q(cmp$group_var), "]]; lv <- sort(unique(na.omit(g)))[1:2]\n",
+          "d1 <- df[!is.na(g) & g == lv[1], ]; d2 <- df[!is.na(g) & g == lv[2], ]\n")
+    } else if (identical(cmp$type, "random")) {
+      add("idx <- sample(nrow(df)); half <- floor(nrow(df) / 2)   # random split-half (seed set above)\n",
+          "d1 <- df[idx[1:half], ]; d2 <- df[idx[(half + 1):nrow(df)], ]\n")
+    } else add("# d1 <- ...; d2 <- ...   # the two data sets compared\n")
+    if (isTRUE(cmp$do_nct))
+      add("nct <- NetworkComparisonTest::NCT(d1, d2, gamma = ", .rs_num(cmp$gamma, "0.5"), ", it = ", .rs_num(cmp$nct_iter, "1000"),
+          ", binary.data = FALSE, test.edges = TRUE, edges = \"all\", p.adjust.methods = \"holm\")\n",
+          "nct$glstrinv.pval; nct$nwinv.pval   # global strength and structure invariance\n")
+    add("\n")
+  }
+  if (!is.null(ap$batch)) {
+    b <- ap$batch
+    add(.rs_section(nxt(), "Batch networks (one network per variable preset)"))
+    add("# presets run: ", paste(b$presets, collapse = ", "), "   |  method: ", b$method, "   |  extras: ", paste(b$extras %||% "none", collapse = ", "), "\n")
+    for (nm in names(b$preset_vars %||% list()))
+      add("preset_", make.names(nm), " <- ", .rs_vec(b$preset_vars[[nm]]), "\n")
+    add("# For each preset: df_p <- data[, preset_<name>]; then repeat the estimation call from section 'Network estimation'.\n\n")
+  }
+
+  add(.rs_section(nxt(), "Session information"))
+  add("sessionInfo()\n")
+  paste(out, collapse = "")
+}
+
