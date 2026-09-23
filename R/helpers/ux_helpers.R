@@ -113,6 +113,26 @@ slider_tip <- function(inputId, label, tooltip, ...) {
   )
 }
 
+# ── MGM unsigned-edge caveat ─────────────────────────────────────────────────
+# For a Mixed Graphical Model, edges touching a categorical variable with >2
+# levels have no defined sign (mgm returns magnitude only). Signed measures
+# (Expected Influence, bridge Expected Influence) and the positive/negative
+# edge colouring are therefore only partially meaningful for such networks.
+# Returns an alert div when the current network is an MGM that actually
+# contains such edges, otherwise NULL. `what` names the affected quantity for
+# the sentence, e.g. "Expected Influence" or "Edge colours".
+mgm_unsigned_note <- function(rv, what = "Signed measures") {
+  if (!isTRUE((rv$network_method %||% "") == "mgm")) return(NULL)
+  ec <- rv$mgm_edge_colors
+  has_unsigned <- !is.null(ec) && any(tolower(as.character(ec)) %in% c("gray", "grey", "#bfbfbf", "darkgray"))
+  if (!has_unsigned) return(NULL)
+  div(
+    class = "alert alert-info py-2 small mt-2",
+    bsicons::bs_icon("info-circle"),
+    sprintf(" This network contains edges involving a categorical variable, which have no defined sign in a mixed graphical model. %s that depend on edge sign treat those edges as positive magnitude only — interpret them with that in mind.", what)
+  )
+}
+
 # ── Step progress strip (rendered in app.R server) ────────────────────────────
 # Returns the HTML for one step pill in the progress strip.
 step_pill <- function(number, label, is_done, tab_value) {

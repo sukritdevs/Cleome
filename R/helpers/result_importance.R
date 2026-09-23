@@ -52,7 +52,95 @@
 # question, that result belongs in Tier 1/the main text regardless of this
 # file's default tier — the researcher should reorder accordingly.
 
-RESULT_IMPORTANCE <- list(
+# ── DAG main-text narrative helpers (shared by dag / dag_bic / dag_direction) ──
+#
+# All three use the SAME adjacency convention as mod_dag.R's
+# build_dag_edge_list()/build_dag_igraph(): adj[i, j] == 1 (with
+# adj[j, i] == 0) means a directed arc FROM row i TO column j. Verified
+# directly against build_dag_edge_list()'s own `from <- nodes[i]; to <-
+# nodes[j]` assignment.
+
+#' "A, B, and C" / "A and B" / "A" list joining, for naming one or more
+#' root/terminal nodes in a sentence.
+.dag_join_names <- function(x) {
+  x <- as.character(x)
+  if (length(x) == 0) return("")
+  if (length(x) == 1) return(x)
+  if (length(x) == 2) return(paste(x, collapse = " and "))
+  paste0(paste(x[-length(x)], collapse = ", "), ", and ", x[length(x)])
+}
+
+#' Root nodes (zero in-degree, i.e. nothing points TO them, but at least one
+#' edge points FROM them) and terminal nodes (zero out-degree, at least one
+#' edge points TO them) in a DAG adjacency matrix. Requiring the "at least
+#' one edge in the other direction" half excludes a fully isolated node
+#' (no edges at all) from being misreported as both root AND terminal. A
+#' node whose only edge is a PC "Undirected (ambiguous)" pair — which sets
+#' BOTH adj[i,j] and adj[j,i] to 1 — correctly ends up with in-degree >= 1
+#' AND out-degree >= 1 from that single pair, so it is never classified as
+#' either root or terminal from an edge whose direction isn't actually known.
+#'
+#' @return NULL if `adj` is missing/empty, otherwise
+#'   list(root = character vector of labels, terminal = character vector of
+#'   labels) — either may be length-0 (e.g. a DAG with no genuine sources
+#'   or sinks, which can happen in a dense/highly cyclic-looking bootstrap-
+#'   averaged network).
+.dag_root_terminal_nodes <- function(adj, labels = NULL) {
+  if (is.null(adj) || nrow(adj) == 0) return(NULL)
+  nodes <- colnames(adj) %||% rownames(adj)
+  lbl   <- labels %||% setNames(nodes, nodes)
+  adjm  <- as.matrix(adj); diag(adjm) <- 0
+  indeg  <- colSums(adjm != 0)
+  outdeg <- rowSums(adjm != 0)
+  root_idx     <- which(indeg == 0 & outdeg > 0)
+  terminal_idx <- which(outdeg == 0 & indeg > 0)
+  list(root = unname(lbl[nodes[root_idx]]), terminal = unname(lbl[nodes[terminal_idx]]))
+}
+
+#' Directed vs. undirected/ambiguous arc counts — the SAME tally
+#' mod_dag.R's finalize_dag_result() already computes for its own status
+#' banner/decision-log text (`n_directed <- sum(adj==1 & t(adj)==0)`;
+#' `n_undirected <- sum(adj==1 & t(adj)==1)/2`), duplicated here rather than
+#' shared across files since it's a two-line, no-dependency computation and
+#' this file is meant to stay independently sourceable (see its own header
+#' comment's design principles).
+.dag_arc_counts <- function(adj) {
+  if (is.null(adj) || nrow(adj) == 0) return(NULL)
+  adjm <- as.matrix(adj); diag(adjm) <- 0
+  list(n_directed = sum(adjm == 1 & t(adjm) == 0), n_undirected = sum(adjm == 1 & t(adjm) == 1) / 2)
+}
+
+#' Turns .dag_root_terminal_nodes()'s output into one sentence naming
+#' whichever of root/terminal are non-empty, following the literature's own
+#' phrasing convention (e.g. He et al., 2025: "Irritability emerges as the
+#' initial node..."; Yu et al., 2025: "...are considered outcome symptoms").
+#' Returns NULL if neither root nor terminal nodes were found (nothing to
+#' say — e.g. a very dense bootstrap-averaged DAG with no true sources/sinks).
+.dag_root_terminal_sentence <- function(rt) {
+  if (is.null(rt)) return(NULL)
+  parts <- character(0)
+  if (length(rt$root) > 0)
+    parts <- c(parts, sprintf("%s had no incoming edges and can be considered the DAG's root/upstream node%s",
+                               .dag_join_names(rt$root), if (length(rt$root) == 1) "" else "s"))
+  if (length(rt$terminal) > 0)
+    parts <- c(parts, sprintf("%s had no outgoing edges and can be considered terminal/outcome node%s",
+                               .dag_join_names(rt$terminal), if (length(rt$terminal) == 1) "" else "s"))
+  if (length(parts) == 0) return(NULL)
+  paste0(paste(parts, collapse = "; "), ".")
+}
+
+# Named RESULT_IMPORTANCE_BURGER2023 (rather than just RESULT_IMPORTANCE) so
+# it reads as ONE named profile rather than the only possible one — per
+# FUTURE_PLANS.md's "Configurable importance tiers" item, a sub-discipline or
+# specific journal may reasonably want a different tiering scheme than Burger
+# et al. (2023)'s. `RESULT_IMPORTANCE` is kept as a plain alias pointing at
+# this same list so every pre-existing reference to the old name (including
+# tests/testthat/test-result_importance.R) keeps working unchanged; new code
+# should prefer calling result_importance_for(key, overrides) with a
+# per-session override list (see rv$importance_tier_overrides, set from the
+# Step 11 "Customise importance tiers" UI in mod_reporting.R) rather than
+# editing this list directly.
+RESULT_IMPORTANCE_BURGER2023 <- list(
 
   # ── Tier 1 — main text ───────────────────────────────────────────────────
   network = list(
@@ -138,11 +226,67 @@ RESULT_IMPORTANCE <- list(
     no_precedent_note = "Pairwise edge-weight difference testing is a useful diagnostic but is not a named element of Burger et al. (2023)'s checklist or common published practice — include only if a specific edge comparison is substantively relevant."
   ),
   dag_bic = list(
-    tier = 3, main_text_stat = NULL,
+    tier = 3L,
+    main_text_stat = function(rv) {
+      adj <- rv$dag_adjacency
+      if (is.null(adj) || !isTRUE(rv$dag_hc_bootstrap)) return(NULL)
+      counts <- .dag_arc_counts(adj); rt <- .dag_root_terminal_nodes(adj, rv$dag_node_names)
+      edges  <- tryCatch(build_dag_edge_list(adj, rv$dag_node_names, arc_str = rv$dag_arc_strength,
+                                              boot_strength = rv$dag_boot_strength), error = function(e) NULL)
+      if (is.null(counts) || is.null(rt) || is.null(edges)) return(NULL)
+      n_arcs <- counts$n_directed + counts$n_undirected
+      s1 <- sprintf(
+        "The bootstrap-averaged hill-climbing DAG%s retained %d arc%s among %d nodes.",
+        if (!is.null(rv$dag_n_boot)) sprintf(" (B = %d resamples)", rv$dag_n_boot) else "",
+        n_arcs, if (n_arcs == 1) "" else "s", ncol(adj)
+      )
+      s2 <- .dag_root_terminal_sentence(rt)
+      bic_vals <- edges$BIC[!is.na(edges$BIC)]
+      s3 <- NULL
+      if (length(bic_vals) > 0) {
+        top <- edges[which.max(edges$BIC), ]
+        s3 <- sprintf(
+          paste0("Arc-strength (BIC-drop-if-removed) importance ranged from %s to %s (M = %s) across the ",
+                 "retained arcs, with %s → %s contributing most to overall model fit (BIC = %s)."),
+          apa_num(round(min(bic_vals), 2), 2), apa_num(round(max(bic_vals), 2), 2),
+          apa_num(round(mean(bic_vals), 2), 2), top$From, top$To, apa_num(round(top$BIC, 2), 2)
+        )
+      }
+      paste(c(s1, s2, s3), collapse = " ")
+    },
     no_precedent_note = "Directed-graph (DAG) estimation from cross-sectional data is exploratory; Ryan, Bringmann & Schuurman (2022) caution against causal interpretation without longitudinal/experimental data, so this is not standard main-text or even supplementary material unless the DAG is a stated, secondary/exploratory aim of the study."
   ),
   dag_direction = list(
-    tier = 3, main_text_stat = NULL,
+    tier = 3L,
+    main_text_stat = function(rv) {
+      adj <- rv$dag_adjacency
+      if (is.null(adj) || !isTRUE(rv$dag_hc_bootstrap)) return(NULL)
+      counts <- .dag_arc_counts(adj); rt <- .dag_root_terminal_nodes(adj, rv$dag_node_names)
+      edges  <- tryCatch(build_dag_edge_list(adj, rv$dag_node_names, arc_str = rv$dag_arc_strength,
+                                              boot_strength = rv$dag_boot_strength), error = function(e) NULL)
+      if (is.null(counts) || is.null(rt) || is.null(edges)) return(NULL)
+      n_arcs <- counts$n_directed + counts$n_undirected
+      s1 <- sprintf(
+        "The bootstrap-averaged hill-climbing DAG%s retained %d arc%s among %d nodes.",
+        if (!is.null(rv$dag_n_boot)) sprintf(" (B = %d resamples)", rv$dag_n_boot) else "",
+        n_arcs, if (n_arcs == 1) "" else "s", ncol(adj)
+      )
+      s2 <- .dag_root_terminal_sentence(rt)
+      dirp_vals <- edges[["Directional Probability"]][!is.na(edges[["Directional Probability"]])]
+      s3 <- NULL
+      if (length(dirp_vals) > 0) {
+        top <- edges[which.max(edges[["Directional Probability"]]), ]
+        s3 <- sprintf(
+          paste0("Bootstrap-estimated directional probabilities for the retained arcs ranged from %s%% to ",
+                 "%s%% (M = %s%%), with the direction of %s → %s most strongly supported (%s%% of ",
+                 "bootstrap resamples)."),
+          apa_num(round(min(dirp_vals) * 100, 1), 1), apa_num(round(max(dirp_vals) * 100, 1), 1),
+          apa_num(round(mean(dirp_vals) * 100, 1), 1), top$From, top$To,
+          apa_num(round(top[["Directional Probability"]] * 100, 1), 1)
+        )
+      }
+      paste(c(s1, s2, s3), collapse = " ")
+    },
     no_precedent_note = "See the Arc Importance (BIC) figure's note — the same causal-interpretation caveat applies to the directional-probability figure."
   ),
   dag = list(

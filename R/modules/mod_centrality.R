@@ -460,7 +460,7 @@ centralityServer <- function(id, rv) {
         div(class = "alert alert-info d-flex gap-2 align-items-start py-2 mb-2",
             tags$i(class = "bi bi-info-circle-fill mt-1"),
             tags$small(tags$b("Tip: "),
-                       "Run Bootstrap Stability (Step 5) before interpreting rankings."))
+                       "Run Bootstrap Stability before interpreting rankings."))
       } else {
         div(
           class = "alert alert-secondary d-flex gap-2 align-items-start py-2 mb-2",
@@ -476,7 +476,8 @@ centralityServer <- function(id, rv) {
 
       tagList(
         if (stale) stale_banner("Centrality results") else NULL,
-        cs_block
+        cs_block,
+        mgm_unsigned_note(rv, "Expected Influence (1-step and 2-step)")
       )
     })
 

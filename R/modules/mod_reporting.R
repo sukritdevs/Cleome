@@ -40,8 +40,15 @@ methods_estimation_sentence <- function(rv) {
       "only when both nodewise regressions agreed on its presence."
     ),
     mgm = paste0(
-      "Networks were estimated using a mixed graphical model (Haslbeck & Waldorp, 2020) to ",
-      "accommodate variables of mixed measurement levels within a unified framework."
+      "Networks were estimated using a mixed graphical model (MGM; Haslbeck & Waldorp, 2020) to ",
+      "accommodate variables of mixed measurement levels within a unified framework. Nodewise ",
+      "regularised regressions of order k = ", p$mgm_k %||% 2, " were combined with the ",
+      p$mgm_rule %||% "AND", " rule",
+      if (identical(p$mgm_criterion %||% "EBIC", "EBIC"))
+        paste0(", with the LASSO penalty selected by EBIC (γ = ", p$mgm_tuning %||% 0.25, ")")
+      else ", with the LASSO penalty selected by 10-fold cross-validation",
+      ". Edges involving a categorical variable are reported as absolute weights, as their ",
+      "sign is not defined in this framework."
     ),
     bggm = paste0(
       "Networks were estimated using a Bayesian Gaussian Graphical Model (Williams et al., 2020) ",
@@ -584,28 +591,49 @@ reportingServer <- function(id, rv) {
             icon("info-circle"),
             " This report compiles your methods paragraph, all tables, and
              stability results into a single self-contained HTML document
-             (viewable in any browser). It does not require any extra software
-             to open. For a Word (.docx) document formatted with APA-style
-             tables — suitable for pasting into a manuscript — use the ",
+             (viewable in any browser) or a PDF. Both require no extra
+             software to open once downloaded — the PDF option does need a
+             browser (Chrome, Edge, or Chromium) already installed on ",
+            tags$em("this"), " computer to generate it, since that's how the
+             PDF gets built; if that's not available, the HTML version
+             always works, and can itself be printed to PDF from any
+             browser's own Print dialog. For a Word (.docx) document
+             formatted with APA-style tables — suitable for pasting into a
+             manuscript — use the ",
             tags$b("Download APA-Ready Word Report"), " button below instead."
           ),
           checkboxGroupInput(
             ns("report_sections"),
             "Include in report:",
-            choices = c(
-              "Methods paragraph"         = "methods",
-              "Network summary statistics" = "summary",
-              "Centrality table"          = "centrality",
-              "Bootstrap stability"       = "stability",
-              "Community membership"      = "communities",
-              "Bridge centrality"         = "bridge"
-            ),
-            selected = c("methods", "summary", "centrality", "stability")
+            choices  = REPORT_SECTION_CHOICES,
+            selected = unname(REPORT_SECTION_CHOICES)
+          ),
+          tags$details(
+            class = "mb-3",
+            tags$summary(class = "small text-muted", style = "cursor:pointer;",
+                         "Customise importance tiers for the Word (.docx) export"),
+            div(class = "border rounded p-3 mt-2",
+                tags$p(class = "small text-muted",
+                       "The Word report sorts results into Main Text / Supplementary Materials / Other, ",
+                       "following Burger et al. (2023)'s reporting-standards conventions by default. If bridge ",
+                       "centrality, network comparison, or another result is your study's specific research ",
+                       "question, reclassify it here — your choice is remembered for this session only."),
+                uiOutput(ns("tier_override_ui"))
+            )
           ),
           div(
             class = "d-flex gap-2 flex-wrap",
             downloadButton(ns("dl_full_report"), "Generate Full Report (HTML)",
                            class = "btn-outline-primary", icon = icon("file-code")),
+            if (requireNamespace("pagedown", quietly = TRUE)) {
+              downloadButton(ns("dl_full_report_pdf"), "Generate Full Report (PDF)",
+                             class = "btn-outline-primary", icon = icon("file-pdf"))
+            } else {
+              div(class = "alert alert-warning small mb-0 py-2 px-3",
+                  icon("exclamation-triangle"),
+                  " PDF export unavailable — the ", tags$code("pagedown"),
+                  " package is not installed.")
+            },
             if (requireNamespace("officer", quietly = TRUE)) {
               downloadButton(ns("dl_apa_docx"), "Download APA-Ready Word Report (.docx)",
                              class = "btn-primary", icon = icon("file-word"))

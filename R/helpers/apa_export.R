@@ -617,7 +617,21 @@ build_apa_report_docx <- function(rv) {
   cs_df    <- build_stability_cs_apa_df(rv$cs_coefficients)
   comm_df  <- build_community_apa_df(rv$community_membership, rv$community_labels, rv$node_names)
   bridge_df <- build_bridge_apa_df(rv$bridge_result, rv$node_names)
-  pred_df  <- build_predictability_apa_df(rv$r2_values)
+  pred_df  <- build_predictability_apa_df(relabel_named_vector(rv$r2_values, node_label_map(rv)))
+  # Arc list (From/To/Type/BIC/Directional Probability) — reuses mod_dag.R's
+  # own edge-list builder (the same data driving the DAG figures' edge
+  # widths) so the table and the narrative sentences added in
+  # result_importance.R's dag/dag_bic/dag_direction entries are always
+  # describing the exact same arcs. TABLE_AVAILABLE$dag already existed in
+  # download_naming.R (for numbering purposes) before this table itself
+  # existed — a table_defs entry was the missing half.
+  dag_df <- if (!is.null(rv$dag_adjacency)) {
+    tryCatch(
+      build_dag_edge_list(rv$dag_adjacency, rv$dag_node_names,
+                           arc_str = rv$dag_arc_strength, boot_strength = rv$dag_boot_strength),
+      error = function(e) NULL
+    )
+  } else NULL
 
   cen_df_fmt <- NULL
   if (!is.null(cen_df)) {
@@ -630,7 +644,14 @@ build_apa_report_docx <- function(rv) {
   # SAME key-order as download_naming.R's TABLE_KEYS.
   table_defs <- list(
     weight_matrix = list(title = "Edge Weight Matrix", df = wm_df, note = paste0(
-      "Values are edge weights (partial correlations / regularised weights) from the estimated ",
+      "Values are edge weights (",
+      switch(rv$estimation_params$method %||% "",
+        mgm   = "mixed graphical model pairwise weights; edges involving a categorical variable are unsigned",
+        ising = "Ising model edge parameters",
+        pcor  = "partial correlations",
+        cor   = "zero-order correlations",
+        "partial correlations / regularised weights"),
+      ") from the estimated ",
       "network, shown without a leading zero as they are bounded to |1| (APA numerals convention). ",
       "Only the lower triangle is shown, following convention for symmetric matrices; the diagonal ",
       "and upper triangle are left blank.")),
@@ -645,7 +666,13 @@ build_apa_report_docx <- function(rv) {
     bridge = list(title = "Bridge Centrality Indices", df = bridge_df, note =
       "Bridge indices quantify each node's connectivity to communities other than its own (Jones et al., 2019). See Method for scaling and community definitions used."),
     predictability = list(title = "Node Predictability (R²)", df = pred_df, note =
-      "R² is the proportion of each node's variance explained by its neighbours in the network, shown without a leading zero as it is bounded to [0, 1]. Values > .30 indicate a well-connected network; values < .10 suggest sparse connections or measurement issues (Haslbeck & Fried, 2017).")
+      "R² is the proportion of each node's variance explained by its neighbours in the network, shown without a leading zero as it is bounded to [0, 1]. Values > .30 indicate a well-connected network; values < .10 suggest sparse connections or measurement issues (Haslbeck & Fried, 2017)."),
+    dag = list(title = "Directed Acyclic Graph — Arc List", df = dag_df, note = paste0(
+      "\"Type\" distinguishes fully directed arcs from PC-algorithm edges whose direction could not be ",
+      "determined (\"Undirected (ambiguous)\"). BIC = the model-fit contribution of removing that arc ",
+      "(bootstrap-averaged hill-climbing only); Directional Probability = the proportion of bootstrap ",
+      "resamples supporting the direction shown (bootstrap-averaged hill-climbing only) — both are blank ",
+      "for PC-algorithm results and single hill-climbing fits, which have no bootstrap basis for either value."))
   )
   table_defs <- Filter(function(td) !is.null(td$df), table_defs)
 
@@ -695,6 +722,50 @@ build_apa_report_docx <- function(rv) {
       )
     }
 
+    # Shared by the Tier-1 and Tier-3 loops below: inserts the item's
+    # main-text narrative sentence if result_importance_for(key)$main_text_stat
+    # is non-NULL and returns a non-NULL string. Previously only the Tier-1
+    # loop checked main_text_stat at all — Tier-3 (including every DAG
+    # result) always fell straight to table/figure, so DAG results never
+    # got generated prose even after main_text_stat functions were added
+    # for them.
+    #
+    # `always_render_detail` controls what happens to the table/figure once
+    # a narrative sentence WAS written:
+    #   - FALSE (Tier-1's behaviour, unchanged from before this helper was
+    #     extracted): table/figure render ONLY if no sentence was written.
+    #     Safe there because Section 2 (Supplementary Materials) separately
+    #     re-renders the full table/figure for every Tier-1 item that has a
+    #     main_text_stat (see `supp_keys <- ... | (tiers == 1 & has_stat)`
+    #     below) — the detail isn't lost, just relocated out of Main Text.
+    #   - TRUE (Tier-3's behaviour): table/figure ALWAYS render in addition
+    #     to the sentence. Tier-3 ("Other Results") has no equivalent
+    #     second section to relocate detail into, so for a DAG result,
+    #     always rendering the actual DAG figure/arc-list table alongside
+    #     the new narrative sentence is what stops the figure from
+    #     silently disappearing from the report the moment a sentence can
+    #     be generated — confirmed by an end-to-end docx-generation test
+    #     that caught this exact regression before always_render_detail
+    #     was added.
+    render_main_text_or_fallback <- function(key, overrides, always_render_detail = FALSE) {
+      stat_fn <- result_importance_for(key, overrides)$main_text_stat
+      wrote_stat <- FALSE
+      if (!is.null(stat_fn)) {
+        stat_txt <- tryCatch(stat_fn(rv), error = function(e) NULL)
+        if (!is.null(stat_txt)) { doc <<- .apa_par(doc, stat_txt); wrote_stat <- TRUE }
+      }
+      if (!wrote_stat || always_render_detail) {
+        render_table(key)
+        render_figure(key)
+      }
+      invisible(wrote_stat)
+    }
+
+    # rv$importance_tier_overrides (set from Step 11's "Customise importance
+    # tiers" UI) lets a user reclassify any key against a different
+    # sub-discipline/journal convention than the Burger et al. (2023) default
+    # baked into RESULT_IMPORTANCE_BURGER2023 — see result_importance_for().
+    importance_overrides <- rv$importance_tier_overrides %||% list()
     all_keys <- union(names(table_defs), names(fig_by_key))
     # as.integer() below: result_importance_for()$tier values (and the 3L
     # fallback) are correct in VALUE but RESULT_IMPORTANCE_BURGER2023's own
@@ -719,14 +790,7 @@ build_apa_report_docx <- function(rv) {
       tier1_order <- c("network", "centrality", "weight_matrix", "edge_accuracy", "stability", "predictability")
       for (key in tier1_order) {
         if (!(key %in% tier1_keys)) next
-        stat_fn <- result_importance_for(key)$main_text_stat
-        if (!is.null(stat_fn)) {
-          stat_txt <- tryCatch(stat_fn(rv), error = function(e) NULL)
-          if (!is.null(stat_txt)) doc <- .apa_par(doc, stat_txt)
-        } else {
-          render_table(key)
-          render_figure(key)
-        }
+        render_main_text_or_fallback(key, importance_overrides)
       }
       doc <- .apa_spacer(doc)
     }
@@ -765,10 +829,9 @@ build_apa_report_docx <- function(rv) {
       ))
       for (key in c("edge_difference", "dag_bic", "dag_direction", "dag")) {
         if (!(key %in% other_keys)) next
-        precedent_note <- result_importance_for(key)$no_precedent_note
+        precedent_note <- result_importance_for(key, importance_overrides)$no_precedent_note
         if (!is.null(precedent_note)) doc <- .apa_note_par(doc, precedent_note)
-        render_table(key)
-        render_figure(key)
+        render_main_text_or_fallback(key, importance_overrides, always_render_detail = TRUE)
       }
       doc <- .apa_spacer(doc)
     }

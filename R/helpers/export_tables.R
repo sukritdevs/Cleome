@@ -35,6 +35,21 @@ EXPORT_TABLE_SPECS <- list(
       wm <- as.data.frame(rv$weight_matrix); lab <- .et_labels(rv, colnames(wm))
       cbind(Node = lab, setNames(wm, lab), row.names = NULL)
     }),
+  node_summary = list(
+    label = "Node summary", group = "Network", needs = "Estimate a network first.",
+    description = "One row per node: label, group, type, degree, strength, expected influence, community and predictability.",
+    available = function(rv) !is.null(rv$weight_matrix),
+    build = function(rv) {
+      wm <- rv$weight_matrix; raw <- colnames(wm); nz <- wm != 0 & !is.na(wm); diag(nz) <- FALSE
+      df <- data.frame(Variable = raw, Label = .et_labels(rv, raw),
+                       Group = vapply(raw, function(v) rv$var_manifest[[v]]$group %||% "", ""),
+                       Type = vapply(raw, function(v) rv$var_manifest[[v]]$type %||% "", ""),
+                       Degree = rowSums(nz), Strength = rowSums(abs(wm)), Expected_influence = rowSums(wm), row.names = NULL, stringsAsFactors = FALSE)
+      if (!is.null(rv$community_membership) && length(rv$community_membership) == length(raw))
+        df$Community <- rv$community_labels[rv$community_membership]
+      if (!is.null(rv$r2_values)) df$R2 <- unname(rv$r2_values[raw])
+      df
+    }),
   communities = list(
     label = "Community membership", group = "Network", needs = "Detect or define communities first.",
     description = "Which community every variable belongs to.",
