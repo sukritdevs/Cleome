@@ -2,12 +2,59 @@
 # Supports: within-dataset group split (2 groups) · multi-group (N groups) ·
 #           cross-dataset · sub-network (variable subsets)
 
+# ── k-group NCT extension ─────────────────────────────────────────────────────
+# NetworkComparisonTest::NCT() itself is inherently pairwise (van Borkulo et
+# al., 2022) — there is no established "k-group NCT". What was actually
+# missing per FUTURE_PLANS.md ("a k-group extension (with appropriate
+# multiple-comparison correction) would remove the need to run several
+# pairwise comparisons manually") was running NCT once for every pair of
+# groups AND correcting across that whole family of tests, rather than the
+# user re-running the 2-group "within" mode C(k,2) times by hand and eyeballing
+# significance at the uncorrected alpha = .05 level each time.
+#
+# Pulled out as a pure formatting/correction function (top-level, no Shiny or
+# NetworkComparisonTest dependency) so it's directly testable: the caller runs
+# NCT() once per pair (that part genuinely needs the optional
+# NetworkComparisonTest package and is done in comparisonServer() below) and
+# passes the raw per-pair statistics in here for Holm correction + tabulation.
+#'
+#' @param group1, group2 Character vectors (same length, one entry per pair)
+#'   naming each pair's two groups.
+#' @param glstrinv_real, glstrinv_pval  Numeric vectors: each pair's observed
+#'   global strength difference / raw (uncorrected) p-value.
+#' @param nwinv_real, nwinv_pval        Same, for network structure invariance.
+#' @return A data.frame with one row per pair, both test families' raw AND
+#'   Holm-corrected (across ALL pairs tested, i.e. the whole family) p-values,
+#'   or NULL if no pairs were supplied.
+build_pairwise_nct_summary <- function(group1, group2,
+                                        glstrinv_real, glstrinv_pval,
+                                        nwinv_real, nwinv_pval) {
+  n <- length(group1)
+  if (n == 0) return(NULL)
+  stopifnot(
+    length(group2) == n, length(glstrinv_real) == n, length(glstrinv_pval) == n,
+    length(nwinv_real) == n, length(nwinv_pval) == n
+  )
+
+  data.frame(
+    Group_1                  = group1,
+    Group_2                  = group2,
+    Global_Strength_Diff     = round(glstrinv_real, 4),
+    Global_Strength_p        = round(glstrinv_pval, 4),
+    Global_Strength_p_Holm   = round(stats::p.adjust(glstrinv_pval, method = "holm"), 4),
+    Network_Structure_Diff   = round(nwinv_real, 4),
+    Network_Structure_p      = round(nwinv_pval, 4),
+    Network_Structure_p_Holm = round(stats::p.adjust(nwinv_pval, method = "holm"), 4),
+    stringsAsFactors = FALSE
+  )
+}
+
 # ── UI ────────────────────────────────────────────────────────────────────────
 
 comparisonUI <- function(id) {
   ns <- NS(id)
   tagList(
-    h4("Step 10 — Network Comparison", class = "mb-3"),
+    page_header("comparison"),
     uiOutput(ns("gate_msg")),
     uiOutput(ns("comparison_ui"))
   )

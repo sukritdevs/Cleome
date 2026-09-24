@@ -1,4 +1,23 @@
 
+# Regex families for dynamically generated IDs and repeated download buttons.
+TOOLTIP_PATTERNS <- list(
+  list(pattern = "^dl_.*_png_?300$|^dl_.*_png$", text = "Download this figure as a PNG image."),
+  list(pattern = "^dl_.*_svg$",   text = "Download this figure as SVG, a scalable vector format."),
+  list(pattern = "^dl_.*_pdf$",   text = "Download as PDF."),
+  list(pattern = "^dl_.*_csv$",   text = "Download this table as CSV (opens in Excel)."),
+  list(pattern = "^dl_.*_xlsx$",  text = "Download this table as an Excel file."),
+  list(pattern = "^dl_.*_latex$", text = "Download this table as LaTeX."),
+  list(pattern = "^dl_.*_zip$",   text = "Download as a ZIP archive."),
+  list(pattern = "_(colou?r|col)$", text = "Pick a colour."),
+  list(pattern = "(text|font|label)_?(size)?$", text = "Font size."),
+  list(pattern = "_?(point|dot)_size$", text = "Size of the dots."),
+  list(pattern = "_line_width$", text = "Thickness of the lines."),
+  list(pattern = "^include_|^inc_", text = "Include this variable in the network."),
+  list(pattern = "^type_|_type$", text = "Variable type: continuous, ordinal, binary or categorical. Determines which correlations and models are appropriate."),
+  list(pattern = "^grp_|^group_|_group$", text = "Group this variable belongs to (used to colour nodes and seed communities)."),
+  list(pattern = "^name_|_name$|^label_", text = "Short display name shown in plots.")
+)
+
 
 # Inner tabs (navset_card_tab), matched by visible tab text.
 TAB_TIPS <- c(

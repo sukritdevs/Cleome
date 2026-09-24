@@ -1,3 +1,25 @@
+# Golden-file regression tests for R/helpers/apa_export.R.
+#
+# These lock down the exact strings/data.frames the APA Word (.docx) export
+# produces from its table/text "builder" functions, so a future refactor that
+# silently changes rounding, column names, leading-zero conventions, or
+# sentence wording gets caught immediately rather than only being noticed by
+# eyeballing a rendered .docx. officer/flextable (needed to actually assemble
+# and print the .docx itself, build_apa_report_docx()) are NOT required for
+# any test below - every function tested here returns a plain data.frame,
+# character vector, or string, entirely independent of officer/flextable.
+
+# ── Numeral formatting (APA 7, Section 6.36) ──────────────────────────────────
+
+test_that("apa_num_noz() drops the leading zero for |x| <= 1, keeps it otherwise", {
+  expect_equal(apa_num_noz(0.45), ".45")
+  expect_equal(apa_num_noz(-0.45), "-.45")
+  expect_equal(apa_num_noz(0), ".00")
+  expect_equal(apa_num_noz(1), "1.00")
+  expect_equal(apa_num_noz(-1), "-1.00")
+  expect_equal(apa_num_noz(NA), "")
+  expect_equal(apa_num_noz(0.3, digits = 3), ".300")
+})
 
 test_that("apa_num() always keeps the leading zero", {
   expect_equal(apa_num(0.45), "0.45")

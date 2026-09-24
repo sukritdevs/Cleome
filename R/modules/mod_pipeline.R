@@ -73,7 +73,88 @@ pipelineServer <- function(id, rv, root) {
       status = list(), note = list(), phase = "idle", token = 0L,
       step_t0 = NULL, run_t0 = NULL, base = NULL
     )
+
+    observeEvent(input$start, {
+      sel <- input$steps
+      if (length(sel) == 0) {
+        showNotification("Tick at least one analysis.", type = "warning"); return()
+      }
+      removeModal()
+      keys <- names(PIPELINE_STEPS)[names(PIPELINE_STEPS) %in% sel]   # canonical order
+      pl$queue    <- keys
+      pl$status   <- setNames(as.list(rep("pending", length(keys))), keys)
+      pl$note     <- setNames(as.list(rep("", length(keys))), keys)
+      pl$idx      <- 1L
+      pl$phase    <- "start"
+      pl$running  <- TRUE
+      pl$finished <- FALSE
+      pl$run_t0   <- Sys.time()
+    })
+
+    set_status <- function(key, status, note = "") {
+      s <- pl$status; s[[key]] <- status; pl$status <- s
+      n <- pl$note;   n[[key]] <- note;   pl$note   <- n
+    }
     finish <- function() { pl$running <- FALSE; pl$finished <- TRUE; pl$phase <- "idle" }
+    next_step <- function() { pl$idx <- pl$idx + 1L; pl$phase <- "start" }
+
+    # ── State machine, ticked twice a second while running ───────────────────
+    observe({
+      req(pl$running)
+      invalidateLater(500)
+      isolate({
+        if (pl$idx > length(pl$queue)) { finish(); return() }
+        key  <- pl$queue[[pl$idx]]
+        step <- PIPELINE_STEPS[[key]]
+
+        if (pl$phase == "start") {
+          if (!pipeline_prereq_ok(rv, step$needs)) {
+            set_status(key, "skipped", "needs an earlier result")
+            next_step(); return()
+          }
+          if (!is.null(step$skip_if) && isTRUE(step$skip_if(rv))) {
+            set_status(key, "skipped", step$skip_msg %||% "not applicable")
+            next_step(); return()
+          }
+          pl$base <- if (!is.null(step$base)) step$base(rv) else NULL
+          step$prep(rv)
+          set_status(key, "running")
+          pl$token   <- pl$token + 1L
+          pl$step_t0 <- Sys.time()
+          bslib::nav_select("main_nav", step$page, session = root)
+          root$sendCustomMessage("cl_active_page", step$page)
+          root$sendCustomMessage("cl_click_when_ready",
+                                 list(id = step$btn, token = pl$token, timeout = 10000, settle = 900))
+          pl$phase <- "clicking"
+          return()
+        }
+
+        if (pl$phase == "waiting") {
+          if (isTRUE(step$done(rv, pl$base))) {
+            set_status(key, "ok",
+                       sprintf("%.0fs", as.numeric(difftime(Sys.time(), pl$step_t0, units = "secs"))))
+            next_step(); return()
+          }
+          if (as.numeric(difftime(Sys.time(), pl$step_t0, units = "secs")) > step$timeout) {
+            set_status(key, "failed", "timed out — check the page for an error message")
+            if (key == "estimate") { finish() } else next_step()
+          }
+        }
+      })
+    })
+
+    observeEvent(root$input$cl_click_ack, {
+      ack <- root$input$cl_click_ack
+      if (!isTRUE(pl$running) || pl$phase != "clicking") return()
+      if (!identical(as.integer(ack$token), as.integer(pl$token))) return()
+      key <- pl$queue[[pl$idx]]
+      if (isTRUE(ack$ok)) {
+        pl$phase <- "waiting"
+      } else {
+        set_status(key, "failed", "could not find the Run button (is a required setting missing?)")
+        if (key == "estimate") finish() else next_step()
+      }
+    })
     observeEvent(input$dismiss, { pl$finished <- FALSE; pl$queue <- character(0) })
 
     list(running = reactive(pl$running))

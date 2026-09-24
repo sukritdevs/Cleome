@@ -327,6 +327,7 @@ server <- function(input, output, session) {
   comparisonServer(    "comp",    rv)
   reportingServer(     "rep",     rv)
   decisionlogServer(   "decisionlog", rv)
+  pipelineServer(      "pipeline", rv, root = session)
 }
 
 shinyApp(ui = ui, server = server)
