@@ -31,25 +31,54 @@ shiny::runApp("app.R")
 
 ## What the app does, end to end
 
-The workflow is organised as eleven numbered steps plus four supporting tabs, all reachable from the top navbar:
+### The app shell
 
-1. **Import** — load a dataset (CSV/XLSX/SPSS/etc. via `rio`), classify each variable's type (continuous/ordinal/binary), define analysis groups, and optionally handle missing data (pairwise deletion or multiple imputation via `mice`).
-2. **Diagnostics** — per-variable distribution checks (skewness, kurtosis, Shapiro-Wilk/Kolmogorov-Smirnov/Anderson-Darling normality tests) plus a redundancy check (`networktools::goldbricker`), with a one-screen summary table across *all* variables at once.
-3. **Estimate** — fit the regularised or non-regularised network (`bootnet`/`qgraph::EBICglasso`/Ising/mixed-graphical-model methods, depending on variable types).
-4. **Visualise** — publication-style static network plots with full control over layout, node/edge colour and sizing, thresholding, and community shading.
-5. **Stability** — bootstrap edge-weight accuracy (`bootnet::bootnet(type="nonparametric")`) and centrality stability (`type="case"`, CS-coefficients), with APA-style summary reporting.
-6. **Centrality** — Strength/Closeness/Betweenness/Expected Influence (1-step and 2-step), raw and z-standardised, with ladder plots.
-7. **Communities** — community detection (walktrap, spinglass, Louvain, Leiden if installed, EGA, or manual/theory-driven assignment) with a bulk multi-variable assignment widget.
-8. **Bridge** — bridge centrality / bridge Expected Influence between communities (`networktools::bridge`).
-9. **Predict** — node-level predictability (R², via `mgm`).
-10. **Compare** — two-group Network Comparison Test (`NetworkComparisonTest`, optional package), plus bridge- and standard-centrality group comparisons with bootstrap-based diagnostics when a comparison fails to converge.
-11. **Report** — assembles everything computed so far into a fully-formatted APA 7 Word document (`officer`/`flextable`), a standalone figure/table bundle, and an HTML dashboard.
+Navigation is a left sidebar grouped by intent (**Data** · **Network** · **Analyse** · **More models** · **Compare & Report** · **Learn**), plus a **Home** page with example datasets, goal cards and live workflow progress. Each sidebar entry has a status dot: grey ring = not started, blue = ready, **green = done**, amber = out of date, dashed = needs an earlier step. A page turns green when its result exists (network estimated, centrality computed, ...) or, for review-only pages such as Check Data, once you have opened it. A context bar above every page shows the loaded dataset, the fitted network and the CS-coefficient.
 
-Supporting tabs:
-- **DAG (Directed)** — an alternative, parallel causal-structure analysis via `bnlearn` (PC algorithm or hill-climbing, including the bootstrap-averaged hill-climbing procedure from Ganai et al., 2025). Distinct from the main `network_object`/`weight_matrix` pipeline and not consumed by Steps 4-9.
-- **Batch Networks** — runs the same method/settings across multiple variable-preset subsets in one pass, including a "Full Analysis" mode that layers stability, centrality, bridge, and NCT on top of each preset's network.
-- **Decision Log** — an auto-populated, timestamped trail of every methodological choice made in the session (missing-data method, estimation method, centrality-scaling choice, bootstrap seed, etc.), each with a citation, plus a compliance checklist against published reporting standards.
-- **Glossary** / **References** — plain-language definitions and a consolidated, DOI-linked bibliography for every statistical concept and package the app uses.
+- **Run standard analysis** (Home / top bar) runs Estimate → Centrality → Communities → Bridge → Predictability (optionally the bootstrap steps) in one click (`R/modules/mod_pipeline.R`).
+- **Tooltips**: every input, button, download link and inner tab has a plain-language tooltip (`R/helpers/tooltips.R`, `www/js/tooltips.js`); claims that rest on literature carry a hyperlinked citation popover. A unit test fails when a control is added without a tooltip.
+- **Explanations live in the page**, not in accordion boxes: each analysis has a short "About" text, a "How it is interpreted / reported" block (`interpret_note()`, based on the reporting guidance in Burger et al., 2023 and Epskamp et al., 2018) and a linked reference list.
+- **Ctrl/Cmd + K** jumps to any page; **Ctrl/Cmd + S** saves the project. Light and dark themes follow the OS by default and can be toggled in the sidebar.
+- Page ids are stable (`import`, `estimation`, `visualize`, ...); the sidebar and its order live in `R/helpers/nav_config.R`.
+
+### Saving and loading projects
+
+Everything you have imported, set up and computed can be kept in three ways:
+
+1. **Autosave** — a private per-browser copy is kept every few minutes and offered again on the next launch.
+2. **Projects (in the app's own folder)** — the **Projects** / **Save** buttons store named projects under `tools::R_user_dir("Cleome", "data")` on the computer running the app (the Projects window shows the exact folder).
+3. **Project files** — in the Projects window, **Download current project (.cleome)** saves a single file you can back up, move to another computer or share; **Open a project file…** loads it again. Each stored project also has a **File** button to download it.
+
+Variable setup (types, groups, labels, inclusion) and manual community assignment are applied automatically as you edit — there is no separate save step for them.
+
+### The analysis pages
+
+1. **Import** — load a dataset (CSV/XLSX/SPSS/Stata/RDS via `rio`), set each variable's type, group, label and inclusion, and choose how to handle missing data. Named variable presets can be saved for Batch and Compare.
+2. **Check Data** — per-variable distribution checks, a step-through variable viewer (arrow buttons / arrow keys), redundancy check (`networktools::goldbricker`) and a summary table.
+3. **Power & Sample Size** — N:p heuristics and a simulation-based check (`powerly`) with cited guidance on performance measures.
+4. **Estimate** — EBICglasso, unregularised partial correlations, Ising, MGM, correlation and BGGM networks.
+5. **Visualise** — publication-style network plots with full styling control.
+6. **Stability** — bootstrapped edge accuracy and case-dropping centrality stability (CS-coefficients), with publication-ready APA tables (click-to-copy) and a plain publication-style HTML report.
+7. **Centrality** — strength, betweenness, closeness, expected influence (1- and 2-step); raw values are the default view and standardised scores are optional, following the recommendation to report raw centrality alongside z-scores (Burger et al., 2023).
+8. **Communities** — walktrap, spinglass, Louvain, Leiden, Infomap, EGA or manual assignment; "Create a new community" is a separate, explicit panel.
+9. **Bridge** — bridge centrality (`networktools::bridge`), exportable as CSV/Excel/LaTeX.
+10. **Predictability** — node R² via `mgm`, shown with the node labels you chose.
+11. **Directed (DAG)** — `bnlearn` hill-climbing (single or bootstrap-averaged) and PC (`pcalg`), with node-structure table and comparison to the undirected network.
+12. **Moderated Networks** — `mgm` moderated network models (networks conditioned on −1 SD / mean / +1 SD of a moderator).
+13. **Relative Importance** — LMG-based directed-strength networks with the same plot options as the other network pages.
+14. **Batch** — one network per saved variable preset, with optional centrality (any measure, raw or z), bridge, predictability, stability, a full DAG option set and NCT (split by a data column or random split-half), each with the same options as the single-analysis pages.
+15. **Compare Groups (NCT)** — Network Comparison Test for a two-group split, a **random split-half** (replicability check, with a notice about its limited use), all-pairs multi-group, cross-dataset and sub-network comparisons, plus bridge/standard centrality comparisons.
+16. **Report & Export** — methods paragraph draft, dynamic R replication script, export tables, full HTML/PDF/Word reports, the download-everything zip and the reproducibility bundle (see below).
+17. **Decision Log** — three tabs: Decision Flow Chart, Reporting-Standards Compliance, Decision Log.
+18. **Glossary** / **References** — plain-language definitions and a DOI-linked bibliography.
+
+### Reporting and export (Report & Export)
+
+- **Methods paragraph** — assembled section by section from what was actually run (`R/helpers/methods_text.R`: sample and variables, missing data, estimation, visualisation, centrality, communities, bridge, predictability, stability, DAG, comparison, moderation, software), with hyperlinked citations and a reference list.
+- **R replication script** — `build_replication_script(rv)` (`R/helpers/replication_script.R`). Each page records its exact settings with `record_analysis(rv, key, params)` into `rv$analysis_params`; the script includes only analyses that were run, with the same values as the UI, including plot and DAG options.
+- **Export tables** — every table is defined once in `EXPORT_TABLE_SPECS` (`R/helpers/export_tables.R`) and offered as CSV, Excel and LaTeX: variable setup, descriptives, weight matrix, edge list, node summary, centrality, communities, bridge, predictability, edge accuracy (+ summary), CS-coefficients, DAG edges and node structure, moderated edge changes, relative importance, NCT results, batch summary and the decision log.
+- **Full analysis report** — a structured HTML report (and PDF via `pagedown`) built by `build_full_report_html()` (`R/helpers/full_report.R`) with the methods text, APA-style tables, embedded figures and references; section selection is driven by `REPORT_SECTION_CHOICES`.
+- **Download all (.zip)** — figures, every available table, reports, replication script, session info and a README. The **Reproducibility bundle** additionally contains the session `.rds`.
 
 ## Architecture
 
@@ -166,9 +195,9 @@ Figure/table numbering in the docx is looked up via the same `fig_number_for_key
 - The Decision Log's Expected-Influence-scaling compliance check reads log entries written only at compute-button-click time; toggling the raw/z/both display afterward without recomputing left the log stale. Fixed by adding a dedicated `observeEvent` on the display toggle itself. Generalise this: any log/report that summarises "what the user viewed" must be re-triggered by every input that changes what's viewed, not just the compute button.
 - The APA report's DAG section and the network/DAG plot download paths originally called their plotting functions with hardcoded defaults instead of the user's live styling choices, because those choices existed only as private `input$...` values inside their own module. This is the motivating case for the "display-settings mirroring" pattern described above.
 
-## Running / development notes
+## Testing and development
 
-- No compilation or bundling step — edit an `R/modules/*.R` file and restart the app (`shiny::runApp("app.R")`) to see changes.
-- There is no automated test suite; validation is manual (run the app, exercise the relevant step, inspect the output/exported files). When changing shared helpers (`download_naming.R`, `result_importance.R`, `apa_export.R`, `network_estimation_core.R`), check every module that sources them, since they're relied upon app-wide.
-- An `.RData`/`.Rhistory` pair and a couple of stray images/`plan.txt` exist at the project root from earlier interactive sessions; they are not part of the app's runtime and can be ignored or removed.
-- See `FUTURE_PLANS.md` for a running list of potential enhancements not yet implemented.
+- No build step: edit a file and restart the app.
+- `tests/testthat/` holds unit tests for pure helpers plus browser (shinytest2) workflow tests. Run everything with `Run Tests (Windows).bat` / `Run Tests (Mac).command`, or `testthat::test_dir("tests/testthat")`. Browser tests need Chrome or Edge (`CHROMOTE_CHROME`) and `NOT_CRAN=true`.
+- The tooltip-coverage test fails when a module adds a control without a tooltip; the citation and export tests guard the registries.
+- See `CONTRIBUTING.md` for the checklist when adding a feature, `REDESIGN_PLAN.md` for the design record and what changed in each overhaul, `WALKTHROUGH.md` for a worked example, `DEPLOYMENT.md` for hosting and `FUTURE_PLANS.md` for open ideas.
