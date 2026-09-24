@@ -687,6 +687,10 @@ estimationServer <- function(id, rv) {
 
           rv$network_object <- result
           rv$weight_matrix  <- extract_weight_matrix(result, input$method)
+          # MGM (via bootnet) exposes per-edge colours: "gray" marks an edge
+          # touching a categorical variable, which has no defined sign. Stored
+          # so Steps 4/6/7/8 can caption "magnitude only" for those edges.
+          rv$mgm_edge_colors <- if (identical(input$method, "mgm")) result$edgeColors else NULL
           rv$node_names     <- sapply(colnames(df), function(v) {
             lbl <- if (!is.null(rv$var_manifest)) rv$var_manifest[[v]]$label %||% v else v
             if (is.null(lbl) || nchar(trimws(as.character(lbl))) == 0) v else as.character(lbl)

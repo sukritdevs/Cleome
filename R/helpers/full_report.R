@@ -100,6 +100,19 @@ build_full_report_html <- function(rv, sections, figures = TRUE) {
     }
   }
 
+  # ── Accuracy and stability ─────────────────────────────────────────────────
+  if ("stability" %in% secs && (!is.null(rv$cs_coefficients) || !is.null(rv$boot_accuracy))) {
+    acc <- tryCatch(stability_accuracy_stats(rv$boot_accuracy), error = function(e) NULL)
+    tbl <- tryCatch(stability_tables(p, acc, rv$cs_coefficients, tryCatch(length(rv$boot_stability$boots), error = function(e) NULL)),
+                    error = function(e) list())
+    txt <- tryCatch(stability_results_text(acc, rv$cs_coefficients, p), error = function(e) list())
+    body <- c(body, "<h2>Centrality Stability (CS-Coefficients) and Edge Accuracy</h2>",
+              if (!is.null(txt$acc_html)) paste0("<p>", txt$acc_html, "</p>"), tbl$acc, fig("edge_accuracy"), fig("edge_difference"),
+              if (!is.null(txt$cs_html)) paste0("<p>", txt$cs_html, "</p>"), tbl$cs, fig("stability"),
+              .fr_para("CS-coefficients of at least .25 are required and .50 or more preferred before centrality rankings are interpreted (Epskamp, Borsboom, & Fried, 2018)."))
+    ref_keys <- c(ref_keys, "epskamp_bootnet", "burger_reporting_standards")
+  }
+
   # ── Communities ────────────────────────────────────────────────────────────
   if ("communities" %in% secs && !is.null(rv$community_membership)) {
     nodes <- rv$node_names %||% paste0("V", seq_along(rv$community_membership))

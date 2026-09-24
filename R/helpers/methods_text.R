@@ -1,3 +1,13 @@
+# Structured Methods draft.
+#
+# methods_sections(rv) returns a list of sections, one per analysis that has
+# actually been run in the session; each is list(heading, text, keys) where
+# `keys` are the REFS entries cited in that text. The on-screen draft, the .txt
+# download, the HTML report and the Word export all read from here so they never
+# drift apart. Numbers (N, p, B, CS, edge counts, algorithm settings) come from
+# the session, never from constants.
+
+.mt_pkg_version <- function(pkg) tryCatch(as.character(utils::packageVersion(pkg)), error = function(e) NA_character_)
 .mt_list <- function(x) {
   x <- x[nzchar(x)]
   if (length(x) <= 1) return(paste(x, collapse = ""))
@@ -168,6 +178,7 @@ methods_sections <- function(rv) {
   if (!is.null(rv$r2_values) || identical(p$method, "mgm") || !is.null(ap$moderation)) pk <- c(pk, mgm = "mgm")
   if (!is.null(ap$comparison)) pk <- c(pk, NetworkComparisonTest = "NetworkComparisonTest")
   if (!is.null(rv$dag_object)) pk <- c(pk, if (identical(rv$dag_method, "pc")) c(pcalg = "pcalg") else c(bnlearn = "bnlearn"))
+  vers <- vapply(pk, .mt_pkg_version, "")
   vtxt <- .mt_list(sprintf("%s (v%s)", names(pk), vers[names(pk)]))
   add("Software and reproducibility",
       sprintf("All analyses were run in R (v%s; R Core Team) using %s, through Cleome, a point-and-click interface to these packages. Bootstrap and permutation procedures used a fixed random seed, and a replication script that reproduces every reported analysis is available.",

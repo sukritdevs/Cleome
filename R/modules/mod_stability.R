@@ -485,6 +485,17 @@ stabilityServer <- function(id, rv) {
       n_boots  <- input$n_boots_acc
       n_cores  <- rv$n_cores %||% 1L
 
+      # bootnet::bootnet() only works on a genuine bootnetResult object (what
+      # bootnet::estimateNetwork() returns). EBICglasso / pcor / cor / MGM all
+      # produce one; Ising (IsingFit) and BGGM store their raw fit instead and
+      # would fail this call with a cryptic "incorrect number of dimensions".
+      # Checked up front so the UI doesn't enter its "running" state for an
+      # operation that's certain to fail immediately.
+      if (isTRUE((rv$network_method %||% "") %in% c("ising", "bggm"))) {
+        acc_error_diag(diagnose_bootstrap_failure(net_obj, NULL, method = rv$network_method))
+        return(invisible(NULL))
+      }
+
       shinyjs::disable("run_accuracy")
       acc_running(TRUE)
       acc_start_time(Sys.time())
@@ -540,7 +551,7 @@ stabilityServer <- function(id, rv) {
         acc_running(FALSE)
         acc_start_time(NULL)
         shinyjs::enable("run_accuracy")
-        acc_error_diag(diagnose_bootstrap_failure(net_obj, conditionMessage(e)))
+        acc_error_diag(diagnose_bootstrap_failure(net_obj, conditionMessage(e), method = rv$network_method))
         showNotification(paste("Bootstrap error:", conditionMessage(e)), type = "error", duration = NULL)
       })
       NULL
@@ -907,7 +918,7 @@ stabilityServer <- function(id, rv) {
       }, "Stability table")
     )
 
-    # ── Summary dashboard ─────────────────────────────────────────────────────
+    # ── Summary dashboard: publication-ready, copyable tables ─────────────────
     output$summary_dashboard <- renderUI({
       b_acc  <- boot_accuracy()
       b_stab <- boot_stability()
@@ -915,91 +926,51 @@ stabilityServer <- function(id, rv) {
       p      <- rv$estimation_params %||% list()
 
       if (is.null(b_acc) && is.null(b_stab)) {
-        return(tagList(
-          h5("Bootstrap Stability Summary"),
-          div(class = "alert alert-info",
-              "Run both bootstraps (Tabs 1 and 3) to see the full APA-style summary and reporting recommendations.")
-        ))
+        return(div(class = "alert alert-info",
+                   "Run the edge bootstrap (first tab) and the case-dropping bootstrap (third tab) to build the summary tables."))
       }
-
-      # ── Table 1 (APA style): Edge-weight bootstrap accuracy summary ─────────
-      acc_table <- if (is.null(b_acc)) {
-        div(class = "text-muted small mb-3", "Edge-accuracy bootstrap not run.")
-      } else {
-        summ <- tryCatch(summary(b_acc), error = function(e) NULL)
-        if (is.null(summ)) {
-          div(class = "text-muted small mb-3", "Edge-accuracy summary unavailable.")
-        } else {
-          cc <- ci_cols(summ)
-          type_col <- intersect(c("type", "Type"), colnames(summ))[1]
-          edge_rows <- if (!is.na(type_col)) summ[!is.na(summ[[type_col]]) & summ[[type_col]] == "edge", ] else summ
-          n_edges_est   <- nrow(edge_rows)
-          n_edges_nz    <- if ("mean" %in% colnames(edge_rows)) sum(!is.na(edge_rows$mean) & abs(edge_rows$mean) > 1e-6) else NA
-          width_vec     <- if (!is.na(cc$lo) && !is.na(cc$hi)) abs(edge_rows[[cc$hi]] - edge_rows[[cc$lo]]) else NA
-          mean_width    <- mean(width_vec, na.rm = TRUE)
-          range_width   <- range(width_vec, na.rm = TRUE)
-
-          apa_table_html(
-            title  = "Table 1",
-            caption = "Bootstrapped Edge-Weight Accuracy Summary",
-            headers = c("Statistic", "Value"),
-            rows = list(
-              c("N (participants)",            as.character(p$n %||% "—")),
-              c("Nodes",                       as.character(p$p %||% "—")),
-              c("Estimation method",            as.character(p$method %||% "—")),
-              c("Bootstrap resamples (B)",      as.character(input$n_boots_acc %||% "—")),
-              c("Edges estimated (total)",       as.character(n_edges_est)),
-              c("Edges non-zero in sample",      as.character(n_edges_nz %||% "—")),
-              c("Mean 95% CI width",             sprintf("%.3f", mean_width)),
-              c("Range of 95% CI width",         sprintf("[%.3f, %.3f]", range_width[1], range_width[2]))
-            ),
-            note = paste0(
-              "Note. CI = bootstrapped percentile confidence interval. Non-parametric bootstrap ",
-              "following Epskamp, Borsboom, & Fried (2018). Narrower CIs indicate more precisely ",
-              "estimated edge weights; wide, overlapping CIs across many edges caution against ",
-              "over-interpreting the precise rank order of edge weights."
-            )
-          )
-        }
-      }
-
-      # ── Table 2 (APA style): Centrality stability (CS-coefficients) ─────────
-      cs_table <- if (is.null(cs) || length(cs) == 0) {
-        div(class = "text-muted small mb-3", "Case-dropping stability bootstrap not run.")
-      } else {
-        apa_table_html(
-          title  = "Table 2",
-          caption = "Correlation Stability (CS) Coefficients by Centrality Measure",
-          headers = c("Centrality measure", "CS-coefficient", "Interpretation"),
-          rows = lapply(names(cs), function(m)
-            c(m, sprintf("%.3f", cs[[m]]), cs_interpretation(cs[[m]]))),
-          note = paste0(
-            "Note. CS-coefficient = the maximum proportion of cases that can be dropped such that the ",
-            "correlation between original- and subsample-based centrality orderings remains ≥ .70 (average ",
-            "over ", input$n_boots_stab %||% "?", " case-dropping resamples), following Epskamp, Borsboom, & ",
-            "Fried (2018). CS ≥ .50 = excellent stability; .25–.49 = adequate, interpret with caution; ",
-            "< .25 = do not interpret or report these rankings."
-          )
-        )
-      }
-
-      # ── Reporting recommendations (Burger et al., 2023) ─────────────────────
+      acc <- stability_accuracy_stats(b_acc)
+      tbl <- stability_tables(p, acc, cs, input$n_boots_stab)
+      txt <- stability_results_text(acc, cs, p)
       recs <- .stability_burger_recommendations(rv, b_acc, cs, input)
 
+      copy_btn <- function(target, label) {
+        tags$button(type = "button", class = "btn btn-sm btn-outline-primary",
+                    onclick = sprintf("Cleome.copyEl('%s', this)", target),
+                    bsicons::bs_icon("clipboard"), tags$span(class = "ms-1", label))
+      }
+
       tagList(
-        h5("Bootstrap Stability Summary (APA-Style)"),
-        card(
-          class = "mb-3",
-          card_body(acc_table)
-        ),
-        card(
-          class = "mb-3",
-          card_body(cs_table)
-        ),
-        card(
-          class = "mb-3 border-primary",
-          card_header(tags$b("Recommendations for Reporting — Burger et al. (2023)")),
-          card_body(recs)
+        div(class = "cl-lead",
+            tags$p("These tables follow APA 7 layout. Press ", tags$b("Copy table"), " and paste into Word or Google Docs; the formatting is kept. ",
+                   "Numbers update whenever you re-run a bootstrap.")),
+        if (!is.null(tbl$acc)) div(
+          class = "mb-4",
+          div(class = "d-flex justify-content-between align-items-center mb-1",
+              tags$b("Table 1"), copy_btn("#stab_tbl_acc", "Copy table")),
+          div(id = "stab_tbl_acc", class = "apa-paper", HTML(tbl$acc))
+        ) else div(class = "text-muted small mb-3", "Edge-accuracy bootstrap not run yet."),
+        if (!is.null(tbl$cs)) div(
+          class = "mb-4",
+          div(class = "d-flex justify-content-between align-items-center mb-1",
+              tags$b("Table 2"), copy_btn("#stab_tbl_cs", "Copy table")),
+          div(id = "stab_tbl_cs", class = "apa-paper", HTML(tbl$cs))
+        ) else div(class = "text-muted small mb-3", "Case-dropping bootstrap not run yet."),
+
+        tags$h6(class = "mt-3", "Draft results text"),
+        div(id = "stab_results_text", class = "cl-guide-quote",
+            HTML(paste(c(txt$acc_html, txt$cs_html), collapse = "<br><br>"))),
+        copy_btn("#stab_results_text", "Copy text"),
+
+        interpret_note(
+          interpret = tagList(
+            tags$p("Checked live against this session (Burger et al., 2023 reporting standards); see the Decision Log for the full checklist."),
+            tags$ul(class = "list-unstyled",
+                    lapply(recs$items, function(it)
+                      tags$li(class = "mb-2 d-flex gap-2 align-items-start", it$icon, tags$span(it$text))))
+          ),
+          title = "Reporting checks",
+          ref_keys = c("burger_reporting_standards")
         )
       )
     })

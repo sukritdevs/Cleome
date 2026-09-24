@@ -455,12 +455,35 @@ dagServer <- function(id, rv) {
       req(rv$dag_adjacency)
       dag_layout_seed()  # dependency only — forces recompute on "Regenerate"
       g    <- build_dag_igraph(rv$dag_adjacency, rv$dag_node_names)
-      algo <- input$dag_layout_algo %||% "fr"
+      algo <- input$dag_layout_algo %||% "sugiyama"
       switch(algo,
+        # Hierarchical/layered layout (the Sugiyama algorithm) — the only
+        # option here that actually uses edge DIRECTION to place nodes: it
+        # assigns each node to a layer by topological order and minimises
+        # crossings within layers, which is what produces the tiered,
+        # mostly-top-to-bottom look of published BN/DAG figures (e.g.
+        # bnlearn::graphviz.plot()/Rgraphviz, or Briganti et al.'s own DAG
+        # figures). igraph::layout_with_fr()/layout_in_circle()/
+        # layout_on_grid() below are all direction-agnostic force/geometric
+        # layouts — on a dense DAG (many published psychopathology DAGs,
+        # including bootstrap-averaged ones, retain 40+ edges over a dozen
+        # nodes) FR in particular tends to collapse into a near-circular
+        # ring since the graph has no clear community structure to pull
+        # apart, which combined with a fixed edge-curvature produces a
+        # tangled "wheel of arcs" rather than a legible causal flow. Default
+        # for DAG plots specifically because this is the one built into
+        # igraph (no Rgraphviz/Bioconductor dependency needed, matching this
+        # file's existing design choice — see the "Publication-style
+        # plotting" comment block below).
+        sugiyama = {
+          lay <- igraph::layout_with_sugiyama(g)
+          if (is.list(lay)) lay$layout else lay
+        },
         kk     = igraph::layout_with_kk(g),
+        fr     = igraph::layout_with_fr(g, niter = 1000),
         circle = igraph::layout_in_circle(g),
         grid   = igraph::layout_on_grid(g),
-        igraph::layout_with_fr(g, niter = 1000)  # "fr" and fallback
+        igraph::layout_with_fr(g, niter = 1000)  # fallback
       )
     })
 
@@ -595,9 +618,17 @@ dagServer <- function(id, rv) {
 
       # Shared node layout for the two hill-climbing bootstrap figures
       # (Figure A / Figure B), computed once here (not per-render) so
-      # they stay visually comparable side by side.
+      # they stay visually comparable side by side. This is ALSO the layout
+      # mod_reporting.R's downloaded/report figures use (independent of the
+      # live Plot settings card's own reactive layout) — Sugiyama to match
+      # dag_base_layout()'s default above, not Fruchterman-Reingold, so a
+      # reported/exported DAG figure doesn't fall back to the tangled,
+      # direction-agnostic layout this file's Sugiyama fix was meant to fix.
       g_layout <- build_dag_igraph(adj, rv$dag_node_names)
-      rv$dag_layout <- tryCatch(igraph::layout_with_fr(g_layout), error = function(e) NULL)
+      rv$dag_layout <- tryCatch({
+        lay <- igraph::layout_with_sugiyama(g_layout)
+        if (is.list(lay)) lay$layout else lay
+      }, error = function(e) NULL)
 
       n_directed   <- sum(adj == 1 & t(adj) == 0)
       n_undirected <- sum(adj == 1 & t(adj) == 1) / 2

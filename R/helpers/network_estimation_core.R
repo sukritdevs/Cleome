@@ -46,15 +46,60 @@
 #                                      "already-imputed vs needs listwise
 #                                      deletion" branch as before)
 #   mgm_k, var_manifest             — mgm (var_manifest used for per-column
-#                                      type/level detection, same as before)
+#                                      type/level detection)
+#   mgm_rule, mgm_criterion,        — mgm (optional; default "AND"/"EBIC"/0.25
+#   mgm_tuning                        if absent, so pre-existing callers that
+#                                      only pass mgm_k keep working)
 #   bggm_iter                       — bggm (BGGM::explore)
 #   missing_arg                     — "listwise"/"pairwise", passed straight
 #                                      through to ebicglasso/pcor's `missing=`
 #
-# @return The fitted network object (same class/shape per method as before
-#         extraction): a bootnet `estimateNetwork` object for ebicglasso/
-#         pcor/cor, an IsingFit fit for ising, an mgm::mgm fit for mgm, or a
-#         BGGM::explore fit for bggm.
+# @return The fitted network object: a bootnet `estimateNetwork` object
+#         (bootnetResult) for ebicglasso / pcor / cor / **mgm**, an IsingFit
+#         fit for ising, or a BGGM::explore fit for bggm. MGM now goes through
+#         bootnet::estimateNetwork(default = "mgm") rather than mgm::mgm()
+#         directly, so its result is a genuine bootnetResult that Step 5's
+#         bootnet::bootnet() / corStability() can resample (previously the raw
+#         mgm fit could not be, and Step 5 hard-blocked it).
+
+# ── Map variable-manifest types to mgm's type/level vectors ────────────────
+# Shared by estimate_network_core()'s mgm arm, the Predictability module, and
+# the Batch tool so all three agree on how manifest types become mgm codes.
+#
+#   continuous / ordinal -> "g", level 1   (ordinal treated as Gaussian)
+#   binary               -> "c", level 2   (NOT "b" — mgm's "b" requires the
+#                                           column already be a factor and
+#                                           throws "Provided levels not equal
+#                                           to levels in data" on a plain 0/1
+#                                           numeric; "c"/2 is what bootnet's
+#                                           mgm default auto-detects anyway and
+#                                           is what enables binarySign)
+#   categorical          -> "c", level = n distinct non-NA values
+#   unknown / no manifest -> "g", level 1
+#
+# Returns list(type, level, n_multilevel_cat) where n_multilevel_cat counts
+# "c" columns with >2 levels — those edges have no defined sign in mgm, which
+# downstream modules surface as a caveat.
+mgm_type_level <- function(df, var_manifest = NULL) {
+  cols <- colnames(df)
+  type <- vapply(cols, function(v) {
+    t <- if (!is.null(var_manifest)) var_manifest[[v]]$type else NULL
+    switch(t %||% "continuous",
+           continuous = "g", ordinal = "g", binary = "c", categorical = "c",
+           # TODO: manifest "count" -> "p" (Poisson) once the import module
+           # exposes a count type; no UI for it today.
+           "g")
+  }, character(1))
+  level <- vapply(cols, function(v) {
+    if (identical(type[[v]], "c")) {
+      max(2L, length(unique(stats::na.omit(df[[v]]))))
+    } else 1L
+  }, integer(1))
+  names(type) <- names(level) <- cols
+  list(type = unname(type), level = unname(level),
+       n_multilevel_cat = sum(type == "c" & level > 2L))
+}
+
 estimate_network_core <- function(df, method, params) {
   switch(method,
 
@@ -106,22 +151,53 @@ estimate_network_core <- function(df, method, params) {
 
     mgm = {
       incProgress(0.4, message = "Running MGM…")
-      # mgm rejects Inf/-Inf — convert to NA (mgm handles NA via pairwise deletion)
+      # mgm rejects Inf/-Inf — convert to NA (dropped listwise below)
       for (col in colnames(df)) {
         df[[col]] <- ifelse(is.infinite(df[[col]]), NA_real_, df[[col]])
       }
-      var_manifest <- params$var_manifest
-      types <- if (!is.null(var_manifest)) {
-        sapply(colnames(df), function(v) {
-          t <- var_manifest[[v]]$type
-          switch(t %||% "continuous", continuous="g", ordinal="g", binary="b", categorical="c", "g")
-        })
-      } else rep("g", ncol(df))
-      levels <- sapply(colnames(df), function(v) {
-        if (types[v] %in% c("b", "c")) length(unique(na.omit(df[[v]]))) else 1
-      })
-      mgm::mgm(data = as.matrix(df), type = types, level = levels,
-               k = params$mgm_k, verbatim = FALSE)
+      tl <- mgm_type_level(df, params$var_manifest)
+
+      # mgm requires every categorical ("c") column be integer-coded 0..k-1.
+      # Catch a mis-coded column here with a clear message instead of letting
+      # mgm/bootnet throw a cryptic "Provided levels not equal to levels in data".
+      cat_idx <- which(tl$type == "c")
+      for (j in cat_idx) {
+        x <- stats::na.omit(df[[colnames(df)[j]]])
+        if (length(x) && (any(x != as.integer(x)) || min(x) != 0 ||
+                          !setequal(sort(unique(x)), seq_len(tl$level[j]) - 1))) {
+          stop(sprintf(
+            "MGM: categorical variable '%s' must be integer-coded 0,1,…,%d with no gaps. Recode it in Step 1 (or mark it continuous) and re-estimate.",
+            colnames(df)[j], tl$level[j] - 1))
+        }
+      }
+
+      # bootnet's mgm default only supports missing = "listwise" / "stop"
+      # (not "pairwise"). Warn when that actually drops rows.
+      if (anyNA(df)) {
+        showNotification(
+          "MGM: rows with missing values are dropped (listwise) so the network stays bootstrap-compatible. Impute with mice / missForest in Step 1 to retain them.",
+          type = "warning", duration = 8
+        )
+      }
+
+      # Route through bootnet::estimateNetwork() (not mgm::mgm() directly) so
+      # the result is a genuine bootnetResult: Step 5's bootnet::bootnet() /
+      # corStability() can then resample it. bootnet_mgm() returns a $graph
+      # that is already signed where a sign is defined (Gaussian–Gaussian and
+      # 0/1 binary edges); multi-level categorical edges keep positive
+      # magnitude and are flagged in $edgeColors.
+      bootnet::estimateNetwork(
+        df,
+        default   = "mgm",
+        type      = tl$type,
+        level     = tl$level,
+        criterion = params$mgm_criterion %||% "EBIC",
+        tuning    = params$mgm_tuning    %||% 0.25,
+        order     = params$mgm_k         %||% 2,
+        rule      = params$mgm_rule      %||% "AND",
+        missing   = "listwise",
+        verbose   = FALSE
+      )
     },
 
     cor = {
