@@ -1,3 +1,23 @@
+# Full analysis report (HTML; the PDF export renders this same HTML).
+#
+# Publication-oriented: numbered APA-style tables, embedded figures, the
+# structured Methods draft, interpretation notes with hyperlinked citations, the
+# decision trail, software versions and a reference list. Sections appear only
+# when requested AND available. The function returns a character vector of HTML
+# lines (first "<!DOCTYPE html><html><head>", last "</body></html>").
+
+REPORT_SECTION_CHOICES <- c(
+  "Methods (structured draft)"       = "methods",
+  "Network summary and figure"       = "summary",
+  "Strongest edges"                  = "edges",
+  "Centrality"                       = "centrality",
+  "Accuracy and stability"           = "stability",
+  "Communities"                      = "communities",
+  "Bridge centrality"                = "bridge",
+  "Predictability"                   = "predictability",
+  "Directed acyclic graph (DAG)"     = "dag",
+  "Analysis decisions (decision log)" = "decisions"
+)
 
 # data frame -> APA table string (numbers formatted, text escaped)
 .fr_table <- function(df, number, title, note = NULL, digits = 3) {
@@ -69,11 +89,51 @@ build_full_report_html <- function(rv, sections, figures = TRUE) {
     ref_keys <- c(ref_keys, "epskamp_qgraph")
   }
 
+  if ("edges" %in% secs && !is.null(rv$weight_matrix)) {
+    el <- export_table_build(rv, "edge_list")
+    if (!is.null(el) && nrow(el) > 0) {
+      top <- utils::head(el[, c("Node_1", "Node_2", "Weight")], 20)
+      colnames(top) <- c("Node 1", "Node 2", "Edge weight")
+      body <- c(body, "<h2>Strongest Edges</h2>",
+                .fr_table(top, nt(), sprintf("The %d Strongest Edges in the Network", nrow(top)),
+                          note = sprintf("Showing %d of %d non-zero edges, ordered by absolute weight. The full edge list is available as a CSV export.", nrow(top), nrow(el))))
+    }
+  }
+
   # ── Communities ────────────────────────────────────────────────────────────
   if ("communities" %in% secs && !is.null(rv$community_membership)) {
     nodes <- rv$node_names %||% paste0("V", seq_along(rv$community_membership))
     df <- data.frame(Variable = unname(nodes), Community = rv$community_labels[rv$community_membership], stringsAsFactors = FALSE)
     body <- c(body, "<h2>Community Membership</h2>", .fr_table(df, nt(), "Community Membership of Each Variable"))
+  }
+
+  # ── Bridge ─────────────────────────────────────────────────────────────────
+  if ("bridge" %in% secs && !is.null(rv$bridge_result)) {
+    bt <- export_table_build(rv, "bridge")
+    if (!is.null(bt)) {
+      keep <- c("Node", "Community", grep("^Bridge", colnames(bt), value = TRUE)); keep <- keep[keep %in% colnames(bt) & !grepl("\\(z\\)$", keep)]
+      body <- c(body, "<h2>Bridge Centrality</h2>",
+                .fr_para("Bridge centrality identifies nodes that connect communities (Jones, Ma, & McNally, 2021). It is a property of the estimated network and should be treated as hypothesis-generating."),
+                .fr_table(bt[, keep, drop = FALSE], nt(), "Bridge Centrality Indices"), fig("bridge"))
+      ref_keys <- c(ref_keys, "jones_bridge")
+    }
+  }
+
+  # ── Predictability ─────────────────────────────────────────────────────────
+  if ("predictability" %in% secs && !is.null(rv$r2_values)) {
+    pr <- export_table_build(rv, "predictability")
+    r2 <- rv$r2_values
+    body <- c(body, "<h2>Predictability</h2>",
+              .fr_para(sprintf("Mean node predictability was %.2f (range %.2f–%.2f), i.e. on average %.0f%% of a node's variance was explained by its neighbours (Haslbeck & Fried, 2017).",
+                               mean(r2, na.rm = TRUE), min(r2, na.rm = TRUE), max(r2, na.rm = TRUE), 100 * mean(r2, na.rm = TRUE))),
+              .fr_table(pr[, c("Label", "R2"), drop = FALSE], nt(), "Node Predictability (R²)"), fig("predictability"))
+    ref_keys <- c(ref_keys, "haslbeck_predictability")
+  }
+
+  # ── Decisions ──────────────────────────────────────────────────────────────
+  if ("decisions" %in% secs && length(rv$decision_log %||% list()) > 0) {
+    dt <- export_table_build(rv, "decision_log")
+    if (!is.null(dt)) body <- c(body, "<h2>Analysis Decisions</h2>", .fr_table(dt[, c("Step", "Decision", "Choice")], nt(), "Methodological Decisions Recorded During the Analysis"))
   }
 
   # ── Software (always) ──────────────────────────────────────────────────────

@@ -1,5 +1,18 @@
 .et_labels <- function(rv, raw) relabel_nodes(raw, node_label_map(rv))
 
+.et_edge_list <- function(rv) {
+  wm <- rv$weight_matrix
+  if (is.null(wm)) return(NULL)
+  lab <- .et_labels(rv, colnames(wm))
+  idx <- which(upper.tri(wm) & wm != 0, arr.ind = TRUE)
+  if (nrow(idx) == 0) return(data.frame(Node_1 = character(), Node_2 = character(), Weight = numeric()))
+  df <- data.frame(Node_1 = lab[idx[, 1]], Node_2 = lab[idx[, 2]], Weight = wm[idx], stringsAsFactors = FALSE)
+  df$Abs_weight <- abs(df$Weight)
+  df <- df[order(-df$Abs_weight), ]
+  rownames(df) <- NULL
+  df
+}
+
 EXPORT_TABLE_SPECS <- list(
   variable_setup = list(
     label = "Variable setup", group = "Data", needs = "Import a dataset first.",
@@ -35,6 +48,10 @@ EXPORT_TABLE_SPECS <- list(
       wm <- as.data.frame(rv$weight_matrix); lab <- .et_labels(rv, colnames(wm))
       cbind(Node = lab, setNames(wm, lab), row.names = NULL)
     }),
+  edge_list = list(
+    label = "Edge list", group = "Network", needs = "Estimate a network first.",
+    description = "Every non-zero edge (node pair, weight and absolute weight), strongest first.",
+    available = function(rv) !is.null(rv$weight_matrix), build = .et_edge_list),
   node_summary = list(
     label = "Node summary", group = "Network", needs = "Estimate a network first.",
     description = "One row per node: label, group, type, degree, strength, expected influence, community and predictability.",
@@ -64,6 +81,14 @@ EXPORT_TABLE_SPECS <- list(
     description = "Proportion of each node's variance explained by its neighbours.",
     available = function(rv) !is.null(rv$r2_values),
     build = function(rv) { r2 <- rv$r2_values; data.frame(Label = .et_labels(rv, names(r2)), Variable = names(r2), R2 = as.numeric(r2), row.names = NULL, stringsAsFactors = FALSE) }),
+  dag_nodes = list(
+    label = "DAG node structure", group = "Directed graph", needs = "Estimate a DAG first.",
+    description = "Root, mediator and terminal nodes with in- and out-degree.",
+    available = function(rv) !is.null(rv$dag_adjacency),
+    build = function(rv) {
+      res <- build_dag_node_structure(rv$dag_adjacency, rv$dag_node_names, arc_str = rv$dag_arc_strength, boot_strength = rv$dag_boot_strength)
+      if (is.null(res)) NULL else res$table
+    }),
   batch_summary = list(
     label = "Batch networks summary", group = "Batch", needs = "Run Batch Networks first.",
     description = "One row per preset: sample size, variables, edges and method.",
