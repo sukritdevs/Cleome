@@ -231,11 +231,39 @@ predictabilityServer <- function(id, rv) {
     # mod_bridge.R).
     observe({
       rv$predictability_display_settings <- list(
-        text_size  = input$pred_text_size  %||% 11,
-        point_size = input$pred_point_size %||% 2,
-        line_width = input$pred_line_width %||% 0.7
+        text_size   = input$pred_text_size  %||% 11,
+        point_size  = input$pred_point_size %||% 2,
+        line_width  = input$pred_line_width %||% 0.7,
+        line_colour = input$pred_line_colour %||% "#3498db",
+        sort_by     = input$pred_sort_by  %||% "value",
+        sort_dir    = input$pred_sort_dir %||% "asc"
       )
     })
+
+    # Restores every sidebar control above from a loaded project/autosave —
+    # same reasoning as mod_centrality.R's identical observer.
+    observeEvent(rv$ui_restore_token, {
+      vals <- rv$predictability_display_settings
+      req(vals)
+      # Widget ids carry a "pred_" prefix that the mirrored field names
+      # above don't — restore_ui_state() matches values/spec by name, so
+      # build a values list keyed by the real widget ids.
+      restore_ui_state(session, ns, list(
+        pred_text_size   = vals$text_size,
+        pred_point_size  = vals$point_size,
+        pred_line_width  = vals$line_width,
+        pred_line_colour = vals$line_colour,
+        pred_sort_by     = vals$sort_by,
+        pred_sort_dir    = vals$sort_dir
+      ), list(
+        pred_text_size   = "slider",
+        pred_point_size  = "slider",
+        pred_line_width  = "slider",
+        pred_line_colour = "colour",
+        pred_sort_by     = "select",
+        pred_sort_dir    = "radio"
+      ))
+    }, ignoreInit = TRUE)
 
     output$dl_pred_png <- downloadHandler(
       filename = function() fig_filename(rv, "predictability", "Predictability_R2", "png"),

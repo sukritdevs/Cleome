@@ -791,8 +791,24 @@ extract_weight_matrix <- function(result, method) {
         else matrix(0)
       },
       mgm = {
-        wadj <- result$pairwise$wadj
-        (wadj + t(wadj)) / 2
+        # MGM now comes back as a bootnetResult whose $graph is already a
+        # signed, symmetric weight matrix (sign defined for Gaussian–Gaussian
+        # and 0/1 binary edges; categorical edges stay positive magnitude).
+        # Fall back to the old raw-mgm path only for a stale pre-refactor
+        # object loaded from a saved project.
+        if (!is.null(result$graph)) {
+          m <- as.matrix(result$graph)
+          # bootnet's mgm graph can come back without dimnames — attach the
+          # variable labels so downstream qgraph/centrality calls stay named.
+          if (is.null(dimnames(m)) && !is.null(result$labels) &&
+              length(result$labels) == nrow(m)) {
+            dimnames(m) <- list(result$labels, result$labels)
+          }
+          m
+        } else {
+          wadj <- result$pairwise$wadj
+          (wadj + t(wadj)) / 2
+        }
       },
       bggm = {
         if (!requireNamespace("BGGM", quietly = TRUE)) {

@@ -3,6 +3,12 @@
   if (length(x) <= 1) return(paste(x, collapse = ""))
   paste0(paste(x[-length(x)], collapse = ", "), " and ", x[length(x)])
 }
+.mt_dlog <- function(rv, step, decision) {
+  f <- get0(".apa_dlog_latest", mode = "function")
+  if (is.null(f)) return(NULL)
+  tryCatch(f(rv, step, decision), error = function(e) NULL)
+}
+.mt_int <- function(x) if (is.null(x) || is.na(x)) "?" else format(round(x), big.mark = ",")
 
 methods_sections <- function(rv) {
   p   <- rv$estimation_params %||% list()
@@ -17,6 +23,22 @@ methods_sections <- function(rv) {
   # ── Sample and variables ────────────────────────────────────────────────────
   n <- p$n %||% (if (!is.null(rv$data)) nrow(rv$data) else NA)
   pv <- p$p %||% (if (net) ncol(rv$weight_matrix) else NA)
+  if (!is.na(n) || !is.na(pv)) {
+    types <- if (!is.null(rv$var_manifest) && net) {
+      tt <- vapply(colnames(rv$weight_matrix), function(v) rv$var_manifest[[v]]$type %||% "continuous", "")
+      tab <- table(tt)
+      .mt_list(sprintf("%d %s", as.integer(tab), names(tab)))
+    } else ""
+    grp <- if (!is.null(rv$group_defs) && length(rv$group_defs) > 0) {
+      sprintf(" Variables were organised into %d a priori group%s (%s).", length(rv$group_defs),
+              if (length(rv$group_defs) == 1) "" else "s", .mt_list(vapply(rv$group_defs, `[[`, "", "name")))
+    } else ""
+    ratio <- if (!is.na(n) && !is.na(pv) && pv > 0) sprintf(" This gave %.1f observations per variable.", n / pv) else ""
+    add("Sample and variables",
+        sprintf("The network included %s variables%s, measured in %s participants.%s%s",
+                .mt_int(pv), if (nzchar(types)) sprintf(" (%s)", types) else "", .mt_int(n), ratio, grp),
+        c("fried_cramer", "epskamp_bootnet"))
+  }
 
   # ── Missing data ────────────────────────────────────────────────────────────
   miss <- methods_extra_sentences(rv)$missing_data
@@ -51,6 +73,21 @@ methods_sections <- function(rv) {
     add("Network visualisation",
         sprintf("Networks were visualised with the qgraph package (Epskamp et al., 2012) using %s. Edge width and saturation are proportional to absolute edge weight, positive and negative edges are drawn in different colours.%s", lay, thr),
         c("epskamp_qgraph", "fruchterman_reingold"))
+  }
+
+  # ── Centrality ──────────────────────────────────────────────────────────────
+  if (net && !is.null(rv$centrality_df)) {
+    cs <- rv$centrality_display_settings %||% list()
+    nm <- c(Strength = "strength", ExpectedInfluence = "expected influence (1-step)", ExpectedInfluence2step = "expected influence (2-step)",
+            Betweenness = "betweenness", Closeness = "closeness")
+    meas <- cs$raw_measures %||% c("Strength", "ExpectedInfluence")
+    meas <- c(meas, cs$raw_advanced_measures)
+    scl <- function(m) switch(m %||% "raw", raw = "raw scores", z = "z-standardised scores", both = "both raw and z-standardised scores", "raw scores")
+    entry <- .mt_dlog(rv, "Centrality", "Centrality measure scaling")
+    add("Centrality",
+        sprintf("Node centrality was quantified with %s (Opsahl et al., 2010; Robinaugh, Millner, & McNally, 2016). Strength, betweenness and closeness were shown as %s and expected influence as %s, following the recommendation to report raw scores rather than z-scores alone (Burger et al., 2023). Results were interpreted only for measures with adequate stability (see below).",
+                .mt_list(unname(nm[intersect(meas, names(nm))])), scl(cs$mode), scl(cs$mode_ei)),
+        c("opsahl_centrality", "robinaugh_ei", "burger_reporting_standards", "bringmann_centrality"))
   }
 
   # ── Communities and bridge ──────────────────────────────────────────────────
@@ -92,6 +129,7 @@ methods_sections <- function(rv) {
 
   # ── Comparison ──────────────────────────────────────────────────────────────
   cmp <- ap$comparison
+  nct <- .mt_dlog(rv, "Network Comparison", "Comparison method")
   if (!is.null(cmp) || !is.null(nct)) {
     what <- switch(as.character(cmp$type %||% ""), within = sprintf("two groups defined by %s", cmp$group_var %||% "a grouping variable"),
                    random = "two random halves of the sample (a replicability check)", multigroup = sprintf("all groups of %s", cmp$group_var %||% "a grouping variable"),
@@ -100,6 +138,20 @@ methods_sections <- function(rv) {
     if (isTRUE(cmp$do_nct) || !is.null(nct))
       txt <- paste(txt, sprintf("The Network Comparison Test (van Borkulo et al., 2023) was used to test invariance of network structure and global strength with %s permutations, and of individual edges with Holm correction.", format(cmp$nct_iter %||% 1000, big.mark = ",")))
     add("Network comparison", txt, c("van_borkulo_nct", "burger_reporting_standards"))
+  }
+
+  # ── DAG ─────────────────────────────────────────────────────────────────────
+  if (!is.null(rv$dag_object)) {
+    d <- ap$dag %||% list()
+    dl <- .mt_dlog(rv, "DAG Estimation", "Algorithm")
+    desc <- if (identical(rv$dag_method, "pc")) sprintf("the PC algorithm (alpha = %s)", d$pc_alpha %||% 0.05)
+            else if (isTRUE(rv$dag_hc_bootstrap)) sprintf("score-based hill-climbing with the %s score (%s restarts, %s perturbations), averaged over %s bootstrap resamples with %s (Scutari, 2010; Briganti, Scutari, & McNally, 2023)",
+                   d$score %||% "BIC", d$restart %||% 50, d$perturb %||% 100, .mt_int(rv$dag_n_boot),
+                   if (identical(d$threshold_mode, "manual")) sprintf("a fixed retention threshold of %.2f", d$threshold %||% 0.85) else "the data-driven retention threshold of Scutari & Nagarajan (2013)")
+            else sprintf("score-based hill-climbing with the %s score (Scutari, 2010)", d$score %||% "BIC")
+    add("Directed acyclic graph",
+        sprintf("An exploratory directed acyclic graph was estimated with %s. Arrow directions are hypotheses about possible ordering and not evidence of causation (Ryan, Bringmann, & Schuurman, 2022).", desc),
+        c("scutari_bnlearn", "briganti_bayesian_networks_tutorial", "scutari_nagarajan_threshold", "kalisch_buhlmann_pc", "ryan_causal_network"))
   }
   if (!is.null(ap$relimp)) {
     add("Relative importance network", sprintf("A relative importance network (LMG metric; Grömping, 2006) was estimated for %d variables to show how the explained variance of each variable is distributed across the others (cf. Robinaugh et al., 2014).", length(ap$relimp$vars)),

@@ -266,10 +266,33 @@ moderationServer <- function(id, rv) {
       levels <- sapply(colnames(df), function(v) {
         if (types[v] %in% c("b", "c")) length(unique(na.omit(df[[v]]))) else 1
       })
+      mod_idx <- which(colnames(df) == input$mod_moderator)
+      mod_is_continuous <- types[input$mod_moderator] == "g"
+      mod_levels <- if (!mod_is_continuous) sort(unique(na.omit(df[[input$mod_moderator]]))) else NULL
 
       fit_running(TRUE); fit_error(NULL)
       shinyjs::disable("run_mod")
       showNotification("Fitting moderated network…", id = "mod_fit_msg", duration = NULL, type = "message")
+
+      result <- tryCatch({
+        fit <- mgm::mgm(
+          data = as.matrix(df), type = unname(types), level = unname(levels),
+          moderators = mod_idx, lambdaSel = "CV", pbar = FALSE, verbatim = TRUE
+        )
+        grid <- moderator_condition_grid(mod_is_continuous, mod_levels)
+        wadj_list <- setNames(lapply(grid$value, function(v) {
+          cond <- mgm::condition(object = fit, values = setNames(list(v), as.character(mod_idx)))
+          # mgm::condition() returns an unnamed adjacency matrix whose rows and
+          # columns follow the column order of the data (network variables first,
+          # moderator last), so index by position and re-attach the names.
+          k <- length(net_vars)
+          w <- cond$pairwise$wadj[seq_len(k), seq_len(k), drop = FALSE]
+          dimnames(w) <- list(net_vars, net_vars)
+          (w + t(w)) / 2
+        }), grid$label)
+        list(fit = fit, grid = grid, wadj_list = wadj_list, net_vars = net_vars,
+             moderator = input$mod_moderator, n = nrow(df))
+      }, error = function(e) { fit_error(conditionMessage(e)); NULL })
 
       removeNotification("mod_fit_msg")
       fit_running(FALSE)

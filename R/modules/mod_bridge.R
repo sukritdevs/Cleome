@@ -265,12 +265,12 @@ bridgeServer <- function(id, rv) {
       if (is.null(rv$network_object))
         return(div(class = "alert alert-info small",
                    bsicons::bs_icon("info-circle"),
-                   " Estimate a network in Step 3 first."))
+                   " Estimate a network in Estimate first."))
 
       if (is.null(rv$community_membership))
         return(div(class = "alert alert-warning small",
                    bsicons::bs_icon("exclamation-triangle"),
-                   " Define communities in Step 7 first."))
+                   " Define communities in Communities first."))
 
       tagList(
         tags$b("Measures to display:"),
@@ -324,13 +324,13 @@ bridgeServer <- function(id, rv) {
           ns("bridge_scale_mode"), "Bridge Strength/Betweenness/Closeness:",
           choices  = c("Raw" = "raw", "Standardised (z)" = "z",
                        "Both (side by side)" = "both"),
-          selected = "z", inline = TRUE
+          selected = "raw", inline = TRUE
         ),
         radioButtons(
           ns("bridge_scale_mode_ei"), "Bridge EI (1-step & 2-step):",
           choices  = c("Raw" = "raw", "Standardised (z)" = "z",
                        "Both (side by side)" = "both"),
-          selected = "z", inline = TRUE
+          selected = "both", inline = TRUE
         ),
         div(class = "small text-muted mb-2",
             "Independent controls — raw Bridge EI can be viewed alongside
@@ -339,8 +339,9 @@ bridgeServer <- function(id, rv) {
         sliderInput(ns("bridge_text_size"), "Text size:", 6, 18, 11, 1),
         sliderInput(ns("bridge_point_size"), "Point size:", 0.5, 5, 2, 0.5),
         sliderInput(ns("bridge_line_width"), "Line width:", 0.2, 2.0, 0.7, 0.1),
+        colourInput(ns("bridge_line_colour"), "Line colour:", value = "#000000"),
         checkboxInput(ns("bridge_cb_safe"),
-                      "Colorblind-safe palette (Okabe-Ito)",
+                      "Colorblind-safe palette (Okabe-Ito) — overrides line colour",
                       value = FALSE),
 
         tags$hr(),
@@ -528,11 +529,12 @@ bridgeServer <- function(id, rv) {
           nodes        = nodes,
           sort_by      = input$bridge_sort      %||% "bridge.expected.influence.1step",
           sort_dir     = input$bridge_sort_dir  %||% "asc",
-          mode         = input$bridge_scale_mode     %||% "z",
-          mode_ei      = input$bridge_scale_mode_ei  %||% "z",
+          mode         = input$bridge_scale_mode     %||% "raw",
+          mode_ei      = input$bridge_scale_mode_ei  %||% "both",
           text_size    = input$bridge_text_size  %||% 11,
           point_size   = input$bridge_point_size %||% 2,
           line_width   = input$bridge_line_width %||% 0.7,
+          line_colour  = input$bridge_line_colour %||% "#000000",
           cb_safe      = isTRUE(input$bridge_cb_safe %||% FALSE),
           community_membership = rv$community_membership,
           community_labels     = rv$community_labels
@@ -569,16 +571,54 @@ bridgeServer <- function(id, rv) {
         measures    = c(input$bridge_measures %||%
                            c("bridge.strength", "bridge.expected.influence.1step"),
                          if (isTRUE(input$show_bridge_between)) "bridge.betweenness"),
-        mode        = input$bridge_scale_mode     %||% "z",
-        mode_ei     = input$bridge_scale_mode_ei  %||% "z",
+        # Raw components of `measures` above — see mod_centrality.R's
+        # identical comment on its own raw_measures/raw_advanced_measures.
+        raw_measures        = input$bridge_measures %||%
+                                 c("bridge.strength", "bridge.expected.influence.1step"),
+        show_bridge_between = isTRUE(input$show_bridge_between),
+        mode        = input$bridge_scale_mode     %||% "raw",
+        mode_ei     = input$bridge_scale_mode_ei  %||% "both",
         sort_by     = input$bridge_sort      %||% "bridge.expected.influence.1step",
         sort_dir    = input$bridge_sort_dir  %||% "asc",
         text_size   = input$bridge_text_size  %||% 11,
         point_size  = input$bridge_point_size %||% 2,
         line_width  = input$bridge_line_width %||% 0.7,
+        line_colour = input$bridge_line_colour %||% "#000000",
         cb_safe     = isTRUE(input$bridge_cb_safe %||% FALSE)
       )
     })
+
+    # Restores every sidebar control above from a loaded project/autosave —
+    # same reasoning as mod_centrality.R's identical observer.
+    observeEvent(rv$ui_restore_token, {
+      vals <- rv$bridge_display_settings
+      req(vals)
+      restore_ui_state(session, ns, list(
+        bridge_measures      = vals$raw_measures,
+        show_bridge_between  = vals$show_bridge_between,
+        bridge_sort          = vals$sort_by,
+        bridge_sort_dir      = vals$sort_dir,
+        bridge_scale_mode    = vals$mode,
+        bridge_scale_mode_ei = vals$mode_ei,
+        bridge_text_size     = vals$text_size,
+        bridge_point_size    = vals$point_size,
+        bridge_line_width    = vals$line_width,
+        bridge_line_colour   = vals$line_colour,
+        bridge_cb_safe       = vals$cb_safe
+      ), list(
+        bridge_measures      = "checkboxGroup",
+        show_bridge_between  = "checkbox",
+        bridge_sort          = "select",
+        bridge_sort_dir      = "radio",
+        bridge_scale_mode    = "radio",
+        bridge_scale_mode_ei = "radio",
+        bridge_text_size     = "slider",
+        bridge_point_size    = "slider",
+        bridge_line_width    = "slider",
+        bridge_line_colour   = "colour",
+        bridge_cb_safe       = "checkbox"
+      ))
+    }, ignoreInit = TRUE)
 
     # ── Table ──────────────────────────────────────────────────────────────────
     output$bridge_table <- renderDT({
@@ -693,11 +733,12 @@ bridgeServer <- function(id, rv) {
         br = br, measures = measures, nodes = nodes,
         sort_by      = input$bridge_sort      %||% "bridge.expected.influence.1step",
         sort_dir     = input$bridge_sort_dir  %||% "asc",
-        mode         = input$bridge_scale_mode     %||% "z",
-        mode_ei      = input$bridge_scale_mode_ei  %||% "z",
+        mode         = input$bridge_scale_mode     %||% "raw",
+        mode_ei      = input$bridge_scale_mode_ei  %||% "both",
         text_size    = input$bridge_text_size  %||% 11,
         point_size   = input$bridge_point_size %||% 2,
         line_width   = input$bridge_line_width %||% 0.7,
+        line_colour  = input$bridge_line_colour %||% "#000000",
         cb_safe      = isTRUE(input$bridge_cb_safe %||% FALSE),
         community_membership = rv$community_membership,
         community_labels     = rv$community_labels

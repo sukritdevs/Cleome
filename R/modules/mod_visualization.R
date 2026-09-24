@@ -620,6 +620,45 @@ visualizationServer <- function(id, rv) {
       rv$viz_display_settings <- current_viz_settings()
     })
 
+    # Restores every sidebar control above from a loaded project/autosave —
+    # same reasoning as mod_dag.R's identical observer. Field names in
+    # current_viz_settings() already match their widget ids 1:1 (no prefix
+    # mismatch to remap here), so the loaded list can be passed straight
+    # through. `highlight_nodes` is excluded from the generic spec — a
+    # selectizeInput(multiple = TRUE) needs updateSelectizeInput(), and its
+    # choices are only populated once rv$node_names is available, i.e. after
+    # highlight_nodes_ui above has rendered — so it's restored directly.
+    observeEvent(rv$ui_restore_token, {
+      vals <- rv$viz_display_settings
+      req(vals)
+      restore_ui_state(session, ns, vals, list(
+        edge_threshold   = "slider",
+        node_color_by    = "select",
+        palette          = "picker",
+        layout_algo      = "select",
+        node_color       = "colour",
+        node_border      = "colour",
+        label_inside     = "checkbox",
+        node_size        = "slider",
+        edge_max_width   = "slider",
+        label_size       = "slider",
+        pos_color        = "colour",
+        neg_color        = "colour",
+        border_width     = "slider",
+        show_edge_labels = "checkbox",
+        edge_curve       = "slider",
+        bg_color         = "colour",
+        highlight_color  = "colour",
+        highlight_width  = "slider"
+      ))
+      if (!is.null(vals$highlight_nodes)) {
+        tryCatch(
+          updateSelectizeInput(session, "highlight_nodes", selected = vals$highlight_nodes),
+          error = function(e) NULL
+        )
+      }
+    }, ignoreInit = TRUE)
+
     # ── Downloads ─────────────────────────────────────────────────────────────
     dl_network_handler <- function(dpi, fmt) {
       downloadHandler(

@@ -684,8 +684,16 @@ centralityServer <- function(id, rv) {
       rv$centrality_display_settings <- list(
         measures    = c(input$measures %||% c("Strength", "ExpectedInfluence"),
                          if (isTRUE(input$show_advanced)) input$advanced_measures),
-        mode        = input$scale_mode     %||% "z",
-        mode_ei     = input$scale_mode_ei  %||% "z",
+        # Raw components of `measures` above, kept alongside the derived
+        # combined vector so restore_ui_state() (below) can push each
+        # checkbox-group widget back to its own exact saved selection
+        # rather than guessing which entries of the combined list came from
+        # which control.
+        raw_measures          = input$measures %||% c("Strength", "ExpectedInfluence"),
+        raw_advanced_measures = input$advanced_measures,
+        show_advanced          = isTRUE(input$show_advanced),
+        mode        = input$scale_mode     %||% "raw",
+        mode_ei     = input$scale_mode_ei  %||% "both",
         sort_by     = input$sort_by  %||% "none",
         sort_dir    = input$sort_dir %||% "asc",
         text_size   = input$axis_text   %||% 11,
@@ -695,6 +703,49 @@ centralityServer <- function(id, rv) {
         cb_safe     = isTRUE(input$cb_safe %||% FALSE)
       )
     })
+
+    # Restores every sidebar control above from a loaded project/autosave —
+    # see R/helpers/ui_state.R's header comment for why this is needed (the
+    # observer above already made sure rv$centrality_display_settings holds
+    # the exact saved values; without this, the actual widgets — and thus
+    # the plot, including node ORDER — would silently revert to defaults on
+    # reload even though the centrality computation itself was restored).
+    observeEvent(rv$ui_restore_token, {
+      # restore_ui_state() expects saved-VALUE names to match the spec's
+      # names — the saved list uses raw_measures/raw_advanced_measures for
+      # the two checkbox groups (to disambiguate from the derived `measures`
+      # field above), so build the values list with matching names rather
+      # than passing rv$centrality_display_settings straight through.
+      vals <- rv$centrality_display_settings
+      req(vals)
+      restore_ui_state(session, ns, list(
+        measures          = vals$raw_measures,
+        show_advanced     = vals$show_advanced,
+        advanced_measures = vals$raw_advanced_measures,
+        sort_by           = vals$sort_by,
+        sort_dir          = vals$sort_dir,
+        scale_mode        = vals$mode,
+        scale_mode_ei     = vals$mode_ei,
+        axis_text         = vals$text_size,
+        point_size        = vals$point_size,
+        line_width        = vals$line_width,
+        line_colour       = vals$line_colour,
+        cb_safe           = vals$cb_safe
+      ), list(
+        measures          = "checkboxGroup",
+        show_advanced     = "checkbox",
+        advanced_measures = "checkboxGroup",
+        sort_by           = "select",
+        sort_dir          = "radio",
+        scale_mode        = "radio",
+        scale_mode_ei     = "radio",
+        axis_text         = "slider",
+        point_size        = "slider",
+        line_width        = "slider",
+        line_colour       = "colour",
+        cb_safe           = "checkbox"
+      ))
+    }, ignoreInit = TRUE)
 
     # ── Table ─────────────────────────────────────────────────────────────────
     output$centrality_table <- renderDT({

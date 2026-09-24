@@ -95,6 +95,22 @@ build_replication_script <- function(rv) {
   # ── estimation ─────────────────────────────────────────────────────────────
   add(.rs_section(nxt(), "Network estimation"))
 
+  # ── centrality ─────────────────────────────────────────────────────────────
+  if (has_net && !is.null(rv$centrality_df)) {
+    cs_ <- rv$centrality_display_settings %||% list()
+    meas <- cs_$raw_measures %||% c("Strength", "ExpectedInfluence")
+    mode <- cs_$mode %||% "raw"; mode_ei <- cs_$mode_ei %||% "both"
+    add(.rs_section(nxt(), "Centrality"))
+    add("centrality_raw <- qgraph::centrality_auto(W)$node.centrality   # raw scores (Strength, Betweenness, Closeness, ExpectedInfluence)\n",
+        "centrality_raw$ExpectedInfluence2step <- as.numeric(W %*% centrality_raw$ExpectedInfluence)   # 2-step EI\n",
+        "centrality_z <- as.data.frame(scale(centrality_raw))   # z-scores\n",
+        "# scaling used in the app: strength/betweenness/closeness = ", mode, ", expected influence = ", mode_ei, "\n",
+        "# measures shown: ", paste(meas, collapse = ", "), "\n",
+        "# Report raw scores alongside z-scores (Burger et al., 2023).\n",
+        "qgraph::centralityPlot(network, include = ", .rs_vec(intersect(c("Strength", "ExpectedInfluence", "Betweenness", "Closeness"), meas)),
+        ", scale = ", .rs_q(if (identical(mode, "z")) "z-scores" else "raw"), ", orderBy = \"", if (identical(cs_$sort_by %||% "none", "none")) "default" else "Strength", "\")\n\n")
+  }
+
   # ── communities & bridge ───────────────────────────────────────────────────
   if (has_net && !is.null(rv$community_membership)) {
     cp <- ap$communities %||% list()
@@ -180,6 +196,17 @@ build_replication_script <- function(rv) {
           ", binary.data = FALSE, test.edges = TRUE, edges = \"all\", p.adjust.methods = \"holm\")\n",
           "nct$glstrinv.pval; nct$nwinv.pval   # global strength and structure invariance\n")
     add("\n")
+  }
+
+  # ── moderated / relative importance ────────────────────────────────────────
+  if (!is.null(ap$moderation)) {
+    m <- ap$moderation
+    add(.rs_section(nxt(), "Moderated network"))
+    add("mod_vars <- ", .rs_vec(c(m$net_vars, m$moderator)), "\n",
+        "d_mod <- data[, mod_vars]; d_mod <- d_mod[complete.cases(d_mod), ]\n",
+        "mod_fit <- mgm::mgm(as.matrix(d_mod), type = rep(\"g\", ncol(d_mod)), level = rep(1, ncol(d_mod)),\n",
+        "  moderators = ", length(m$net_vars) + 1, ", lambdaSel = \"CV\")   # moderator = ", m$moderator, "\n",
+        "cond <- mgm::condition(mod_fit, values = list(`", length(m$net_vars) + 1, "` = c(-1, 0, 1)[2]))   # repeat for -1 / 0 / +1 (SD units)\n\n")
   }
   if (!is.null(ap$batch)) {
     b <- ap$batch
