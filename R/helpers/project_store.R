@@ -173,3 +173,16 @@ project_file_wrap <- function(snapshot, name = NULL) {
   list(format = PROJECT_FILE_FORMAT, version = 1L, name = name %||% snapshot$project_name %||% NULL,
        saved_at = Sys.time(), snapshot = snapshot)
 }
+
+#' Read a .cleome (or a bare snapshot .rds saved by the app). Returns
+#' list(snapshot, name) or list(error = "...").
+project_file_read <- function(path) {
+  obj <- tryCatch(readRDS(path), error = function(e) NULL)
+  if (is.null(obj) || !is.list(obj)) return(list(error = "That file could not be read as a Cleome project."))
+  if (identical(obj$format, PROJECT_FILE_FORMAT) && is.list(obj$snapshot))
+    return(list(snapshot = obj$snapshot, name = obj$name %||% obj$snapshot$project_name))
+  # a bare snapshot (what the app's own store and autosave hold)
+  if (!is.null(obj$data) || !is.null(obj$network_object) || !is.null(obj$var_manifest))
+    return(list(snapshot = obj, name = obj$project_name))
+  list(error = "That file does not look like a Cleome project.")
+}

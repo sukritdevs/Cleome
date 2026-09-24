@@ -110,17 +110,13 @@ Every page is a self-contained Shiny module in `R/modules/` defining `<name>UI(i
 
 ### Shared reactive state (`rv`)
 
-All modules communicate exclusively through one `reactiveValues` object, `rv`, created in `app.R` (`server` function) and passed into every module server. Modules never talk to each other directly — they read and write fields on `rv`. This keeps each module independently understandable, at the cost of `rv` being the one place you must check when tracing a cross-step bug.
+All modules communicate only through one `reactiveValues`, `rv`, created in `app.R`. Key fields:
 
-Key fields, grouped by pipeline stage:
-
-- **Data**: `rv$data` (raw import) → `rv$data_processed` (after missing-data handling) → `rv$analysis_data` (final analysis-ready frame); `rv$var_manifest` (per-variable type/group metadata); `rv$missing_method`, `rv$mice_*` (multiple-imputation state).
-- **Network (main pipeline)**: `rv$network_object`, `rv$weight_matrix`, `rv$node_names`, `rv$network_method`, `rv$estimation_params`. Every downstream module gates its UI/server on `req(rv$network_object)` (or `rv$weight_matrix`).
-- **DAG (separate pipeline)**: `rv$dag_object`, `rv$dag_adjacency`, `rv$dag_node_names`, `rv$dag_hc_bootstrap` (flags whether the two-figure bootstrap-averaged presentation or the single-fit presentation is active), `rv$dag_boot_strength`/`rv$dag_arc_strength`, `rv$dag_display_settings` (mirrors the live plot-customization sliders so reports match the screen exactly).
-- **Batch Networks**: `rv$batch_networks` — a list of independently-estimated networks, one per variable preset.
-- **Centrality / Bootstrap / Communities / Bridge / Predictability**: `rv$centrality_df`, `rv$r2_values`, `rv$boot_accuracy`, `rv$boot_stability`, `rv$cs_coefficients`, `rv$community_membership`/`rv$community_labels`/`rv$community_colors`, `rv$bridge_result`, `rv$goldbricker`.
-- **Comparison**: uses the group columns defined by `rv$group_defs` (set in Step 1).
-- **Cross-cutting**: `rv$n_cores` (parallel worker count, detected at startup — always use this, never a hardcoded number, in any `bootnet`/`EGAnet` call that accepts `ncores`), `rv$decision_log` (append-only methodological trail), `rv$*_display_settings` (per-module mirrors of live plot styling so Step 11's report and every standalone download reproduce exactly what's on screen), `rv$*_est_id` counters (used to detect and flag stale results after upstream inputs change).
+- **Data**: `rv$data` → `rv$data_processed` → `rv$analysis_data`; `rv$var_manifest` (type/group/label/include per variable); `rv$missing_method`, `rv$mice_*`; `rv$variable_presets`.
+- **Network**: `rv$network_object`, `rv$weight_matrix`, `rv$node_names`, `rv$network_method`, `rv$estimation_params`. Downstream modules gate on `req(rv$network_object)`.
+- **Results**: `rv$centrality_df`, `rv$r2_values`, `rv$boot_accuracy`, `rv$boot_stability`, `rv$cs_coefficients`, `rv$community_membership`/`labels`/`colors`, `rv$bridge_result`, `rv$dag_*`, `rv$batch_networks`, and the table mirrors `rv$export_moderation`, `rv$export_relimp`, `rv$export_nct` used by Export tables.
+- **Reproducibility**: `rv$analysis_params` (settings per analysis, feeds the replication script and methods text), `rv$decision_log`, `rv$*_display_settings` (mirrors of live plot styling so reports match the screen).
+- **Shell**: `rv$visited` (pages opened, drives the done dots), `rv$n_cores` (always use this for `ncores` arguments), `rv$project_name`.
 
 ### Helpers (`R/helpers/`)
 

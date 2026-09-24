@@ -204,6 +204,61 @@ relimpServer <- function(id, rv) {
           "Fitting relative importance network — one regression per variable, so this can take a moment for larger variable sets.")
     })
 
+    observeEvent(input$run_relimp, {
+      req(input$relimp_vars)
+      if (length(input$relimp_vars) < 3) {
+        showNotification("Select at least 3 variables.", type = "error")
+        return()
+      }
+      df_all <- rv$analysis_data %||% rv$data
+      df <- df_all[, input$relimp_vars, drop = FALSE]
+      df <- df[complete.cases(df), , drop = FALSE]
+      if (nrow(df) < 30) {
+        showNotification("Fewer than 30 complete cases available.", type = "error", duration = NULL)
+        return()
+      }
+
+      fit_running(TRUE); fit_error(NULL)
+      shinyjs::disable("run_relimp")
+      showNotification("Fitting relative importance network…", id = "relimp_fit_msg",
+                        duration = NULL, type = "message")
+
+      result <- tryCatch({
+        net <- bootnet::estimateNetwork(
+          df, default = "relimp", normalized = TRUE, type = "lmg",
+          # bootnet's own relimp estimator (bootnet:::bootnet_relimp()) only
+          # accepts "listwise" or "stop" for `missing` — NOT "pairwise" (a
+          # valid choice for the EBICglasso/pcor/cor estimators elsewhere in
+          # this app, but not this one) — passing "pairwise" here threw
+          # 'arg' should be one of "listwise", "stop" on every run. Also
+          # effectively a no-op either way since `df` above is already
+          # filtered to complete.cases() before this call.
+          structureDefault = "EBICglasso", missing = "listwise", verbose = FALSE
+        )
+        wm <- as.matrix(net$graph)
+        list(wm = wm, nodes = colnames(df), n = nrow(df))
+      }, error = function(e) { fit_error(conditionMessage(e)); NULL })
+
+      removeNotification("relimp_fit_msg")
+      fit_running(FALSE)
+      shinyjs::enable("run_relimp")
+
+      if (!is.null(result)) {
+        fit_result(result)
+        record_analysis(rv, "relimp", list(vars = result$nodes, n = result$n, layout = input$relimp_layout))
+        log_decision(
+          rv, step = "Relative Importance", decision = "Alternative estimation method",
+          choice = sprintf("Relative importance network (LMG, EBICglasso structure) over %d variables (N = %d complete cases).",
+                            length(result$nodes), result$n),
+          rationale = "Complements the regularized partial-correlation network with a directed view of each variable's relative contribution to predicting the others.",
+          citation_keys = c("groemping_relaimpo")
+        )
+        showNotification("Relative importance network fitted.", type = "message")
+      } else {
+        showNotification(paste("Relative importance error:", fit_error()), type = "error", duration = NULL)
+      }
+    })
+
     output$relimp_results_ui <- renderUI({
       err <- fit_error()
       if (!is.null(err)) return(div(class = "alert alert-danger mt-2", tags$b("Error: "), err))
@@ -301,6 +356,14 @@ relimpServer <- function(id, rv) {
         write.csv(tb, file, row.names = FALSE)
       }
     )
-  }
-  )
+
+    # Keep the result table on rv so Report & Export can offer it
+    observeEvent(fit_result(), {
+      res <- fit_result(); req(res)
+      rv$export_relimp <- tryCatch({
+        tb <- relimp_orient_strengths(res$wm, rv$r2_values)$table
+        cbind(Label = relabel_nodes(tb$Node, node_label_map(rv)), Variable = tb$Node, tb[, -1, drop = FALSE])
+      }, error = function(e) NULL)
+    }, ignoreNULL = TRUE)
+  })
 }

@@ -167,6 +167,21 @@ EXPORT_TABLE_SPECS <- list(
       res <- build_dag_node_structure(rv$dag_adjacency, rv$dag_node_names, arc_str = rv$dag_arc_strength, boot_strength = rv$dag_boot_strength)
       if (is.null(res)) NULL else res$table
     }),
+  moderation_edges = list(
+    label = "Moderated network edge changes", group = "Other models", needs = "Fit a moderated network first.",
+    description = "Edge weights at each conditioned moderator value and their range.",
+    available = function(rv) is.data.frame(rv$export_moderation),
+    build = function(rv) rv$export_moderation),
+  relimp_strengths = list(
+    label = "Relative importance strengths", group = "Other models", needs = "Fit a relative importance network first.",
+    description = "Node-level relative importance (LMG) strengths.",
+    available = function(rv) is.data.frame(rv$export_relimp),
+    build = function(rv) rv$export_relimp),
+  nct_results = list(
+    label = "NCT results", group = "Comparison", needs = "Run a Network Comparison Test first.",
+    description = "Global strength and structure invariance plus edge-wise Holm-corrected tests.",
+    available = function(rv) is.data.frame(rv$export_nct),
+    build = function(rv) rv$export_nct),
   batch_summary = list(
     label = "Batch networks summary", group = "Batch", needs = "Run Batch Networks first.",
     description = "One row per preset: sample size, variables, edges and method.",
@@ -219,4 +234,3 @@ export_table_filename <- function(rv, key, ext) {
   spec <- EXPORT_TABLE_SPECS[[key]]
   plain_filename(gsub("²", "2", spec$label %||% key, fixed = TRUE), ext)
 }
-

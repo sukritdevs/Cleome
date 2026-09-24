@@ -466,6 +466,33 @@ estimationServer <- function(id, rv) {
           card_header(tags$b("MGM Parameters")),
           card_body(
             numericInput(ns("mgm_k"), "Interaction order (k):", value = 2, min = 2, max = 3),
+            selectInput(ns("mgm_rule"), "Edge combination rule:",
+                        choices = c("AND — conservative (both nodewise regressions agree)" = "AND",
+                                    "OR — liberal (either regression sufficient)"          = "OR"),
+                        selected = "AND"),
+            selectInput(ns("mgm_criterion"), "Regularisation selection:",
+                        choices = c("EBIC (extended BIC)"       = "EBIC",
+                                    "Cross-validation (10-fold)" = "CV"),
+                        selected = "EBIC"),
+            conditionalPanel(
+              condition = "input.mgm_criterion == 'EBIC'", ns = ns,
+              sliderInput(ns("mgm_tuning"), "EBIC tuning (γ):",
+                          min = 0, max = 0.5, value = 0.25, step = 0.05)
+            ),
+            div(class = "small text-muted mb-2",
+                tags$dl(
+                  class = "mb-0",
+                  tags$dt("Edge combination rule"),
+                  tags$dd("AND (recommended) keeps an edge only if both nodewise regressions
+                            agree it exists — fewer edges, lower false-positive rate. OR keeps it
+                            if either does — more sensitive, more false positives."),
+                  tags$dt("Regularisation selection"),
+                  tags$dd("EBIC picks the LASSO penalty by extended BIC; the tuning γ (0–0.5,
+                            default 0.25) trades sensitivity for sparsity, exactly as in
+                            EBICglasso. CV picks it by 10-fold cross-validation instead —
+                            slower, no γ to set, and not deterministic across runs.")
+                )
+            ),
             div(class = "small text-muted",
                 tags$dl(
                   class = "mb-0",
@@ -482,7 +509,7 @@ estimationServer <- function(id, rv) {
                 tags$p(class = "mt-1 mb-0",
                        "See ",
                        tags$a("Haslbeck & Waldorp (2015/2020)",
-                              href = "https://doi.org/10.3758/s13428-015-0594-5",
+                              href = "https://doi.org/10.18637/jss.v093.i08",
                               target = "_blank"),
                        " for the full MGM framework.")
             )
@@ -523,7 +550,7 @@ estimationServer <- function(id, rv) {
                  publication analyses. More samples = more stable posteriors but
                  longer computation. ",
                 tags$a("Williams et al. (2020)",
-                       href = "https://doi.org/10.1177/2515245920930289",
+                       href = "https://doi.org/10.31234/osf.io/t2cn7",
                        target = "_blank"), ".")
           )
         )

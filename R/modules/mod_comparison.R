@@ -1732,6 +1732,20 @@ comparisonServer <- function(id, rv) {
       }
     )
 
+    # Keep the NCT result table on rv so Report & Export can offer it
+    observeEvent(nct_res(), {
+      res <- nct_res(); req(res)
+      rv$export_nct <- tryCatch({
+        summary_df <- data.frame(
+          Edge   = c("(Global Strength Invariance)", "(Network Structure Invariance)"),
+          Diff_obs = round(c(res$glstrinv.real, res$nwinv.real), 4),
+          p_Holm = round(c(res$glstrinv.pval, res$nwinv.pval), 4),
+          stringsAsFactors = FALSE)
+        edge_df <- nct_edge_df(res)
+        if (!is.null(edge_df)) rbind(summary_df, edge_df) else summary_df
+      }, error = function(e) NULL)
+    }, ignoreNULL = TRUE)
+
     # ── Centrality comparison ─────────────────────────────────────────────────
     output$centrality_header <- renderUI({
       is_multi <- isolate(input$comp_type) == "multigroup"
@@ -1776,7 +1790,7 @@ comparisonServer <- function(id, rv) {
                         if (abs(rho) >= 0.70) "(consistent rankings)" else if (abs(rho) >= 0.40) "(moderate agreement)" else "(divergent rankings)"),
               tags$br(),
               tags$small(class = "text-muted",
-                         "Run bootstrap stability (Step 5) before drawing conclusions. See ",
+                         "Run bootstrap stability (Stability) before drawing conclusions. See ",
                          tags$a("Bringmann et al. (2019)", href = REFS$bringmann_centrality[2], target = "_blank"), "."))
         } else {
           div(class = "text-muted small mb-2", bsicons::bs_icon("info-circle"),

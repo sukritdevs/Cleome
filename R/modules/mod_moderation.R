@@ -308,6 +308,21 @@ moderationServer <- function(id, rv) {
       removeNotification("mod_fit_msg")
       fit_running(FALSE)
       shinyjs::enable("run_mod")
+
+      if (!is.null(result)) {
+        fit_result(result)
+        record_analysis(rv, "moderation", list(net_vars = result$net_vars, moderator = result$moderator, n = result$n))
+        log_decision(
+          rv, step = "Moderated Networks", decision = "Moderator variable",
+          choice = sprintf("Moderated MGM with '%s' as moderator over %d network variables (N = %d complete cases).",
+                            result$moderator, length(result$net_vars), result$n),
+          rationale = "Tests whether edge strengths vary as a function of a third variable, beyond what a single pairwise network can show.",
+          citation_keys = c("mgm_moderated")
+        )
+        showNotification("Moderated network fitted.", type = "message")
+      } else {
+        showNotification(paste("Moderated network error:", fit_error()), type = "error", duration = NULL)
+      }
     })
 
     output$mod_results_ui <- renderUI({
@@ -378,6 +393,13 @@ moderationServer <- function(id, rv) {
         write.csv(build_moderation_edge_table(res$wadj_list, relabel_nodes(res$net_vars, node_label_map(rv))), file, row.names = FALSE)
       }
     )
-  }
-  )
+
+    # Keep the result table on rv so Report & Export can offer it
+    observeEvent(fit_result(), {
+      res <- fit_result(); req(res)
+      rv$export_moderation <- tryCatch(
+        build_moderation_edge_table(res$wadj_list, relabel_nodes(res$net_vars, node_label_map(rv))),
+        error = function(e) NULL)
+    }, ignoreNULL = TRUE)
+  })
 }

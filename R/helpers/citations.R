@@ -41,14 +41,14 @@ REFS <- list(
     "https://doi.org/10.1038/srep05918"
   ),
   haslbeck_mgm = c(
-    "Haslbeck & Waldorp (2015/2020) — mgm: Estimating time-varying mixed graphical models",
-    "https://doi.org/10.3758/s13428-015-0594-5"
+    "Haslbeck & Waldorp (2020) — mgm: Estimating time-varying mixed graphical models in high-dimensional data",
+    "https://doi.org/10.18637/jss.v093.i08"
   ),
 
   # --- Bayesian ---
   williams_bggm = c(
-    "Williams et al. (2020) — BGGM: Bayesian Gaussian Graphical Models in R",
-    "https://doi.org/10.1177/2515245920930289"
+    "Williams & Mulder (2020) — BGGM: Bayesian Gaussian Graphical Models in R",
+    "https://doi.org/10.31234/osf.io/t2cn7"
   ),
 
   # --- Centrality ---
@@ -123,8 +123,26 @@ REFS <- list(
     "https://doi.org/10.1201/9780429246593"
   ),
   van_borkulo_nct = c(
-    "van Borkulo et al. (2022) — Comparing network structures on three aspects",
-    "https://doi.org/10.1177/25152459211081396"
+    "van Borkulo et al. (2023) — Comparing network structures on three aspects: A permutation test",
+    "https://doi.org/10.1037/met0000476"
+  ),
+
+  # --- Power / sample-size analysis ---
+  constantin_powerly = c(
+    "Constantin, Schuurman, & Vermunt (2021) — A General Monte Carlo Method for Sample Size Analysis in the Context of Network Models",
+    "https://doi.org/10.31234/osf.io/j5v7u"
+  ),
+
+  # --- Moderated networks ---
+  mgm_moderated = c(
+    "Haslbeck & Waldorp (2020) — mgm: Estimating time-varying mixed graphical models in high-dimensional data",
+    "https://doi.org/10.18637/jss.v093.i08"
+  ),
+
+  # --- Relative importance networks ---
+  groemping_relaimpo = c(
+    "Groemping (2006) — Relative Importance for Linear Regression in R: The Package relaimpo",
+    "https://doi.org/10.18637/jss.v017.i01"
   ),
 
   # --- Replication / critical ---

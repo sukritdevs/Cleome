@@ -261,6 +261,12 @@ build_replication_script <- function(rv) {
         "  moderators = ", length(m$net_vars) + 1, ", lambdaSel = \"CV\")   # moderator = ", m$moderator, "\n",
         "cond <- mgm::condition(mod_fit, values = list(`", length(m$net_vars) + 1, "` = c(-1, 0, 1)[2]))   # repeat for -1 / 0 / +1 (SD units)\n\n")
   }
+  if (!is.null(ap$relimp)) {
+    add(.rs_section(nxt(), "Relative importance network"))
+    add("relimp <- bootnet::estimateNetwork(data[, ", .rs_vec(ap$relimp$vars), "], default = \"relimp\", normalized = TRUE, type = \"lmg\",\n",
+        "  structureDefault = \"EBICglasso\", missing = \"listwise\")\n",
+        "qgraph::qgraph(relimp$graph, directed = TRUE, layout = ", .rs_q(ap$relimp$layout %||% "circle"), ")\n\n")
+  }
   if (!is.null(ap$batch)) {
     b <- ap$batch
     add(.rs_section(nxt(), "Batch networks (one network per variable preset)"))
@@ -274,4 +280,3 @@ build_replication_script <- function(rv) {
   add("sessionInfo()\n")
   paste(out, collapse = "")
 }
-
