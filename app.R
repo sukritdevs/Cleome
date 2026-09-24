@@ -6,6 +6,10 @@
 # ── Package check & auto-install (must run before any library() call) ─────────
 source("R/setup/packages.R", local = FALSE)
 
+# DataTables must not stretch to fill their container (it made download buttons
+# overlap the "Showing x of y entries" footer).
+options(DT.fillContainer = FALSE)
+
 # ── Shared utilities (must come before modules) ───────────────────────────────
 source("R/utils.R")
 
@@ -78,6 +82,15 @@ source("R/helpers/variable_presets.R")
 source("R/helpers/network_estimation_core.R")
 source("R/helpers/download_naming.R")
 source("R/helpers/result_importance.R")
+source("R/helpers/project_store.R")
+source("R/helpers/ui_state.R")
+
+# i18n groundwork (FUTURE_PLANS.md) — i18n.R must load before the per-
+# language string registries below, since register_i18n_strings() (called
+# at the top level of each strings_*.R file) must already be defined.
+source("R/helpers/i18n.R")
+source("R/i18n/strings_en.R")
+source("R/i18n/strings_es.R")
 source("R/modules/mod_import.R")
 source("R/modules/mod_diagnostics.R")
 source("R/modules/mod_estimation.R")

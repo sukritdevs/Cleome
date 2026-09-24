@@ -162,34 +162,41 @@ predictabilityServer <- function(id, rv) {
 
       withProgress(message = "Computing predictability…", {
         tryCatch({
-          vm     <- rv$var_manifest
-          types  <- if (!is.null(vm)) {
-            sapply(colnames(df), function(v)
-              switch(vm[[v]]$type %||% "continuous",
-                     continuous = "g", ordinal = "g", binary = "b", categorical = "c", "g"))
-          } else rep("g", ncol(df))
+          # When Step 3 already fitted an MGM, reuse that exact fit (same k,
+          # rule, criterion, type/level vectors) instead of quietly re-fitting
+          # a fresh k = 2 MGM that may disagree with the displayed network.
+          # rv$network_object is a bootnetResult in that case; its $results
+          # slot holds the underlying mgm fit and $data the (listwise) matrix.
+          reuse_mgm <- isTRUE((rv$network_method %||% "") == "mgm") &&
+            inherits(rv$network_object, "bootnetResult") &&
+            !is.null(rv$network_object$results)
 
-          levels <- sapply(seq_along(types), function(i) {
-            if (types[i] %in% c("b", "c")) length(unique(na.omit(df[[i]]))) else 1
-          })
+          if (reuse_mgm) {
+            fit      <- rv$network_object$results
+            pred_mat <- as.matrix(rv$network_object$data %||% df)
+          } else {
+            tl <- mgm_type_level(df, rv$var_manifest)
+            fit <- mgm::mgm(data = as.matrix(df), type = tl$type, level = tl$level,
+                            k = 2, verbatim = FALSE)
+            pred_mat <- as.matrix(df)
+          }
 
-          fit  <- mgm::mgm(data = as.matrix(df), type = types, level = levels,
-                           k = 2, verbatim = FALSE)
-
-          # mgm::predict is not exported in newer mgm versions — use base predict dispatch
+          # predict.mgm is the documented S3 method; the mgm::: fallback is a
+          # safety net for older mgm builds where dispatch on the fit class
+          # is not registered.
           pred <- tryCatch(
-            predict(fit, data = as.matrix(df)),
-            error = function(e) mgm:::predict.mgm(fit, data = as.matrix(df))
+            predict(fit, data = pred_mat),
+            error = function(e) mgm:::predict.mgm(fit, data = pred_mat)
           )
 
           # Extract R2 robustly (column name varies across mgm versions)
           err <- pred$errors
           r2_col <- intersect(c("R2", "R2.1", "Accuracy", "accuracy"), colnames(err))[1]
-          r2 <- if (!is.na(r2_col)) err[, r2_col] else rep(NA_real_, ncol(df))
+          r2 <- if (!is.na(r2_col)) err[, r2_col] else rep(NA_real_, ncol(pred_mat))
           # For binary nodes, Accuracy is returned instead of R2
           acc_col <- intersect(c("Accuracy", "accuracy"), colnames(err))[1]
           if (!is.na(acc_col) && all(is.na(r2))) r2 <- err[, acc_col]
-          names(r2) <- colnames(df)
+          names(r2) <- colnames(pred_mat)
 
           rv$r2_values             <- r2
           rv$predictability_est_id <- rv$estimation_id %||% 0L

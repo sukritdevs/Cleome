@@ -201,6 +201,29 @@ relimpServer <- function(id, rv) {
           tags$span(class = "spinner-border spinner-border-sm flex-shrink-0"),
           "Fitting relative importance network — one regression per variable, so this can take a moment for larger variable sets.")
     })
+
+    draw_relimp_plot <- function() {
+      res <- fit_result(); req(res)
+      alpha <- input$relimp_alpha %||% 0.85
+      col   <- input$relimp_pos_col %||% "#0072B2"
+      curve <- input$relimp_curve %||% 0
+      wm <- res$wm
+      dimnames(wm) <- list(relabel_nodes(res$nodes, node_label_map(rv)), relabel_nodes(res$nodes, node_label_map(rv)))
+      qgraph::qgraph(
+        wm, labels = colnames(wm), directed = TRUE, layout = input$relimp_layout %||% "circle",
+        theme = "colorblind", fade = FALSE,
+        vsize = input$relimp_node_size %||% 10, label.cex = input$relimp_label_size %||% 1,
+        color = input$relimp_node_col %||% "#ffffff",
+        esize = input$relimp_edge_width %||% 8,
+        asize = input$relimp_arrow_size %||% 5,
+        arrowAngle = (input$relimp_arrow_angle %||% 23) * pi / 180,
+        curve = curve, curveAll = curve > 0,
+        minimum = input$relimp_min_weight %||% 0,
+        posCol = grDevices::adjustcolor(col, alpha.f = alpha),
+        negCol = grDevices::adjustcolor("#D55E00", alpha.f = alpha),
+        edge.labels = isTRUE(input$relimp_edge_labels)
+      )
+    }
   }
   )
 }

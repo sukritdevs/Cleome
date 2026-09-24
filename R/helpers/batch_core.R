@@ -199,6 +199,45 @@ nct_centrality_table <- function(res, labels = NULL) {
   out
 }
 
+#' The two estimated networks side by side with a shared layout and scale.
+plot_nct_networks <- function(res, labels = NULL, titles = c("Group 1", "Group 2"), settings = list()) {
+  n1 <- res$nw1; n2 <- res$nw2
+  if (is.null(n1) || is.null(n2)) { graphics::plot.new(); graphics::text(0.5, 0.5, "Networks not available"); return(invisible()) }
+  if (!is.null(labels) && !is.null(colnames(n1))) {
+    nm <- ifelse(colnames(n1) %in% names(labels), unname(labels[colnames(n1)]), colnames(n1))
+    dimnames(n1) <- list(nm, nm); dimnames(n2) <- list(nm, nm)
+  }
+  lay <- tryCatch(qgraph::averageLayout(n1, n2), error = function(e) "spring")
+  mx  <- max(abs(c(n1, n2)), 1e-6)
+  op <- graphics::par(mfrow = c(1, 2)); on.exit(graphics::par(op))
+  for (i in 1:2) {
+    do.call(qgraph::qgraph, c(list(list(n1, n2)[[i]], layout = lay, maximum = mx, title = titles[i], mar = c(2, 2, 3, 2),
+                                    aspect = TRUE, theme = "colorblind"), batch_qgraph_args(settings)))
+  }
+}
+
+# ── Network plot settings shared by every batch/NCT network figure ───────────
+
+BATCH_NETWORK_DEFAULTS <- list(
+  layout = "spring", vsize = 8, label_cex = 0.85, esize = 8, minimum = 0, alpha = 0.9,
+  pos_col = "#0072B2", neg_col = "#D55E00", node_col = "#ffffff", edge_labels = FALSE
+)
+
+#' Translate the app's plot-setting list into qgraph() arguments.
+batch_qgraph_args <- function(s = list()) {
+  s <- utils::modifyList(BATCH_NETWORK_DEFAULTS, s[!vapply(s, is.null, logical(1))])
+  list(vsize = s$vsize, label.cex = s$label_cex, esize = s$esize, minimum = s$minimum, color = s$node_col,
+       posCol = grDevices::adjustcolor(s$pos_col, alpha.f = s$alpha), negCol = grDevices::adjustcolor(s$neg_col, alpha.f = s$alpha),
+       edge.labels = isTRUE(s$edge_labels), fade = FALSE)
+}
+
+#' One batch network figure (square aspect so nodes never stretch into ellipses).
+draw_batch_network <- function(wm, labels, title = NULL, settings = list()) {
+  s <- utils::modifyList(BATCH_NETWORK_DEFAULTS, settings[!vapply(settings, is.null, logical(1))])
+  do.call(qgraph::qgraph, c(list(wm, layout = s$layout, labels = labels, title = title, mar = c(2, 2, 3, 2),
+                                  aspect = TRUE, theme = "colorblind"), batch_qgraph_args(s)))
+}
+
 # ── Plain-language NCT notes ─────────────────────────────────────────────────
 
 NCT_RANDOM_SPLIT_NOTE <- paste(
