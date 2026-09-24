@@ -157,6 +157,15 @@ build_full_report_html <- function(rv, sections, figures = TRUE) {
     ref_keys <- c(ref_keys, "haslbeck_predictability")
   }
 
+  # ── DAG ────────────────────────────────────────────────────────────────────
+  if ("dag" %in% secs && !is.null(rv$dag_adjacency)) {
+    de <- export_table_build(rv, "dag_edges")
+    body <- c(body, "<h2>Directed Acyclic Graph</h2>",
+              .fr_para("The directed graph is exploratory. Arrows describe a possible ordering consistent with the data, not established causal effects (Ryan, Bringmann, & Schuurman, 2022; Briganti, Scutari, & McNally, 2023)."),
+              if (!is.null(de)) .fr_table(de, nt(), "Arrows of the Estimated Directed Graph"), fig("dag_bic"), fig("dag_direction"), fig("dag"))
+    ref_keys <- c(ref_keys, "briganti_bayesian_networks_tutorial", "ryan_causal_network")
+  }
+
   # ── Decisions ──────────────────────────────────────────────────────────────
   if ("decisions" %in% secs && length(rv$decision_log %||% list()) > 0) {
     dt <- export_table_build(rv, "decision_log")
@@ -175,4 +184,3 @@ build_full_report_html <- function(rv, sections, figures = TRUE) {
     sprintf('<p class="draft">Generated with Cleome on %s. Machine-generated draft: verify every value and add your own interpretation before submission.</p>', format(Sys.Date(), "%d %B %Y")),
     "</body></html>")
 }
-

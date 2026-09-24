@@ -192,6 +192,8 @@ relimpServer <- function(id, rv) {
             )
           )
         ),
+
+        uiOutput(ns("relimp_results_ui"))
       )
     })
 
@@ -200,6 +202,48 @@ relimpServer <- function(id, rv) {
       div(class = "alert alert-info d-flex align-items-center gap-2 py-2 mt-2",
           tags$span(class = "spinner-border spinner-border-sm flex-shrink-0"),
           "Fitting relative importance network — one regression per variable, so this can take a moment for larger variable sets.")
+    })
+
+    output$relimp_results_ui <- renderUI({
+      err <- fit_error()
+      if (!is.null(err)) return(div(class = "alert alert-danger mt-2", tags$b("Error: "), err))
+      res <- fit_result()
+      if (is.null(res)) return(NULL)
+
+      orient <- relimp_orient_strengths(res$wm, rv$r2_values)
+      orient_note <- switch(orient$orientation,
+        row = "Row sums are labelled \"In-strength (predictability)\" below — they matched this session's Predictability R² values closely.",
+        col = "Column sums are labelled \"In-strength (predictability)\" below — they matched this session's Predictability R² values closely.",
+        "Orientation shown as raw row/column sums - run Predictability first to auto-label which one is \"in-strength\" (they should equal R² exactly for this method)."
+      )
+
+      tagList(
+        card(class = "mt-3",
+          card_header("Directed network"),
+          card_body(
+            plotOutput(ns("relimp_plot"), height = "450px"),
+            div(class = "mt-2", downloadButton(ns("dl_relimp_png"), "PNG", class = "btn-sm btn-outline-secondary"))
+          )
+        ),
+        card(class = "mt-3",
+          card_header("Row/column sums per node"),
+          card_body(
+            div(class = "alert alert-light border small", orient_note),
+            DTOutput(ns("relimp_table")),
+            div(class = "mt-2", downloadButton(ns("dl_relimp_csv"), "CSV", class = "btn-sm btn-outline-secondary"))
+          )
+        ),
+        interpret_note(
+          interpret = list(
+            tags$p("Read each arrow as \u201cthe source variable accounts for this share of the target's explained variance\u201d. The ", tags$b("in-strength"),
+                   " of a node (all arrows pointing into it) equals its R\u00b2, its predictability; the ", tags$b("out-strength"),
+                   " (all arrows leaving it) is how much of the rest of the network it helps to predict. A node with high out-strength is an important predictor of others, which is not the same as being a cause."),
+            tags$p("Compare with the EBICglasso network from Estimate: edges that appear in both are the most robust connections, whereas edges present only here reflect predictive contribution rather than conditional dependence.")
+          ),
+          report = "A relative importance network (LMG metric; Gr\u00f6mping, 2006) was estimated to show how the explained variance of each symptom was distributed across the other symptoms (cf. Robinaugh et al., 2014). Arrows point from predictor to predicted symptom; in-strength equals node predictability (R\u00b2).",
+          ref_keys = c("groemping_relaimpo", "robinaugh_2014_relimp")
+        )
+      )
     })
 
     draw_relimp_plot <- function() {
@@ -224,6 +268,39 @@ relimpServer <- function(id, rv) {
         edge.labels = isTRUE(input$relimp_edge_labels)
       )
     }
+
+    output$relimp_plot <- renderPlot(draw_relimp_plot())
+
+    output$dl_relimp_png <- downloadHandler(
+      filename = function() plain_filename("Relative_Importance_Network", "png"),
+      content  = function(file) {
+        grDevices::png(file, width = 8, height = 7, units = "in", res = 300)
+        draw_relimp_plot(); grDevices::dev.off()
+      }
+    )
+
+    output$relimp_table <- renderDT({
+      res <- fit_result(); req(res)
+      orient <- relimp_orient_strengths(res$wm, rv$r2_values)
+      df <- orient$table
+      df$Node <- relabel_nodes(df$Node, node_label_map(rv))
+      if (orient$orientation == "row") {
+        names(df) <- c("Node", "In-strength (predictability)", "Out-strength (influence)")
+      } else if (orient$orientation == "col") {
+        names(df) <- c("Node", "Out-strength (influence)", "In-strength (predictability)")
+      }
+      datatable(df, rownames = FALSE, options = list(pageLength = 10))
+    })
+
+    output$dl_relimp_csv <- downloadHandler(
+      filename = function() plain_filename("Relative_Importance_Strengths", "csv"),
+      content  = function(file) {
+        res <- fit_result(); req(res)
+        tb <- relimp_orient_strengths(res$wm, rv$r2_values)$table
+        tb <- cbind(Label = relabel_nodes(tb$Node, node_label_map(rv)), Variable = tb$Node, tb[, -1, drop = FALSE])
+        write.csv(tb, file, row.names = FALSE)
+      }
+    )
   }
   )
 }

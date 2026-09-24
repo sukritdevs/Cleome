@@ -136,6 +136,11 @@ EXPORT_TABLE_SPECS <- list(
       if (!is.na(cc$lo) && !is.na(cc$hi)) out$CI_width <- abs(out[[cc$hi]] - out[[cc$lo]])
       out[, vapply(out, function(x) is.numeric(x) || is.character(x) || is.factor(x), logical(1)), drop = FALSE]
     }),
+  dag_edges = list(
+    label = "DAG edge list", group = "Directed graph", needs = "Estimate a DAG first.",
+    description = "Every arrow of the directed graph, with arc strength and direction probability for bootstrap fits.",
+    available = function(rv) !is.null(rv$dag_adjacency),
+    build = function(rv) build_dag_edge_list(rv$dag_adjacency, rv$dag_node_names, rv$dag_arc_strength, rv$dag_boot_strength)),
   dag_nodes = list(
     label = "DAG node structure", group = "Directed graph", needs = "Estimate a DAG first.",
     description = "Root, mediator and terminal nodes with in- and out-degree.",
