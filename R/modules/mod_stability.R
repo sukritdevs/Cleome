@@ -1172,7 +1172,41 @@ cs_interpretation <- function(cs) {
 # number of errors in bootstraps reached", means too many individual bootstrap
 # resamples failed to produce a valid network — usually a non-positive-definite
 # correlation matrix or glasso non-convergence within a resample).
-diagnose_bootstrap_failure <- function(net_obj, err_msg) {
+diagnose_bootstrap_failure <- function(net_obj, err_msg, method = NULL) {
+  # bootnet::bootnet() only accepts a genuine `bootnetResult` object (what
+  # bootnet::estimateNetwork() itself returns — EBICglasso/pcor/cor AND mgm
+  # here all produce one). Ising and BGGM in this app instead fit and store
+  # the RAW IsingFit::IsingFit()/BGGM::explore() object directly (see
+  # network_estimation_core.R) — not a bootnetResult — which is exactly why
+  # bootnet::bootnet() throws the cryptic, otherwise-unexplained "incorrect
+  # number of dimensions" (it ends up 2-D-indexing that fit object as if it
+  # were the raw data). Caught here up front with a specific explanation
+  # rather than falling through to the generic $data-based diagnosis below,
+  # which can't say anything useful either (net_obj$data is NULL for those
+  # two methods, since they aren't bootnetResult objects).
+  #
+  # Keyed on `method` (which callers already have from rv$network_method),
+  # NOT on inherits(net_obj, "bootnetResult") — this file's own test suite
+  # (test-bootstrap-diagnostics.R) exercises the $data-based diagnosis below
+  # using plain, unclassed list(data = ...) fixtures that were never meant
+  # to carry the real bootnetResult S3 class, and a class-based check broke
+  # every one of those tests despite them having nothing to do with
+  # Ising/BGGM.
+  if (!is.null(method) && method %in% c("ising", "bggm")) {
+    method_lbl <- switch(method %||% "",
+      ising = "Ising Model", bggm = "Bayesian GGM",
+      "this estimation method"
+    )
+    return(div(
+      class = "alert alert-danger mt-2", style = "font-size:0.85rem;",
+      tags$b(bsicons::bs_icon("exclamation-triangle-fill"), " Bootstrap not supported for this network type: "),
+      tags$p(class = "mb-1 mt-1",
+        sprintf("Stability's edge-accuracy and stability bootstraps support networks estimated with EBICglasso, Partial Correlations, the plain Correlation Network method, or Mixed Graphical Model (MGM) — not %s.", method_lbl)),
+      tags$p(class = "mb-0",
+        "Re-estimate the network in Estimate with one of those methods to use this tab, or skip Stability for this network and rely on other robustness checks.")
+    ))
+  }
+
   df <- tryCatch(net_obj$data, error = function(e) NULL)
 
   if (is.null(df) || !is.data.frame(df) || nrow(df) == 0) {
@@ -1201,18 +1235,18 @@ diagnose_bootstrap_failure <- function(net_obj, err_msg) {
       n, p, ratio)
   if (pct_missing > 5)
     issues[[length(issues) + 1]] <- sprintf(
-      "%.1f%% missing data detected. Pairwise deletion on small bootstrap resamples can leave some variable pairs with too few complete observations to estimate a correlation, causing repeated failures. Consider applying multiple imputation (Step 1 → Strategy) instead of pairwise/listwise deletion.",
+      "%.1f%% missing data detected. Pairwise deletion on small bootstrap resamples can leave some variable pairs with too few complete observations to estimate a correlation, causing repeated failures. Consider applying multiple imputation (Import → Strategy) instead of pairwise/listwise deletion.",
       pct_missing)
   if (length(zero_var) > 0)
     issues[[length(issues) + 1]] <- sprintf(
-      "Zero/near-zero variance variable(s): %s. A bootstrap resample can easily draw a subsample where these become perfectly constant, which breaks correlation estimation. Consider excluding them in Step 1 → Variable Setup.",
+      "Zero/near-zero variance variable(s): %s. A bootstrap resample can easily draw a subsample where these become perfectly constant, which breaks correlation estimation. Consider excluding them in Import → Variable Setup.",
       paste(zero_var, collapse = ", "))
   if (length(near_const) > 0)
     issues[[length(issues) + 1]] <- sprintf(
       "Highly skewed/near-constant variable(s) (> 95%% same value): %s. These are prone to becoming constant within a bootstrap resample. Consider excluding or recoding them.",
       paste(near_const, collapse = ", "))
   if (length(issues) == 0)
-    issues[[1]] <- "No obvious data issue detected (adequate observations-per-node ratio, low missingness, no near-constant variables) — this may be a borderline case where the network is near the edge of estimability. Try increasing gamma (more regularisation) in Step 3."
+    issues[[1]] <- "No obvious data issue detected (adequate observations-per-node ratio, low missingness, no near-constant variables) — this may be a borderline case where the network is near the edge of estimability. Try increasing gamma (more regularisation) in Estimate."
 
   div(
     class = "alert alert-danger mt-2",
@@ -1229,9 +1263,160 @@ diagnose_bootstrap_failure <- function(net_obj, err_msg) {
     tags$b("Likely cause(s) found:"),
     tags$ul(class = "mb-1", lapply(issues, tags$li)),
     tags$p(class = "mb-0 small text-muted",
-      "General remedies: increase sample size, apply multiple imputation instead of pairwise/listwise deletion (Step 1), ",
-      "exclude near-constant/rare variables (Step 1 → Variable Setup), or increase EBIC gamma (Step 3) for a sparser, ",
+      "General remedies: increase sample size, apply multiple imputation instead of pairwise/listwise deletion (Import), ",
+      "exclude near-constant/rare variables (Import → Variable Setup), or increase EBIC gamma (Estimate) for a sparser, ",
       "more stable model.")
   )
 }
 
+
+
+# ── Publication-ready stability tables, text and report ───────────────────────
+
+.pretty_measure <- function(m) {
+  map <- c(strength = "Strength", expectedInfluence = "Expected influence (1-step)", betweenness = "Betweenness",
+           closeness = "Closeness", outStrength = "Out-strength", inStrength = "In-strength")
+  ifelse(m %in% names(map), map[m], m)
+}
+
+#' Summary statistics of an edge-accuracy bootstrap (mean/range of 95% CI widths).
+stability_accuracy_stats <- function(b_acc) {
+  if (is.null(b_acc)) return(NULL)
+  summ <- tryCatch(summary(b_acc), error = function(e) NULL)
+  if (is.null(summ)) return(NULL)
+  cc <- ci_cols(summ)
+  if (is.na(cc$lo) || is.na(cc$hi)) return(NULL)
+  type_col <- intersect(c("type", "Type"), colnames(summ))[1]
+  rows <- if (!is.na(type_col)) summ[!is.na(summ[[type_col]]) & summ[[type_col]] == "edge", , drop = FALSE] else summ
+  if (nrow(rows) == 0) return(NULL)
+  nz <- if ("mean" %in% colnames(rows)) !is.na(rows$mean) & abs(rows$mean) > 1e-6 else rep(TRUE, nrow(rows))
+  # CI widths are summarised over the edges that are non-zero in the sample network
+  w <- abs(rows[[cc$hi]] - rows[[cc$lo]])
+  w_nz <- w[nz]
+  if (length(w_nz) == 0) w_nz <- w
+  list(n_edges = nrow(rows), n_nonzero = sum(nz),
+       mean_width = mean(w_nz, na.rm = TRUE), min_width = min(w_nz, na.rm = TRUE), max_width = max(w_nz, na.rm = TRUE),
+       B = length(b_acc$boots))
+}
+
+#' Draft Results sentences (plain text with citations, and HTML with links).
+stability_results_text <- function(acc, cs, p) {
+  out <- list(acc = NULL, cs = NULL, acc_html = NULL, cs_html = NULL)
+  if (!is.null(acc)) {
+    t <- sprintf(paste0("Edge-weight accuracy was assessed with %s non-parametric bootstrap samples. The mean width of the 95%% bootstrapped confidence intervals ",
+                        "of the non-zero edges was %.3f (range %.3f\u2013%.3f), indicating that edge weights were estimated %s (Epskamp, Borsboom, & Fried, 2018)."),
+                 format(acc$B, big.mark = ","), acc$mean_width, acc$min_width, acc$max_width,
+                 if (acc$mean_width < 0.2) "with good precision" else if (acc$mean_width < 0.4) "with moderate precision" else "with limited precision")
+    out$acc <- t; out$acc_html <- linkify_citations(t)
+  }
+  if (!is.null(cs) && length(cs) > 0) {
+    vals <- vapply(names(cs), function(m) sprintf("%s (<i>CS</i> = %.2f)", tolower(.pretty_measure(m)), as.numeric(cs[[m]])), "")
+    worst <- min(unlist(cs), na.rm = TRUE)
+    verdict <- if (worst >= 0.5) "was good for all measures, exceeding both the minimum (0.25) and the preferred (0.50) recommended values"
+               else if (worst >= 0.25) "was adequate, above the minimum of 0.25 but below the preferred 0.50 for at least one measure, so rankings are interpreted with caution"
+               else "was poor (below 0.25) for at least one measure, so rankings for that measure are not interpreted"
+    t <- sprintf("Centrality stability, assessed with case-dropping subset bootstrapping, %s: %s (Epskamp, Borsboom, & Fried, 2018).",
+                 verdict, paste(vals, collapse = "; "))
+    out$cs <- gsub("</?i>", "", t)
+    out$cs_html <- linkify_citations_keep_tags(t)
+  }
+  out
+}
+
+#' linkify_citations() escapes HTML; this variant lets the simple <i> tags used in
+#' generated sentences through.
+linkify_citations_keep_tags <- function(text) {
+  html <- linkify_citations(text)
+  gsub("&lt;(/?)i&gt;", "<\\1i>", html)
+}
+
+#' The two APA tables (HTML strings, NULL when the underlying bootstrap has not run).
+stability_tables <- function(p, acc, cs, B_stab = NULL) {
+  method_lbl <- switch(as.character(p$method %||% ""), ebicglasso = "EBICglasso", EBICglasso = "EBICglasso",
+                       pcor = "Partial correlations", cor = "Correlations", mgm = "Mixed graphical model",
+                       as.character(p$method %||% "\u2014"))
+  t1 <- if (!is.null(acc)) apa_table_string(
+    "Table 1", "Edge-Weight Accuracy From Non-Parametric Bootstrapping",
+    headers = c("Statistic", "Value"),
+    rows = list(
+      c("Estimation method", html_esc(method_lbl)),
+      c("Sample size (<i>N</i>)", as.character(p$n %||% "\u2014")),
+      c("Number of nodes", as.character(p$p %||% "\u2014")),
+      c("Bootstrap samples (<i>B</i>)", format(acc$B, big.mark = ",")),
+      c("Non-zero edges / possible edges", sprintf("%d / %d", acc$n_nonzero, acc$n_edges)),
+      c("Mean width of 95% CI", sprintf("%.3f", acc$mean_width)),
+      c("Range of 95% CI widths", sprintf("%.3f\u2013%.3f", acc$min_width, acc$max_width))
+    ),
+    note = paste0("CI = bootstrapped percentile confidence interval; widths are summarised over edges that are non-zero in the sample network. ",
+                  "Precision is judged by interval width rather than by whether an interval includes zero (Burger et al., 2023). ",
+                  "Non-parametric bootstrap following Epskamp, Borsboom, & Fried (2018).")
+  ) else NULL
+  t2 <- if (!is.null(cs) && length(cs) > 0) apa_table_string(
+    "Table 2", "Centrality Stability From Case-Dropping Subset Bootstrapping",
+    headers = c("Centrality measure", "<i>CS</i>-coefficient", "Interpretation"),
+    rows = lapply(names(cs), function(m) c(.pretty_measure(m), sprintf("%.2f", as.numeric(cs[[m]])),
+                                            sub(" \u2014.*$", "", cs_interpretation(as.numeric(cs[[m]]))))),
+    note = paste0("<i>CS</i>-coefficient = the maximum proportion of cases that can be dropped so that, with 95% probability, the correlation between the ",
+                  "original and subset centrality orderings remains at least .70",
+                  if (!is.null(B_stab)) sprintf(" (%s case-dropping samples)", format(B_stab, big.mark = ",")) else "",
+                  ". <i>CS</i> \u2265 .50 = good; .25\u2013.49 = adequate, interpret with caution; < .25 = do not interpret (Epskamp, Borsboom, & Fried, 2018).")
+  ) else NULL
+  # linkify citations inside notes
+  fix <- function(x) if (is.null(x)) NULL else gsub("&lt;(/?)i&gt;", "<\\1i>", linkify_citations(x))
+  list(acc = fix(t1), cs = fix(t2))
+}
+
+#' Self-contained, print-friendly HTML report of the stability analyses.
+stability_report_html <- function(p, b_acc, b_stab, cs, B_stab, ci_args = list(), stab_measures = NULL, stab_colors = NULL) {
+  acc <- stability_accuracy_stats(b_acc)
+  tbl <- stability_tables(p, acc, cs, B_stab)
+  txt <- stability_results_text(acc, cs, p)
+  method_lbl <- as.character(p$method %||% "not recorded")
+
+  fig_acc <- if (!is.null(b_acc)) {
+    n_edges <- if (!is.null(acc)) max(acc$n_nonzero, 6) else 20
+    html_figure("Figure 1", "Bootstrapped 95% Confidence Intervals of Edge Weights",
+                png_data_uri(function() do.call(draw_ci_plot, c(list(b_acc), ci_args)),
+                             width = 7, height = min(12, max(4, 0.19 * n_edges + 1.5))),
+                note = "Points show the sample edge weights, bars the 95% percentile bootstrap intervals; green points indicate intervals that exclude zero.")
+  } else ""
+  fig_cs <- if (!is.null(b_stab)) {
+    meas <- stab_measures %||% intersect(c("strength", "expectedInfluence"), names(cs))
+    cmap <- stab_colors[intersect(names(stab_colors), meas)]
+    html_figure("Figure 2", "Correlation Between Original and Case-Dropped Centrality Orderings",
+                png_data_uri(function() {
+                  pl <- plot(b_stab, statistics = meas)
+                  if (inherits(pl, "ggplot") && length(cmap) > 0) pl <- pl + ggplot2::scale_color_manual(values = cmap)
+                  print(pl)
+                }, width = 7, height = 4.5),
+                note = "Lines show the mean correlation with the full-sample ordering as increasing proportions of cases are dropped; the CS-coefficient is where the correlation falls below .70.")
+  } else ""
+
+  params <- paste0('<table class="plain">',
+    sprintf("<tr><td>Estimation method</td><td>%s</td></tr>", html_esc(method_lbl)),
+    sprintf("<tr><td>Sample size (N)</td><td>%s</td></tr>", html_esc(p$n %||% "not recorded")),
+    sprintf("<tr><td>Number of nodes</td><td>%s</td></tr>", html_esc(p$p %||% "not recorded")),
+    if (!is.null(acc)) sprintf("<tr><td>Edge bootstrap samples</td><td>%s</td></tr>", format(acc$B, big.mark = ",")) else "",
+    if (!is.null(B_stab) && !is.null(cs)) sprintf("<tr><td>Case-dropping bootstrap samples</td><td>%s</td></tr>", format(B_stab, big.mark = ",")) else "",
+    "</table>")
+
+  methods_p <- paste0("<p>", linkify_citations(paste0(
+    "Edge-weight accuracy was evaluated with non-parametric case bootstrapping, and centrality stability with case-dropping subset bootstrapping ",
+    "(Epskamp, Borsboom, & Fried, 2018). Following Burger et al. (2023), the number of bootstrap samples, the interval width statistics and the ",
+    "correlation-stability (CS) coefficient for every interpreted centrality measure are reported.")), "</p>")
+
+  body <- paste0(
+    "<h2>Analysis settings</h2>", params,
+    "<h2>Methods</h2>", methods_p,
+    "<h2>Results</h2>",
+    if (!is.null(txt$acc_html)) paste0("<h3>Edge-weight accuracy</h3><p>", txt$acc_html, "</p>") else "<p><i>The edge-weight bootstrap has not been run.</i></p>",
+    if (!is.null(tbl$acc)) tbl$acc else "", fig_acc,
+    if (!is.null(txt$cs_html)) paste0("<h3>Centrality stability</h3><p>", txt$cs_html, "</p>") else "<p><i>The case-dropping bootstrap has not been run.</i></p>",
+    if (!is.null(tbl$cs)) tbl$cs else "", fig_cs,
+    "<h2>Interpretation guide</h2>",
+    "<p>", linkify_citations("Narrow confidence intervals indicate precisely estimated edges; judge precision by interval width rather than by whether an interval includes zero, because regularisation shrinks weak edges to exactly zero (Burger et al., 2023). A CS-coefficient of at least .50 supports interpreting centrality rankings, .25 to .49 supports cautious interpretation, and below .25 means the ranking should not be interpreted (Epskamp, Borsboom, & Fried, 2018)."), "</p>"
+  )
+  report_document("Network Accuracy and Stability Report", body,
+                  subtitle = paste0("Generated ", format(Sys.Date(), "%d %B %Y")),
+                  ref_keys = c("epskamp_bootnet", "burger_reporting_standards"))
+}
