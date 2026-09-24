@@ -426,7 +426,14 @@ build_report_figure_specs <- function(rv) {
               vertex_size_scale = ds$vertex_size_scale %||% 1,
               vertex_label_cex  = ds$vertex_label_cex  %||% 0.8,
               edge_curved       = ds$edge_curved       %||% 0.2,
-              edge_arrow_size   = ds$edge_arrow_size   %||% 0.6
+              edge_arrow_size   = ds$edge_arrow_size   %||% 0.6,
+              edge_arrow_width  = ds$edge_arrow_width  %||% 1,
+              vertex_fill       = ds$node_fill         %||% "white",
+              frame_color       = ds$border_color      %||% "black",
+              frame_width       = ds$border_width      %||% 1.5,
+              highlight_nodes   = ds$highlight_nodes    %||% character(0),
+              highlight_color   = ds$highlight_color    %||% "#e74c3c",
+              highlight_width   = ds$highlight_width    %||% 4
             ),
             error = function(e) { plot.new(); text(0.5, 0.5, "DAG plot unavailable.", cex = 1) }
           )
@@ -446,7 +453,14 @@ build_report_figure_specs <- function(rv) {
               vertex_size_scale = ds$vertex_size_scale %||% 1,
               vertex_label_cex  = ds$vertex_label_cex  %||% 0.8,
               edge_curved       = ds$edge_curved       %||% 0.2,
-              edge_arrow_size   = ds$edge_arrow_size   %||% 0.6
+              edge_arrow_size   = ds$edge_arrow_size   %||% 0.6,
+              edge_arrow_width  = ds$edge_arrow_width  %||% 1,
+              vertex_fill       = ds$node_fill         %||% "white",
+              frame_color       = ds$border_color      %||% "black",
+              frame_width       = ds$border_width      %||% 1.5,
+              highlight_nodes   = ds$highlight_nodes    %||% character(0),
+              highlight_color   = ds$highlight_color    %||% "#e74c3c",
+              highlight_width   = ds$highlight_width    %||% 4
             ),
             error = function(e) { plot.new(); text(0.5, 0.5, "DAG plot unavailable.", cex = 1) }
           )
@@ -464,7 +478,14 @@ build_report_figure_specs <- function(rv) {
               vertex_size_scale = ds$vertex_size_scale %||% 1,
               vertex_label_cex  = ds$vertex_label_cex  %||% 0.85,
               edge_curved       = ds$edge_curved       %||% 0.15,
-              edge_arrow_size   = ds$edge_arrow_size   %||% 0.6
+              edge_arrow_size   = ds$edge_arrow_size   %||% 0.6,
+              edge_arrow_width  = ds$edge_arrow_width  %||% 1,
+              vertex_fill       = ds$node_fill         %||% "#3498db",
+              frame_color       = ds$border_color      %||% "#2c3e50",
+              frame_width       = ds$border_width      %||% 1.5,
+              highlight_nodes   = ds$highlight_nodes    %||% character(0),
+              highlight_color   = ds$highlight_color    %||% "#e74c3c",
+              highlight_width   = ds$highlight_width    %||% 4
             ),
             error = function(e) { plot.new(); text(0.5, 0.5, "DAG plot unavailable.", cex = 1) }
           )

@@ -482,16 +482,17 @@ dagServer <- function(id, rv) {
           layout_columns(
             col_widths = c(3, 3, 3, 3),
             selectInput(ns("dag_layout_algo"), "Layout algorithm:",
-                        choices = c("Fruchterman-Reingold" = "fr", "Kamada-Kawai" = "kk",
+                        choices = c("Sugiyama (hierarchical — recommended)" = "sugiyama",
+                                    "Fruchterman-Reingold" = "fr", "Kamada-Kawai" = "kk",
                                     "Circle" = "circle", "Grid" = "grid"),
-                        selected = isolate(input$dag_layout_algo) %||% "fr"),
+                        selected = isolate(input$dag_layout_algo) %||% "sugiyama"),
             sliderInput(ns("dag_layout_spread"), "Node spacing:", 0.5, 6, 1.8, 0.1),
             sliderInput(ns("dag_vertex_size"),   "Node size scale:", 0.5, 2, 1, 0.1),
             sliderInput(ns("dag_label_size"),    "Label size:", 0.4, 1.5, 0.8, 0.1)
           ),
           layout_columns(
             col_widths = c(3, 3, 3, 3),
-            sliderInput(ns("dag_edge_curve"), "Edge curvature:", 0, 0.6, 0.2, 0.05),
+            sliderInput(ns("dag_edge_curve"), "Edge curvature:", 0, 0.6, 0.1, 0.05),
             sliderInput(ns("dag_arrow_size"), "Arrow size:", 0.2, 1.2, 0.6, 0.05),
             if (width_range) {
               sliderInput(ns("dag_edge_width_range"), "Edge thickness range:", 0.5, 15, c(1, 8), 0.5)
@@ -506,11 +507,46 @@ dagServer <- function(id, rv) {
                            icon = icon("shuffle"))
             )
           ),
+          # ── Node fill / outline ─────────────────────────────────────────
+          # A "circular outline" around every node (vertex.frame.color/
+          # .width below) plus an optional second, bolder-coloured outline
+          # ring on a chosen subset of nodes to flag them (e.g. the DAG's
+          # source/root symptom, or a specific bridge node) without
+          # changing every other node's styling.
+          layout_columns(
+            col_widths = c(3, 3, 3, 3),
+            colourInput(ns("dag_node_fill"),   "Node fill:",    value = "white"),
+            colourInput(ns("dag_border_color"), "Node outline:", value = "#2c3e50"),
+            sliderInput(ns("dag_border_width"), "Outline width:", 0, 6, 1.5, 0.25),
+            # igraph's plot.igraph() always draws a solid filled triangle for
+            # directed edges — there is no public parameter for a different
+            # arrowhead TYPE (open/hollow "vee", Graphviz-style block head,
+            # etc.; its `open=` branch that supports that exists only in an
+            # internal, unexported function). edge.arrow.width IS a real,
+            # documented parameter though, previously never exposed here —
+            # this at least lets the triangle be widened/narrowed to taste
+            # independent of edge.arrow.size (which scales length too).
+            sliderInput(ns("dag_arrow_width"), "Arrowhead width:", 0.3, 3, 1, 0.1)
+          ),
+          layout_columns(
+            col_widths = c(6, 3, 3),
+            selectizeInput(
+              ns("dag_highlight_nodes"), "Highlight nodes (optional):",
+              choices = rv$dag_node_names %||% character(0),
+              selected = isolate(input$dag_highlight_nodes),
+              multiple = TRUE,
+              options = list(placeholder = "None selected")
+            ),
+            colourInput(ns("dag_highlight_color"), "Highlight ring colour:", value = "#e74c3c"),
+            sliderInput(ns("dag_highlight_width"), "Highlight ring width:", 1, 10, 4, 0.5)
+          ),
           div(class = "small text-muted mt-1",
               bsicons::bs_icon("info-circle"),
               " \"Node spacing\" rescales the same layout (so BIC/Directional-Probability positions stay ",
               "identical for comparison); \"Regenerate layout\" reruns the underlying layout algorithm if the ",
-              "current arrangement is too tangled to read.")
+              "current arrangement is too tangled to read. \"Highlight nodes\" draws just those nodes with a ",
+              "distinct, bolder outline (e.g. to flag a specific symptom you're discussing) on top of every ",
+              "node's normal outline — it doesn't change node fill, size, or position.")
         )
       )
     }
@@ -1354,16 +1390,75 @@ dagServer <- function(id, rv) {
     # observers. Without this, downloaded/reported DAG figures always used
     # plot_dag_publication()'s hardcoded defaults regardless of what the user
     # set with the sliders above (node size, label size, edge curvature,
-    # arrow size, edge-thickness range).
+    # arrow size, edge-thickness range, node fill/outline, highlight ring).
     observe({
       rv$dag_display_settings <- list(
         vertex_size_scale = input$dag_vertex_size %||% 1,
         vertex_label_cex  = input$dag_label_size  %||% 0.85,
-        edge_curved       = input$dag_edge_curve  %||% 0.15,
+        edge_curved       = input$dag_edge_curve  %||% 0.1,
         edge_arrow_size   = input$dag_arrow_size  %||% 0.6,
-        edge_width_range  = input$dag_edge_width_range %||% c(1, 8)
+        edge_arrow_width  = input$dag_arrow_width %||% 1,
+        edge_width_range  = input$dag_edge_width_range %||% c(1, 8),
+        layout_algo       = input$dag_layout_algo   %||% "sugiyama",
+        layout_spread     = input$dag_layout_spread %||% 1.8,
+        node_fill         = input$dag_node_fill      %||% "white",
+        border_color      = input$dag_border_color   %||% "#2c3e50",
+        border_width      = input$dag_border_width   %||% 1.5,
+        highlight_nodes   = input$dag_highlight_nodes %||% character(0),
+        highlight_color   = input$dag_highlight_color %||% "#e74c3c",
+        highlight_width   = input$dag_highlight_width %||% 4
       )
     })
+
+    # Restores every "Plot settings" control above from a loaded project/
+    # autosave — same reasoning as mod_centrality.R's identical observer.
+    # `dag_highlight_nodes` (a selectizeInput with dynamic, data-dependent
+    # choices) needs its choices populated before a selection can "stick";
+    # since dag_plot_settings_card() already rebuilds those choices from
+    # rv$dag_node_names on every render, and a DAG must be estimated (hence
+    # rv$dag_node_names already restored) before this settings card exists
+    # at all, no extra updateSelectizeInput(choices=) call is needed here.
+    observeEvent(rv$ui_restore_token, {
+      vals <- rv$dag_display_settings
+      req(vals)
+      restore_ui_state(session, ns, list(
+        dag_vertex_size      = vals$vertex_size_scale,
+        dag_label_size       = vals$vertex_label_cex,
+        dag_edge_curve       = vals$edge_curved,
+        dag_arrow_size       = vals$edge_arrow_size,
+        dag_arrow_width      = vals$edge_arrow_width,
+        dag_edge_width_range = vals$edge_width_range,
+        dag_layout_algo      = vals$layout_algo,
+        dag_layout_spread    = vals$layout_spread,
+        dag_node_fill        = vals$node_fill,
+        dag_border_color     = vals$border_color,
+        dag_border_width     = vals$border_width,
+        dag_highlight_color  = vals$highlight_color,
+        dag_highlight_width  = vals$highlight_width
+      ), list(
+        dag_vertex_size      = "slider",
+        dag_label_size       = "slider",
+        dag_edge_curve       = "slider",
+        dag_arrow_size       = "slider",
+        dag_edge_width_range = "slider",
+        dag_layout_algo      = "select",
+        dag_layout_spread    = "slider",
+        dag_node_fill        = "colour",
+        dag_border_color     = "colour",
+        dag_border_width     = "slider",
+        dag_highlight_color  = "colour",
+        dag_highlight_width  = "slider"
+      ))
+      # dag_highlight_nodes is a selectizeInput(multiple = TRUE), which needs
+      # its own dedicated update function — not one of restore_ui_state()'s
+      # generic kinds — so it's handled directly here instead.
+      if (!is.null(vals$highlight_nodes)) {
+        tryCatch(
+          updateSelectizeInput(session, "dag_highlight_nodes", selected = vals$highlight_nodes),
+          error = function(e) NULL
+        )
+      }
+    }, ignoreInit = TRUE)
 
     output$dag_edge_table <- renderDT({
       df <- dag_edge_df()

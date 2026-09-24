@@ -88,6 +88,36 @@ relimpUI <- function(id) {
         ),
 
         uiOutput(ns("relimp_progress_ui")),
+
+        tags$details(
+          class = "cl-guide-more mt-3",
+          tags$summary("Plot settings (node size, arrows, transparency, colours)"),
+          div(
+            class = "p-3 mt-2 rounded",
+            style = "border:1px solid var(--cl-border); background:var(--cl-surface);",
+            layout_columns(
+              col_widths = c(4, 4, 4),
+              tagList(
+                selectInput(ns("relimp_layout"), "Layout:", c("Circle" = "circle", "Spring (force-directed)" = "spring"), "circle"),
+                sliderInput(ns("relimp_node_size"), "Node size:", 4, 20, 10, 1),
+                sliderInput(ns("relimp_label_size"), "Label size:", 0.5, 2.5, 1, 0.1),
+                colourInput(ns("relimp_node_col"), "Node colour:", value = "#ffffff")
+              ),
+              tagList(
+                sliderInput(ns("relimp_edge_width"), "Maximum arrow width:", 1, 20, 8, 1),
+                sliderInput(ns("relimp_arrow_size"), "Arrowhead size:", 1, 10, 5, 0.5),
+                sliderInput(ns("relimp_arrow_angle"), "Arrowhead angle (degrees):", 10, 60, 23, 1),
+                sliderInput(ns("relimp_curve"), "Arrow curvature:", 0, 1, 0, 0.05)
+              ),
+              tagList(
+                sliderInput(ns("relimp_alpha"), "Arrow transparency (1 = solid):", 0.1, 1, 0.85, 0.05),
+                sliderInput(ns("relimp_min_weight"), "Hide arrows lighter than:", 0, 0.3, 0, 0.01),
+                colourInput(ns("relimp_pos_col"), "Arrow colour:", value = "#0072B2"),
+                checkboxInput(ns("relimp_edge_labels"), "Show weights on arrows", FALSE)
+              )
+            )
+          )
+        ),
       )
     })
 
