@@ -708,15 +708,9 @@ batchServer <- function(id, rv) {
       if (!all(sd_ok)) df <- df[, sd_ok, drop = FALSE]
       if (ncol(df) < 3) return(NULL)
 
-      types <- if (!is.null(var_manifest)) {
-        sapply(colnames(df), function(v)
-          switch(var_manifest[[v]]$type %||% "continuous",
-                 continuous = "g", ordinal = "g", binary = "b", categorical = "c", "g"))
-      } else rep("g", ncol(df))
-      levels <- sapply(seq_along(types), function(i)
-        if (types[i] %in% c("b", "c")) length(unique(na.omit(df[[i]]))) else 1)
+      tl <- mgm_type_level(df, var_manifest)
 
-      fit <- tryCatch(mgm::mgm(data = as.matrix(df), type = types, level = levels, k = 2, verbatim = FALSE),
+      fit <- tryCatch(mgm::mgm(data = as.matrix(df), type = tl$type, level = tl$level, k = 2, verbatim = FALSE),
                        error = function(e) NULL)
       if (is.null(fit)) return(NULL)
       pred <- tryCatch(

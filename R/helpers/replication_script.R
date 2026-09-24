@@ -139,6 +139,17 @@ build_replication_script <- function(rv) {
     }
   }
 
+  # ── predictability ─────────────────────────────────────────────────────────
+  if (has_net && !is.null(rv$r2_values)) {
+    add(.rs_section(nxt(), "Predictability (R-squared)"))
+    tl <- tryCatch(mgm_type_level(stats::setNames(as.data.frame(matrix(0, 1, length(raw_vars))), raw_vars), rv$var_manifest), error = function(e) NULL)
+    add("mgm_fit  <- mgm::mgm(as.matrix(df), type = ", if (!is.null(tl)) .rs_vec(tl$type) else "rep(\"g\", ncol(df))",
+        ", level = ", if (!is.null(tl)) paste0("c(", paste(ifelse(tl$type == "g", "1", "NA"), collapse = ", "), ")") else "rep(1, ncol(df))",
+        ", k = 2, verbatim = TRUE)\n",
+        "pred <- predict(mgm_fit, as.matrix(df))\n",
+        "pred$errors   # R2 per node (accuracy for binary / categorical nodes)\n\n")
+  }
+
   # ── bootstraps ─────────────────────────────────────────────────────────────
   b_acc  <- tryCatch(length(rv$boot_accuracy$boots), error = function(e) 0L)
   b_stab <- tryCatch(length(rv$boot_stability$boots), error = function(e) 0L)
