@@ -396,40 +396,28 @@ centralityUI <- function(id) {
 
         div(
           class = "mt-3",
-          card(
-            card_header(tags$b("Centrality Measures — What they mean")),
-            card_body(
-              class = "small",
-              tags$dl(
-                tags$dt("Strength"),
-                tags$dd("Sum of absolute edge weights for a node. The most stable
-                         centrality measure and recommended default for reporting."),
-                tags$dt("Expected Influence (1-step)"),
-                tags$dd("Like strength, but signs are preserved: negative connections
-                         reduce EI. Proposed by ",
-                         tags$a("Robinaugh et al. (2016)",
-                                href = "https://doi.org/10.1017/S0033291715002974",
-                                target = "_blank"),
-                         " as more clinically meaningful in networks with negative edges."),
-                tags$dt("Expected Influence (2-step)"),
-                tags$dd("Extends 1-step EI to include neighbours-of-neighbours.
-                         Use with caution — propagation assumptions are strong."),
-                tags$dt("Betweenness & Closeness (advanced)"),
-                tags$dd(
-                  tags$a("Bringmann et al. (2019)",
-                         href = "https://doi.org/10.1177/0956797619867226",
-                         target = "_blank"),
-                  " showed these measures are poorly stable in typical psychology
-                   datasets. Only use if CS ≥ 0.50 and N > 500.")
-              ),
-              div(class = "alert alert-warning p-2 mt-2 small",
-                  tags$b("Interpretation caution: "),
-                  "High centrality does not mean a variable is causal. Rankings require
-                   bootstrap stability validation (CS ≥ 0.25) before being reported.")
-            )
+          tags$h6("What the measures mean"),
+          tags$dl(
+            class = "cl-kv",
+            tags$dt("Strength"),
+            tags$dd("Sum of the absolute edge weights of a node. The most stable measure and the usual default for reporting (Opsahl et al., 2010)."),
+            tags$dt("Expected Influence (1-step)"),
+            tags$dd("Like strength but keeps the sign of each edge, so negative edges reduce it. Preferable when a network contains negative edges (Robinaugh, Millner, & McNally, 2016)."),
+            tags$dt("Expected Influence (2-step)"),
+            tags$dd("Extends 1-step EI to also count the influence a node has through its neighbours' own connections. Introduced together with 1-step EI by Robinaugh, Millner, & McNally (2016); it rests on stronger assumptions about how activation spreads, so interpret it more cautiously than 1-step EI."),
+            tags$dt("Betweenness and Closeness"),
+            tags$dd("Based on shortest paths. Often poorly stable in psychological data (Bringmann et al., 2019; Epskamp, Borsboom, & Fried, 2018), so only interpret them when their CS-coefficient supports it.")
           ),
-          next_step_card("Community Detection", "communities",
-                         "Identify modules/clusters within your network using walktrap or EGA.")
+          interpret_note(
+            interpret = list(
+              tags$p("A high value means a node is strongly connected within this network, not that it causes the others to change. Centrality is only worth interpreting when the case-dropping bootstrap on the Stability page gives CS \u2265 0.25 (preferably \u2265 0.50) for that measure."),
+              tags$p(tags$b("Show raw scores, not only z-scores. "),
+                     "z-scores (the qgraph default) rescale every measure to the same mean and spread, which can exaggerate the differences between indices and hides how much the raw values actually vary between nodes. Burger et al. (2023) therefore recommend reporting or plotting raw centrality scores, and warn in particular against z-scoring Expected Influence alone. Use the \u201cBoth\u201d option above to show the two side by side."),
+              tags$p("Adjacent nodes in a ranking should not be assumed to differ reliably unless a bootstrapped difference test supports it (Burger et al., 2023).")
+            ),
+            report = "Expected influence was the centrality metric of record because the network contains negative edges (Robinaugh, Millner, & McNally, 2016). Node A had the highest expected influence (raw = 1.22), followed by node B (raw = 1.05); centrality stability was good (CS = 0.75; Epskamp, Borsboom, & Fried, 2018). Raw and standardised scores are shown in Figure X (Burger et al., 2023).",
+            ref_keys = c("robinaugh_ei", "opsahl_centrality", "bringmann_centrality", "burger_reporting_standards", "hallquist_centrality")
+          )
         )
       )
     )

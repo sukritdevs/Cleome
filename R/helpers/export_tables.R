@@ -7,6 +7,7 @@
 
 .et_num <- function(df, digits = 4) round_numeric_cols(df, digits)
 .et_labels <- function(rv, raw) relabel_nodes(raw, node_label_map(rv))
+.et_zscore <- function(x) { s <- stats::sd(x, na.rm = TRUE); if (is.na(s) || s == 0) x - mean(x, na.rm = TRUE) else (x - mean(x, na.rm = TRUE)) / s }
 
 .et_edge_list <- function(rv) {
   wm <- rv$weight_matrix
@@ -18,6 +19,26 @@
   df$Abs_weight <- abs(df$Weight)
   df <- df[order(-df$Abs_weight), ]
   rownames(df) <- NULL
+  df
+}
+
+.et_bridge <- function(rv) {
+  br <- rv$bridge_result
+  if (is.null(br)) return(NULL)
+  nodes <- rv$node_names %||% NULL
+  first <- br[["Bridge Strength"]]
+  n <- length(first)
+  lab <- if (!is.null(nodes) && length(nodes) == n) unname(nodes) else if (!is.null(names(first))) names(first) else paste0("V", seq_len(n))
+  df <- data.frame(Node = lab, stringsAsFactors = FALSE)
+  if (!is.null(rv$community_membership) && length(rv$community_membership) == n)
+    df$Community <- rv$community_labels[rv$community_membership]
+  for (m in names(BRIDGE_SLOTS)) {
+    v <- br[[BRIDGE_SLOTS[[m]]]]
+    if (!is.null(v) && length(v) == n) {
+      df[[BRIDGE_SLOTS[[m]]]] <- as.numeric(v)
+      df[[paste0(BRIDGE_SLOTS[[m]], " (z)")]] <- .et_zscore(as.numeric(v))
+    }
+  }
   df
 }
 
@@ -75,6 +96,16 @@ EXPORT_TABLE_SPECS <- list(
       if (!is.null(rv$r2_values)) df$R2 <- unname(rv$r2_values[raw])
       df
     }),
+  centrality = list(
+    label = "Centrality indices (raw and z-scores)", group = "Network", needs = "Calculate centrality first.",
+    description = "Strength, expected influence (1- and 2-step), betweenness and closeness, as raw scores and z-scores.",
+    available = function(rv) !is.null(rv$centrality_df),
+    build = function(rv) {
+      d <- rv$centrality_df; num <- setdiff(colnames(d)[vapply(d, is.numeric, logical(1))], "Node")
+      out <- d[, c("Node", num), drop = FALSE]
+      for (m in num) out[[paste0(m, " (z)")]] <- .et_zscore(d[[m]])
+      out
+    }),
   communities = list(
     label = "Community membership", group = "Network", needs = "Detect or define communities first.",
     description = "Which community every variable belongs to.",
@@ -84,6 +115,10 @@ EXPORT_TABLE_SPECS <- list(
       lab <- rv$node_names %||% paste0("V", seq_len(n))
       data.frame(Variable = unname(lab), Community = rv$community_labels[rv$community_membership], stringsAsFactors = FALSE)
     }),
+  bridge = list(
+    label = "Bridge centrality", group = "Network", needs = "Compute bridge centrality first.",
+    description = "Bridge strength, bridge expected influence (1- and 2-step), bridge betweenness and closeness, raw and z-scores.",
+    available = function(rv) !is.null(rv$bridge_result), build = .et_bridge),
   predictability = list(
     label = "Predictability (R²)", group = "Network", needs = "Compute predictability first.",
     description = "Proportion of each node's variance explained by its neighbours.",

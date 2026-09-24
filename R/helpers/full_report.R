@@ -100,6 +100,20 @@ build_full_report_html <- function(rv, sections, figures = TRUE) {
     }
   }
 
+  # ── Centrality ─────────────────────────────────────────────────────────────
+  if ("centrality" %in% secs && !is.null(rv$centrality_df)) {
+    d <- rv$centrality_df
+    num <- vapply(d, is.numeric, logical(1))
+    raw <- d; raw[num] <- lapply(raw[num], round, digits = 3)
+    z <- d; z[num] <- lapply(d[num], .et_zscore); z[num] <- lapply(z[num], round, digits = 3)
+    body <- c(body, "<h2>Centrality Indices</h2>",
+              .fr_para("Raw centrality scores are reported alongside standardised scores because z-scores can exaggerate the differences between indices and hide how much raw values vary between nodes (Burger et al., 2023). Expected influence preserves edge signs (Robinaugh, Millner, & McNally, 2016)."),
+              .fr_table(raw, nt(), "Raw Centrality Indices", note = "Raw scores as returned by qgraph."),
+              .fr_table(z, nt(), "Standardised (z-score) Centrality Indices", note = "z-scores computed across nodes."),
+              fig("centrality"))
+    ref_keys <- c(ref_keys, "robinaugh_ei", "burger_reporting_standards", "opsahl_centrality")
+  }
+
   # ── Accuracy and stability ─────────────────────────────────────────────────
   if ("stability" %in% secs && (!is.null(rv$cs_coefficients) || !is.null(rv$boot_accuracy))) {
     acc <- tryCatch(stability_accuracy_stats(rv$boot_accuracy), error = function(e) NULL)
