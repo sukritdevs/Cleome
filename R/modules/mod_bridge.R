@@ -76,7 +76,7 @@ build_bridge_ladder <- function(br, measures, nodes,
                                 mode = c("z", "raw", "both"),
                                 mode_ei = c("z", "raw", "both"),
                                 text_size, point_size, line_width,
-                                cb_safe = FALSE,
+                                line_colour = "black", cb_safe = FALSE,
                                 community_membership = NULL,
                                 community_labels = NULL) {
   mode    <- match.arg(mode)
@@ -143,8 +143,8 @@ build_bridge_ladder <- function(br, measures, nodes,
         )
     } else {
       p <- p +
-        geom_path(colour = "black", linewidth = line_width) +
-        geom_point(colour = "black", size = point_size)
+        geom_path(colour = line_colour, linewidth = line_width) +
+        geom_point(colour = line_colour, size = point_size)
     }
 
     p +
@@ -209,7 +209,7 @@ bridgeUI <- function(id) {
   ns <- NS(id)
 
   tagList(
-    h4("Step 8 — Bridge Analysis", class = "mb-3"),
+    page_header("bridge"),
 
     layout_sidebar(
       sidebar = sidebar(
@@ -452,8 +452,8 @@ bridgeServer <- function(id, rv) {
 
           bridge_mode_label <- function(m) switch(m, raw = "raw", z = "z-standardised",
                                                    both = "both raw and z-standardised shown")
-          bridge_scale_now    <- input$bridge_scale_mode     %||% "z"
-          bridge_scale_ei_now <- input$bridge_scale_mode_ei  %||% "z"
+          bridge_scale_now    <- input$bridge_scale_mode     %||% "raw"
+          bridge_scale_ei_now <- input$bridge_scale_mode_ei  %||% "both"
           scale_txt <- paste0(
             "Bridge Strength/Betweenness/Closeness: ",
             bridge_mode_label(bridge_scale_now),
@@ -659,8 +659,8 @@ bridgeServer <- function(id, rv) {
         "\n",
         "input$run_bridge:      ", input$run_bridge %||% "NULL (button not rendered yet)", "\n",
         "input$bridge_measures: ", paste(input$bridge_measures %||% "NULL", collapse=","), "\n",
-        "input$bridge_scale_mode:", input$bridge_scale_mode %||% "z", "\n",
-        "input$bridge_scale_mode_ei:", input$bridge_scale_mode_ei %||% "z", "\n"
+        "input$bridge_scale_mode:", input$bridge_scale_mode %||% "raw", "\n",
+        "input$bridge_scale_mode_ei:", input$bridge_scale_mode_ei %||% "both", "\n"
       )
     })
 
@@ -670,7 +670,7 @@ bridgeServer <- function(id, rv) {
     bridge_dl_panel_count <- function(measures) {
       sum(vapply(measures, function(m) {
         is_ei    <- m %in% BRIDGE_EI_MEASURES
-        fam_mode <- if (is_ei) (input$bridge_scale_mode_ei %||% "z") else (input$bridge_scale_mode %||% "z")
+        fam_mode <- if (is_ei) (input$bridge_scale_mode_ei %||% "both") else (input$bridge_scale_mode %||% "raw")
         if (fam_mode == "both") 2L else 1L
       }, integer(1)))
     }

@@ -238,7 +238,7 @@ build_report_figure_specs <- function(rv) {
   if (!is.null(rv$centrality_df)) {
     specs[[length(specs) + 1]] <- list(
       key = "centrality", desc = "Centrality",
-      caption = "Centrality indices for each node, as currently configured in Step 6.",
+      caption = "Centrality indices for each node, as currently configured in Centrality.",
       width = 7, height = 6,
       draw = function() {
         df <- rv$centrality_df
@@ -252,8 +252,8 @@ build_report_figure_specs <- function(rv) {
         )
         p <- build_centrality_ladder(
           df_wide = df, measures = measures, node_order = node_order,
-          mode        = ds$mode        %||% "z",
-          mode_ei     = ds$mode_ei     %||% "z",
+          mode        = ds$mode        %||% "raw",
+          mode_ei     = ds$mode_ei     %||% "both",
           text_size   = ds$text_size   %||% 11,
           point_size  = ds$point_size  %||% 2,
           line_width  = ds$line_width  %||% 0.7,
@@ -332,7 +332,7 @@ build_report_figure_specs <- function(rv) {
   if (!is.null(rv$bridge_result)) {
     specs[[length(specs) + 1]] <- list(
       key = "bridge", desc = "Bridge_Centrality",
-      caption = "Bridge centrality indices, as currently configured in Step 8 (Jones et al., 2019).",
+      caption = "Bridge centrality indices, as currently configured in Bridge (Jones et al., 2019).",
       width = 7, height = 6,
       draw = function() {
         br <- rv$bridge_result
@@ -347,11 +347,12 @@ build_report_figure_specs <- function(rv) {
           br = br, measures = measures, nodes = nodes,
           sort_by     = ds$sort_by    %||% "bridge.expected.influence.1step",
           sort_dir    = ds$sort_dir   %||% "asc",
-          mode        = ds$mode       %||% "z",
-          mode_ei     = ds$mode_ei    %||% "z",
+          mode        = ds$mode       %||% "raw",
+          mode_ei     = ds$mode_ei    %||% "both",
           text_size   = ds$text_size  %||% 11,
           point_size  = ds$point_size %||% 2,
           line_width  = ds$line_width %||% 0.7,
+          line_colour = ds$line_colour %||% "#000000",
           cb_safe     = isTRUE(ds$cb_safe %||% FALSE),
           community_membership = rv$community_membership,
           community_labels     = rv$community_labels
@@ -520,7 +521,7 @@ write_report_figures <- function(rv, dir) {
 reportingUI <- function(id) {
   ns <- NS(id)
   tagList(
-    h4("Step 11 — Reporting & Export", class = "mb-3"),
+    page_header("report"),
     uiOutput(ns("reporting_content"))
   )
 }
@@ -798,7 +799,7 @@ reportingServer <- function(id, rv) {
     # ── APA-ready Word (.docx) export (R/helpers/apa_export.R) ───────────────
     output$dl_apa_docx <- downloadHandler(
       filename = function() plain_filename("APA_Network_Analysis_Report", "docx"),
-      content  = function(file) {
+      content  = safe_download(function(file) {
         if (!requireNamespace("officer", quietly = TRUE)) {
           showNotification(
             "The 'officer' package is required to generate the Word report and is not installed.",
@@ -838,101 +839,16 @@ reportingServer <- function(id, rv) {
           )
           print(fallback, target = file)
         })
-      }
+      }, "APA Word report")
     )
 
     # ── Full report (HTML — reliable, no LaTeX needed) ───────────────────────
     output$dl_full_report <- downloadHandler(
       filename = function() plain_filename("Network_Analysis_Full_Report", "html"),
-      content  = function(file) {
+      content  = safe_download(function(file) {
        tryCatch({
-        sections <- input$report_sections %||% c("methods", "summary", "centrality")
-        p <- rv$estimation_params %||% list()
-
-        # Build HTML report without LaTeX dependencies
-        html_parts <- c(
-          '<!DOCTYPE html><html><head>',
-          '<meta charset="UTF-8">',
-          '<title>Cleome — Analysis Report</title>',
-          '<style>body{font-family:Arial,sans-serif;max-width:900px;margin:40px auto;padding:0 20px;line-height:1.6;}',
-          'h1{color:#2c3e50;border-bottom:2px solid #3498db;padding-bottom:8px;}',
-          'h2{color:#34495e;margin-top:2em;}',
-          'table{border-collapse:collapse;width:100%;}',
-          'th,td{border:1px solid #ddd;padding:8px;text-align:left;}',
-          'th{background:#f2f2f2;}tr:nth-child(even){background:#f9f9f9;}',
-          '.footer{color:#999;font-size:0.85em;margin-top:3em;border-top:1px solid #eee;padding-top:1em;}',
-          '</style></head><body>',
-          '<h1>Cleome — Analysis Report</h1>',
-          paste0('<p><strong>Date:</strong> ', Sys.Date(), '</p>')
-        )
-
-        if ("methods" %in% sections) {
-          html_parts <- c(html_parts,
-            '<h2>Methods</h2>',
-            paste0('<p>', gsub("\n", " ", methods_text_plain()), '</p>'))
-        }
-        if ("summary" %in% sections) {
-          n_edges <- if (!is.null(rv$weight_matrix))
-            sum(rv$weight_matrix[upper.tri(rv$weight_matrix)] != 0, na.rm = TRUE) else "?"
-          html_parts <- c(html_parts,
-            '<h2>Network Summary</h2><ul>',
-            paste0('<li>Estimation method: ', p$method %||% "Unknown", '</li>'),
-            paste0('<li>N = ', p$n %||% "?", ', p = ', p$p %||% "?", '</li>'),
-            paste0('<li>Non-zero edges: ', n_edges, '</li>'),
-            '</ul>')
-        }
-        if ("centrality" %in% sections && !is.null(rv$centrality_df)) {
-          # round() cannot be called directly on a data.frame that contains
-          # a non-numeric column — rv$centrality_df's "Node" column is
-          # character, so `round(rv$centrality_df, 3)` threw immediately
-          # ("non-numeric argument to mathematical function"), aborting this
-          # entire downloadHandler with no file written and no visible
-          # error (before the tryCatch added below). Round only the numeric
-          # columns, same pattern already used correctly in apa_export.R's
-          # build_apa_report_docx().
-          df_r <- rv$centrality_df
-          num_cols <- vapply(df_r, is.numeric, logical(1))
-          df_r[num_cols] <- lapply(df_r[num_cols], round, digits = 3)
-          thead <- paste0('<th>', colnames(df_r), '</th>', collapse = "")
-          tbody <- paste(apply(df_r, 1, function(row)
-            paste0('<tr><td>', paste(row, collapse = '</td><td>'), '</td></tr>')), collapse = "")
-          html_parts <- c(html_parts,
-            '<h2>Centrality Indices</h2>',
-            paste0('<table><thead><tr>', thead, '</tr></thead><tbody>', tbody, '</tbody></table>'))
-        }
-        if ("stability" %in% sections && !is.null(rv$cs_coefficients)) {
-          cs_rows <- paste(sapply(names(rv$cs_coefficients), function(m)
-            paste0('<li>', m, ': CS = ', round(rv$cs_coefficients[[m]], 3), '</li>')),
-            collapse = "")
-          html_parts <- c(html_parts,
-            '<h2>Centrality Stability (CS-Coefficients)</h2>',
-            paste0('<ul>', cs_rows, '</ul>'),
-            '<p><em>CS ≥ 0.50: Excellent | CS 0.25–0.50: Adequate | CS < 0.25: Do not interpret</em></p>')
-        }
-        if ("communities" %in% sections && !is.null(rv$community_membership)) {
-          nodes <- rv$node_names %||% paste0("V", seq_along(rv$community_membership))
-          comms <- rv$community_labels[rv$community_membership]
-          tbody <- paste(mapply(function(v, c)
-            paste0('<tr><td>', v, '</td><td>', c, '</td></tr>'), nodes, comms),
-            collapse = "")
-          html_parts <- c(html_parts,
-            '<h2>Community Membership</h2>',
-            paste0('<table><thead><tr><th>Variable</th><th>Community</th></tr></thead><tbody>',
-                   tbody, '</tbody></table>'))
-        }
-
-        # Software versions
-        v <- function(pkg) tryCatch(as.character(packageVersion(pkg)), error = function(e) "?")
-        html_parts <- c(html_parts,
-          '<h2>Software Versions</h2><ul>',
-          paste0('<li>R: ', paste(R.version$major, R.version$minor, sep = "."), '</li>'),
-          paste0('<li>qgraph: ', v("qgraph"), '</li>'),
-          paste0('<li>bootnet: ', v("bootnet"), '</li>'),
-          paste0('<li>EGAnet: ', v("EGAnet"), '</li>'),
-          '</ul>',
-          '<div class="footer">Generated by Cleome</div>',
-          '</body></html>')
-
+        sections <- input$report_sections %||% unname(REPORT_SECTION_CHOICES)
+        html_parts <- build_full_report_html(rv, sections)
         writeLines(html_parts, file)
        }, error = function(e) {
          # This handler previously had no error handling at all — a single
@@ -952,36 +868,83 @@ reportingServer <- function(id, rv) {
            "</body></html>"
          ), file)
        })
-      }
+      }, "Full report")
     )
 
-    # ── Reproducibility bundle ────────────────────────────────────────────────
-    # ── All-results ZIP summary ───────────────────────────────────────────────
+    # ── Full report (PDF) ─────────────────────────────────────────────────────
+    # Renders the SAME html_parts as output$dl_full_report above (via the
+    # shared build_full_report_html()) through pagedown::chrome_print(),
+    # which drives a locally installed Chrome/Edge/Chromium via the Chrome
+    # DevTools Protocol to print the page to PDF. Deliberately NOT using
+    # rmarkdown::render(..., output_format = "pdf_document"), which would
+    # need a full LaTeX distribution (TinyTeX or similar) installed — a much
+    # heavier and more failure-prone ask for a non-technical user's machine
+    # than "already has Chrome or Edge installed," which is true for the
+    # overwhelming majority of researchers' computers already. See
+    # DEPLOYMENT.md and install_packages.R's comment on `pagedown` for the
+    # same reasoning.
+    output$dl_full_report_pdf <- downloadHandler(
+      filename = function() plain_filename("Network_Analysis_Full_Report", "pdf"),
+      content  = safe_download(function(file) {
+        sections <- input$report_sections %||% unname(REPORT_SECTION_CHOICES)
+
+        if (!requireNamespace("pagedown", quietly = TRUE)) {
+          showNotification(
+            "The 'pagedown' package is required for PDF export and is not installed. Run install_packages.R, or use the HTML report instead and print it to PDF from your browser's own Print dialog.",
+            type = "error", duration = NULL
+          )
+          .write_pdf_fallback_message(file,
+            "The 'pagedown' package is required to generate a PDF report but is not installed.\n\nRun install_packages.R, then try again — or download the HTML report instead and use your browser's own Print > Save as PDF option, which needs no extra software.")
+          return(invisible(NULL))
+        }
+
+        tryCatch({
+          html_parts <- build_full_report_html(rv, sections)
+          tmp_html <- tempfile(fileext = ".html")
+          writeLines(html_parts, tmp_html)
+          on.exit(unlink(tmp_html), add = TRUE)
+
+          # chrome_print() looks for a local Chrome/Edge/Chromium install
+          # automatically (or respects the PAGEDOWN_CHROME env var if set);
+          # if it can't find one, it errors, which the outer tryCatch below
+          # turns into the same graceful fallback-file behaviour every other
+          # export handler in this file uses rather than a silent failure.
+          pagedown::chrome_print(input = tmp_html, output = file, timeout = 120)
+        }, error = function(e) {
+          msg <- conditionMessage(e)
+          showNotification(
+            paste0("PDF report generation failed (", msg,
+                   "). This usually means no compatible browser (Chrome, Edge, or Chromium) was found on this computer. ",
+                   "Install one of those free browsers and try again, or download the HTML report instead and use your browser's own Print > Save as PDF option."),
+            type = "error", duration = NULL
+          )
+          .write_pdf_fallback_message(file,
+            paste0("PDF report generation failed: ", msg,
+                   "\n\nThis usually means no compatible browser (Chrome, Edge, or Chromium) was found on this computer. ",
+                   "Install one of those free browsers and try again, or download the HTML report instead and use your browser's own Print > Save as PDF option, which needs no extra software."))
+        })
+      }, "PDF report")
+    )
+
+    # ── All-results ZIP ───────────────────────────────────────────────────────
     output$all_zip_summary <- renderUI({
+      n_tbl <- sum(vapply(names(EXPORT_TABLE_SPECS), function(k) export_table_available(rv, k), TRUE))
+      n_fig <- length(tryCatch(build_report_figure_specs(rv), error = function(e) list()))
       items <- list(
-        list(label = "Methods paragraph (.txt)",   available = !is.null(rv$estimation_params)),
-        list(label = "R replication script (.R)",  available = !is.null(rv$weight_matrix)),
-        list(label = "Edge weight matrix (.csv)",  available = !is.null(rv$weight_matrix)),
-        list(label = "Centrality indices (.csv)",  available = !is.null(rv$centrality_df)),
-        list(label = "Community membership (.csv)", available = !is.null(rv$community_membership)),
-        list(label = "Bridge centrality (.csv)",   available = !is.null(rv$bridge_result)),
-        list(label = "Predictability R² (.csv)",   available = !is.null(rv$r2_values)),
-        list(label = "Session info (.txt)",        available = TRUE)
+        list(label = "Full analysis report (HTML)", ok = !is.null(rv$weight_matrix)),
+        list(label = "Stability report (HTML)", ok = !is.null(rv$boot_accuracy) || !is.null(rv$boot_stability)),
+        list(label = "Methods draft (.txt)", ok = !is.null(rv$estimation_params)),
+        list(label = sprintf("%d of %d tables (.csv)", n_tbl, length(EXPORT_TABLE_SPECS)), ok = n_tbl > 0),
+        list(label = sprintf("%d figures (.png) with a caption list", n_fig), ok = n_fig > 0),
+        list(label = "R replication script (.R)", ok = !is.null(rv$weight_matrix)),
+        list(label = "APA Word report (.docx)", ok = !is.null(rv$weight_matrix) && requireNamespace("officer", quietly = TRUE)),
+        list(label = "Session information (.txt)", ok = TRUE)
       )
-      n_ready <- sum(sapply(items, `[[`, "available"))
       tagList(
-        tags$p(class = "small text-muted mb-2",
-               paste0(n_ready, " of ", length(items), " result files ready:")),
-        tags$ul(class = "small mb-0",
-                lapply(items, function(it)
-                  tags$li(
-                    if (it$available)
-                      tags$span(class = "text-success", bsicons::bs_icon("check-circle"), " ", it$label)
-                    else
-                      tags$span(class = "text-muted",   bsicons::bs_icon("circle"), " ", it$label,
-                                tags$em(" (not yet computed)"))
-                  )
-                ))
+        tags$p(class = "small text-muted mb-2", "The ZIP is organised into folders (Reports, Tables, Figures, Code) and includes everything computed so far:"),
+        tags$ul(class = "small mb-0", lapply(items, function(it) tags$li(
+          if (it$ok) tags$span(class = "text-success", bsicons::bs_icon("check-circle"), " ", it$label)
+          else tags$span(class = "text-muted", bsicons::bs_icon("circle"), " ", it$label, tags$em(" (not available yet)")))))
       )
     })
 
@@ -1057,7 +1020,7 @@ reportingServer <- function(id, rv) {
 
     output$dl_bundle <- downloadHandler(
       filename = function() plain_filename("Reproducibility_Bundle", "zip"),
-      content  = function(file) {
+      content  = safe_download(function(file) {
         tmp_dir <- tempdir()
         files   <- c()
 
@@ -1109,7 +1072,7 @@ reportingServer <- function(id, rv) {
         } else {
           writeLines("No files selected.", file)
         }
-      }
+      }, "Reproducibility bundle")
     )
 
   })

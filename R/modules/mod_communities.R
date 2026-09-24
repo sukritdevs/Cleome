@@ -7,7 +7,7 @@ communitiesUI <- function(id) {
   ns <- NS(id)
 
   tagList(
-    h4("Step 7 — Community Detection", class = "mb-3"),
+    page_header("communities"),
 
     uiOutput(ns("no_network_msg")),
     uiOutput(ns("communities_content"))
@@ -23,7 +23,7 @@ communitiesServer <- function(id, rv) {
     output$no_network_msg <- renderUI({
       if (is.null(rv$network_object))
         div(class = "alert alert-info", icon("info-circle"),
-            " Estimate a network in Step 3 before running community detection.")
+            " Estimate a network in Estimate before running community detection.")
     })
 
     # (Misconception dialog removed per user request)
@@ -99,11 +99,11 @@ communitiesServer <- function(id, rv) {
 .comm-card-step1 { overflow: visible !important; }
 .comm-card-step1 .card-body { overflow: visible !important; }
 .comm-batch-picker .bootstrap-select .btn {
-  background-color: #ffffff;
-  border: 1px solid #6c757d;
-  color: #212529;
+  background-color: var(--cl-surface);
+  border: 1px solid var(--cl-border-strong);
+  color: var(--cl-text);
 }
-.comm-batch-picker .bootstrap-select .dropdown-menu { background-color: #ffffff; }
+.comm-batch-picker .bootstrap-select .dropdown-menu { background-color: var(--cl-surface); }
 .comm-batch-picker .bootstrap-select .dropdown-menu .selected a {
   background-color: #cfe2ff !important;
   color: #052c65 !important;
@@ -503,6 +503,7 @@ communitiesServer <- function(id, rv) {
                 "Louvain (large networks)"            = "louvain",
                 if (requireNamespace("leiden", quietly = TRUE))
                   c("Leiden (advanced)" = "leiden"),
+                "Infomap (flow-based, large/dense networks)" = "infomap",
                 "Spinglass (expert — fully connected only)" = "spinglass"
               ),
               selected = "walktrap"
@@ -711,6 +712,9 @@ communitiesServer <- function(id, rv) {
           }, error = function(e) RColorBrewer::brewer.pal(3, "Pastel1")[seq_len(n_comms)])
           rv$community_colors     <- setNames(pal, rv$community_labels)
           rv$community_source     <- input$algo
+          record_analysis(rv, "communities", list(
+            algo = input$algo, walktrap_steps = input$walktrap_steps, louvain_runs = input$louvain_runs,
+            leiden_res = input$leiden_res, infomap_trials = input$infomap_trials, spinglass_spins = input$spinglass_spins))
           rv$ega_result           <- if (input$algo == "ega") result$ega else NULL
           rv$communities_est_id   <- rv$estimation_id %||% 0L
 

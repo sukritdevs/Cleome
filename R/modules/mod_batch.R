@@ -1,15 +1,17 @@
 # Module — Batch Networks
 #
-# Estimates one network per selected variable preset (Step 1), all using a
+# Estimates one network per selected variable preset (Import), all using a
 # single shared estimation method + settings, so a researcher can compare
 # several symptom subsets or scale variants from the same sample side by
-# side without re-picking variables and re-running Step 3 by hand each time.
+# side without re-picking variables and re-running Estimate by hand each time.
+# Optional extra analyses per preset: centrality, bridge, predictability,
+# bootstrap stability, a directed graph (DAG), and a Network Comparison Test.
 #
 # Results are written to rv$batch_networks (a named list, one entry per
 # successfully-estimated preset) and deliberately do NOT touch
-# rv$network_object / rv$weight_matrix — the fields Steps 4-9's
-# single-network pipeline reads from — so this step is a parallel/
-# alternative analysis, not a replacement for Step 3.
+# rv$network_object / rv$weight_matrix, the fields the single-network pages
+# read from, so this page is a parallel analysis, not a replacement for Estimate.
+# Heavy computation lives in R/helpers/batch_core.R.
 
 # ── UI ────────────────────────────────────────────────────────────────────────
 
@@ -17,12 +19,12 @@ batchUI <- function(id) {
   ns <- NS(id)
 
   tagList(
-    h4("Batch Networks — Estimate Multiple Presets at Once", class = "mb-3"),
+    page_header("batch"),
 
-    div(class = "small text-muted mb-2",
-        "Estimates one network per saved variable preset (Step 1) using a single shared method and ",
-        "settings, so you can compare symptom subsets or scale variants side by side without ",
-        "re-running Step 3 for each one — it does not replace or overwrite your Step 3 network."),
+    div(class = "cl-lead",
+        tags$p("Estimates one network per saved variable preset (Import) using a single shared method and ",
+               "settings, so you can compare symptom subsets or scale variants side by side without re-running ",
+               "Estimate for each one. It does not replace or overwrite your Estimate network.")),
 
     uiOutput(ns("batch_body"))
   )

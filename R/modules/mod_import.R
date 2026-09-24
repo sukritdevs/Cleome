@@ -6,7 +6,7 @@ importUI <- function(id) {
   ns <- NS(id)
 
   tagList(
-    h4("Step 1 — Import Your Data", class = "mb-3"),
+    page_header("import"),
 
     layout_columns(
       col_widths = c(5, 7),
@@ -132,6 +132,7 @@ importServer <- function(id, rv) {
         rv$data            <- df
         rv$data_name       <- tools::file_path_sans_ext(input$file$name)
         rv$var_manifest    <- auto_detect_types(df)
+      epoch(epoch() + 1L)
         rv$communities_preset <- NULL
         rv$data_processed  <- NULL
         rv$mice_imp_list   <- NULL
@@ -559,7 +560,7 @@ importServer <- function(id, rv) {
       }
 
       lapply(vars_to_show, function(v) {
-        info  <- rv$var_manifest[[v]]
+        info  <- vm_now[[v]]
         grp   <- info$group %||% ""
         color <- group_color(grp, gd)
 
@@ -570,9 +571,9 @@ importServer <- function(id, rv) {
             "display:grid;",
             "grid-template-columns:1fr 110px 110px 1fr;",
             "gap:4px; align-items:center;",
-            "border:1px solid ", if (nchar(grp) > 0) color else "#dee2e6", ";",
+            "border:1px solid ", if (nchar(grp) > 0) color else "var(--cl-border)", ";",
             if (nchar(grp) > 0) paste0("border-left:4px solid ", color, ";") else "",
-            "background:#ffffff;",
+            "background:var(--cl-surface);",
             "transition:background 0.15s;"
           ),
 
@@ -663,7 +664,7 @@ importServer <- function(id, rv) {
       }
       included_vars <- names(Filter(function(v) isTRUE(v$include), rv$var_manifest))
       if (length(included_vars) == 0) {
-        showNotification("No variables are currently included — nothing to save. Check some variables and click Save first.", type = "warning", duration = 6)
+        showNotification("No variables are currently included — nothing to save. Tick some variables above first.", type = "warning", duration = 6)
         return()
       }
       save_variable_preset(rv, name = name, variables = included_vars,
@@ -977,7 +978,7 @@ importServer <- function(id, rv) {
                 class = "px-3 pb-3",
                 uiOutput(ns("miss_table_label")),
                 div(
-                  style = "max-height:190px;overflow-y:auto;border:1px solid #dee2e6;border-radius:4px;",
+                  style = "max-height:190px;overflow-y:auto;border:1px solid var(--cl-border);border-radius:4px;",
                   DTOutput(ns("missing_table"))
                 )
               )
@@ -1098,7 +1099,7 @@ importServer <- function(id, rv) {
                       numericInput(ns("mice_seed"), "Random seed:",     123, 1, 9999,  width = "100%"),
                       div(
                         class = "small text-muted pt-3",
-                        "m = 5–20 is usually sufficient. Variable types from Step 1 determine the
+                        "m = 5–20 is usually sufficient. Variable types from Import determine the
                          per-variable method (PMM → continuous/ordinal; logreg → binary; polyreg → categorical)."
                       )
                     )
@@ -1461,7 +1462,7 @@ importServer <- function(id, rv) {
         mice_pmm = list(
           cls   = "success",
           title = "Multiple Imputation via mice — Predictive Mean Matching (PMM) ✔ Recommended",
-          body  = "Creates m completed datasets. PMM preserves the empirical distribution and keeps imputed values within the observed range. Variable types from Step 1 determine the per-variable method: continuous/ordinal → PMM, binary → logistic regression (logreg), categorical → polytomous regression (polyreg). All m datasets are stored; networks are estimated on dataset 1 and all m datasets for sensitivity analysis.",
+          body  = "Creates m completed datasets. PMM preserves the empirical distribution and keeps imputed values within the observed range. Variable types from Import determine the per-variable method: continuous/ordinal → PMM, binary → logistic regression (logreg), categorical → polytomous regression (polyreg). All m datasets are stored; networks are estimated on dataset 1 and all m datasets for sensitivity analysis.",
           when  = "When data are MAR or plausibly so, missingness > 5%, and most variables are continuous or ordinal.",
           refs  = tagList(
             tags$a("van Buuren & Groothuis-Oudshoorn (2011)", href = REFS$van_buuren_mice[2], target = "_blank"), " · ",
@@ -1471,7 +1472,7 @@ importServer <- function(id, rv) {
         mice_cart = list(
           cls   = "success",
           title = "Multiple Imputation via mice — Classification and Regression Trees (CART)",
-          body  = "Uses CART decision trees — more flexible than PMM for non-linear relationships and mixed variable types. Per-variable methods are still applied from Step 1 variable types where applicable. All m datasets are stored for sensitivity analysis.",
+          body  = "Uses CART decision trees — more flexible than PMM for non-linear relationships and mixed variable types. Per-variable methods are still applied from Import variable types where applicable. All m datasets are stored for sensitivity analysis.",
           when  = "When dataset contains mixed variable types or PMM produces convergence warnings.",
           refs  = tagList(
             tags$a("van Buuren & Groothuis-Oudshoorn (2011)", href = REFS$van_buuren_mice[2], target = "_blank"), " · ",
@@ -1485,7 +1486,7 @@ importServer <- function(id, rv) {
           when  = "When data are MAR, variable types are mixed (continuous + binary + categorical), or when PMM/CART give poor results. Also useful when n is large enough to train stable forests (n ≥ 100 recommended).",
           refs  = tagList(
             tags$a("Stekhoven & Bühlmann (2012)", href = "https://doi.org/10.1093/bioinformatics/btr597", target = "_blank"), " · ",
-            tags$a("Shah et al. (2014)", href = "https://doi.org/10.1002/sim.6274", target = "_blank")
+            tags$a("Shah et al. (2014)", href = "https://doi.org/10.1093/aje/kwt312", target = "_blank")
           )
         )
       )
@@ -1597,7 +1598,7 @@ importServer <- function(id, rv) {
               )
 
               showNotification(
-                sprintf("✓ mice done: %d missing → %d remaining in dataset 1 | m=%d datasets stored | proceed to Step 3.",
+                sprintf("✓ mice done: %d missing → %d remaining in dataset 1 | m=%d datasets stored | proceed to Estimate.",
                         n_miss_before, n_miss_after, m_val),
                 type = "message", duration = 8
               )
@@ -1755,7 +1756,7 @@ importServer <- function(id, rv) {
                   tags$br(),
                   tags$span(
                     class = "small",
-                    "Choose below how these ", m_done, " datasets feed into Step 3 onward."
+                    "Choose below how these ", m_done, " datasets feed into Estimate onward."
                   )
                 )
               ),
@@ -1859,7 +1860,7 @@ importServer <- function(id, rv) {
                   tags$br(),
                   tags$span(class = "small",
                     "The imputed dataset is set as the active analysis dataset. ",
-                    "Go to ", tags$b("Step 3"), " to estimate your network."
+                    "Go to ", tags$b("Estimate"), " to estimate your network."
                   )
                 )
               ),

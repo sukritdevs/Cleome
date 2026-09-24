@@ -27,8 +27,8 @@ EI_MEASURES <- c("ExpectedInfluence", "ExpectedInfluence2step")
 log_centrality_scaling_choice <- function(rv, input) {
   mode_label <- function(m) switch(m, raw = "raw", z = "z-standardised",
                                     both = "both raw and z-standardised shown")
-  scale_mode_now    <- input$scale_mode    %||% "z"
-  scale_mode_ei_now <- input$scale_mode_ei %||% "z"
+  scale_mode_now    <- input$scale_mode    %||% "raw"
+  scale_mode_ei_now <- input$scale_mode_ei %||% "both"
   choice_txt <- paste0(
     "Strength/Betweenness/Closeness: ", mode_label(scale_mode_now),
     "; Expected Influence (1-step & 2-step): ", mode_label(scale_mode_ei_now)
@@ -232,7 +232,7 @@ centralityUI <- function(id) {
   ns <- NS(id)
 
   tagList(
-    h4("Step 6 — Centrality Analysis", class = "mb-3"),
+    page_header("centrality"),
     uiOutput(ns("no_network_msg")),
 
     layout_sidebar(
@@ -319,17 +319,17 @@ centralityUI <- function(id) {
           choices  = c("Raw"              = "raw",
                        "Standardised (z)" = "z",
                        "Both (side by side)" = "both"),
-          selected = "z", inline = TRUE
+          selected = "raw", inline = TRUE
         ),
         radioButtons(
           ns("scale_mode_ei"), "Expected Influence (1-step & 2-step):",
           choices  = c("Raw"              = "raw",
                        "Standardised (z)" = "z",
                        "Both (side by side)" = "both"),
-          selected = "z", inline = TRUE
+          selected = "both", inline = TRUE
         ),
         div(class = "small text-muted mb-2",
-            "These two controls are independent — you can view raw Expected
+            "Raw scores are shown by default and Expected Influence is shown raw and standardised, following Burger et al. (2023). These two controls are independent — you can view raw Expected
              Influence alongside z-scored Strength, or vice versa. \"Both\"
              adds a second panel per measure so raw and z-scored versions
              appear side by side."),
@@ -445,7 +445,7 @@ centralityServer <- function(id, rv) {
     output$no_network_msg <- renderUI({
       if (is.null(rv$network_object))
         div(class = "alert alert-info", icon("info-circle"),
-            " Estimate a network in Step 3 first.")
+            " Estimate a network in Estimate first.")
     })
 
     # ── Stability banner (also includes stale-result detection) ──────────────
@@ -626,8 +626,8 @@ centralityServer <- function(id, rv) {
           df_wide      = df,
           measures     = all_measures,
           node_order   = node_order_r(),
-          mode         = input$scale_mode     %||% "z",
-          mode_ei      = input$scale_mode_ei  %||% "z",
+          mode         = input$scale_mode     %||% "raw",
+          mode_ei      = input$scale_mode_ei  %||% "both",
           text_size    = input$axis_text          %||% 11,
           point_size   = input$point_size         %||% 2,
           line_width   = input$line_width         %||% 0.7,
@@ -744,8 +744,8 @@ centralityServer <- function(id, rv) {
         df_wide      = df,
         measures     = all_measures,
         node_order   = node_order_r(),
-        mode         = input$scale_mode     %||% "z",
-        mode_ei      = input$scale_mode_ei  %||% "z",
+        mode         = input$scale_mode     %||% "raw",
+        mode_ei      = input$scale_mode_ei  %||% "both",
         text_size    = input$axis_text          %||% 11,
         point_size   = input$point_size         %||% 2,
         line_width   = input$line_width         %||% 0.7,
@@ -761,7 +761,7 @@ centralityServer <- function(id, rv) {
     dl_panel_count <- function(all_measures) {
       sum(vapply(all_measures, function(m) {
         is_ei    <- m %in% EI_MEASURES
-        fam_mode <- if (is_ei) (input$scale_mode_ei %||% "z") else (input$scale_mode %||% "z")
+        fam_mode <- if (is_ei) (input$scale_mode_ei %||% "both") else (input$scale_mode %||% "raw")
         if (fam_mode == "both") 2L else 1L
       }, integer(1)))
     }

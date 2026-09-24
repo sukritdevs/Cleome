@@ -29,7 +29,7 @@ dagUI <- function(id) {
   ns <- NS(id)
 
   tagList(
-    h4("DAG — Directed Acyclic Graph Estimation (Exploratory)", class = "mb-3"),
+    page_header("dag"),
 
     critical_warning(
       tagList(
@@ -104,7 +104,7 @@ dagServer <- function(id, rv) {
       if (is.null(rv$data) && is.null(rv$data_processed)) {
         return(div(class = "alert alert-info",
                     bsicons::bs_icon("info-circle"),
-                    " Please import data in Step 1 before estimating a DAG."))
+                    " Please import data in Import before estimating a DAG."))
       }
 
       pc_avail   <- requireNamespace("pcalg", quietly = TRUE)
@@ -209,7 +209,9 @@ dagServer <- function(id, rv) {
               uiOutput(ns("dag_boot_cores_note"))
             )
           ),
-          uiOutput(ns("dag_results"))
+          uiOutput(ns("dag_results")),
+          uiOutput(ns("dag_node_structure_ui")),
+          uiOutput(ns("dag_compare_ui"))
         )
       )
     })
@@ -226,8 +228,8 @@ dagServer <- function(id, rv) {
           selectInput(ns("dag_var_preset"), label = "Run this DAG estimation on:",
                       choices = choices, selected = isolate(input$dag_var_preset) %||% "__all__"),
           div(class = "small text-muted",
-              "Scopes this DAG run to a saved variable preset (from Step 1) ",
-              "instead of all currently included variables. Does not change your Step 1 selections.")
+              "Scopes this DAG run to a saved variable preset (from Import) ",
+              "instead of all currently included variables. Does not change your Import selections.")
         )
       )
     })
@@ -271,7 +273,7 @@ dagServer <- function(id, rv) {
                 tags$a(REFS$kalisch_buhlmann_pc[1], href = REFS$kalisch_buhlmann_pc[2], target = "_blank"), "."),
             div(class = "small text-muted",
                 "Uses ", tags$code("qgraph::cor_auto()"), " to build the correlation matrix — the same ",
-                "approach used by Step 3's EBICglasso 'Auto' correlation option — together with ",
+                "approach used by Estimate's EBICglasso 'Auto' correlation option — together with ",
                 tags$code("pcalg::gaussCItest"), " as the conditional-independence test.")
           )
         )
@@ -323,7 +325,7 @@ dagServer <- function(id, rv) {
                 " (bootstrap) so results are reproducible run-to-run given the same data and settings — ",
                 "the exact seed used is recorded in the Decision Log and included in the edge-list CSV ",
                 "export for reporting. Leave \"Cores to use\" blank to inherit the app-wide core count set ",
-                "for Step 5's Stability bootstrap (", tags$code("rv$n_cores"), "); set it explicitly here to ",
+                "for Stability's Stability bootstrap (", tags$code("rv$n_cores"), "); set it explicitly here to ",
                 "use a different core count just for this DAG bootstrap run."),
             div(class = "small text-muted mb-3",
                 "Random restarts perturb the search after each local optimum to reduce the chance of ",
@@ -398,7 +400,7 @@ dagServer <- function(id, rv) {
           sprintf(" Bootstrap hill-climbing (R = %d resamples) will use %d core(s) in parallel — %s.",
                   input$hc_n_boot %||% 10000, n_cores_show,
                   if (has_override) "set explicitly above for this DAG run"
-                  else "same core count as Step 5's Stability bootstrap (rv$n_cores); set a value above to override just for DAG"))
+                  else "same core count as Stability's Stability bootstrap (rv$n_cores); set a value above to override just for DAG"))
     })
 
     # ── Async progress indicator for the bootstrap hill-climbing path ────────
@@ -672,7 +674,7 @@ dagServer <- function(id, rv) {
         n_before <- nrow(df)
         df <- df[complete.cases(df), , drop = FALSE]
         showNotification(
-          sprintf("DAG estimation requires complete data — %d row(s) with missing values were dropped (%d → %d). Apply imputation in Step 1 for less data loss.",
+          sprintf("DAG estimation requires complete data — %d row(s) with missing values were dropped (%d → %d). Apply imputation in Import for less data loss.",
                   n_before - nrow(df), n_before, nrow(df)),
           type = "warning", duration = 8
         )

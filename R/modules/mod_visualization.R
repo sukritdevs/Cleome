@@ -10,7 +10,7 @@ visualizationUI <- function(id) {
   # Evidence: preserving user state reduces frustration and re-work (Nielsen H#3:
   # User Control and Freedom; Norman 2013: consistency preserves mental models).
   tagList(
-    h4("Step 4 — Visualise Your Network", class = "mb-3"),
+    page_header("visualize"),
 
     uiOutput(ns("no_network_msg")),
 
@@ -300,13 +300,15 @@ visualizationServer <- function(id, rv) {
       if (is.null(rv$network_object)) {
         div(class = "alert alert-info",
             icon("info-circle"),
-            " Please estimate a network in Step 3 before visualising.")
+            " Please estimate a network in Estimate before visualising.")
       }
     })
 
     # Canvas-only output (sidebar is static in UI; only canvas reacts to network changes)
     output$viz_canvas <- renderUI({
       req(rv$network_object)
+      tagList(
+      mgm_unsigned_note(rv, "Edge colours (positive / negative)"),
       navset_card_tab(
         nav_panel(
           "Network",
@@ -354,6 +356,7 @@ visualizationServer <- function(id, rv) {
           icon = bsicons::bs_icon("list-ul"),
           uiOutput(ns("edge_legend_ui"))
         )
+      )
       )
     })
 
@@ -595,6 +598,8 @@ visualizationServer <- function(id, rv) {
         community_membership = rv$community_membership,
         community_labels     = rv$community_labels,
         community_colors     = rv$community_colors,
+        var_manifest = rv$var_manifest,
+        group_defs   = rv$group_defs,
         settings = current_viz_settings()
       )
     }
