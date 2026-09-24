@@ -255,30 +255,13 @@ stabilityServer <- function(id, rv) {
             downloadButton(ns("dl_diff_png"), "Download",
                            class = "btn-sm btn-outline-secondary")
           ),
-          card(
-            class = "mt-3 border-0 bg-light",
-            card_body(
-              class = "small p-3",
-              tags$p(
-                tags$b("What this shows: "),
-                "Two edges that look different in your network may not be statistically
-                 distinguishable once sampling variability is accounted for. This matrix
-                 compares every pair of edges using their bootstrap distributions."
-              ),
-              tags$p(
-                tags$b("Black cell"), " = the two edges differ significantly (their bootstrap
-                 distributions do not overlap). ",
-                tags$b("Grey cell"), " = no reliable difference. The diagonal shows
-                 CI width for each individual edge (not a significance test)."
-              ),
-              tags$p(
-                "Interpretation: do not rank or compare individual edge weights unless the
-                 difference test confirms they are distinguishable. See ",
-                tags$a("Epskamp et al. (2018)",
-                       href = "https://doi.org/10.3758/s13428-017-0862-1",
-                       target = "_blank"), "."
-              )
-            )
+          interpret_note(
+            interpret = list(
+              tags$p("Two edges that look different in your network may not be statistically distinguishable once sampling variability is taken into account. This matrix compares every pair of edges using their bootstrap distributions: a ", tags$b("black"), " cell means the two edges differ significantly, a ", tags$b("grey"), " cell means no reliable difference. The diagonal shows each edge's own CI width."),
+              tags$p("Do not rank or compare individual edge weights (for example, to say one symptom pair is 'stronger' than another) unless the difference test supports it.")
+            ),
+            report = "Bootstrapped difference tests indicated that the strongest edges (e.g., A\u2013B and C\u2013D) did not differ significantly from one another, so the ordering of the top edges should be interpreted with caution (Epskamp, Borsboom, & Fried, 2018).",
+            ref_keys = c("epskamp_bootnet", "burger_reporting_standards")
           )
         ),
 

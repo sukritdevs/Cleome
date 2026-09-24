@@ -308,7 +308,75 @@ moderationServer <- function(id, rv) {
       removeNotification("mod_fit_msg")
       fit_running(FALSE)
       shinyjs::enable("run_mod")
+    })
+
+    output$mod_results_ui <- renderUI({
+      err <- fit_error()
+      if (!is.null(err)) return(div(class = "alert alert-danger mt-2", tags$b("Error: "), err))
+      res <- fit_result()
+      if (is.null(res)) return(NULL)
+
+      tagList(
+        card(class = "mt-3",
+          card_header(paste0("Networks conditioned on '", res$moderator, "'")),
+          card_body(
+            plotOutput(ns("mod_networks_plot"), height = "350px"),
+            div(class = "mt-2", downloadButton(ns("dl_mod_png"), "PNG", class = "btn-sm btn-outline-secondary"))
+          )
+        ),
+        card(class = "mt-3",
+          card_header("Edges that change most across moderator values"),
+          card_body(
+            DTOutput(ns("mod_edge_table")),
+            div(class = "mt-2", downloadButton(ns("dl_mod_csv"), "CSV", class = "btn-sm btn-outline-secondary"))
+          )
+        ),
+        interpret_note(
+          interpret = list(
+            tags$p("Each panel is the network implied by the model when the moderator is fixed at one value (\u22121 SD, mean and +1 SD for a continuous moderator, or each category otherwise). If an edge looks the same in every panel, it does not depend on the moderator; edges whose weight (or even sign) changes are moderated. The table ranks edges by how much their weight varies across the panels (Range)."),
+            tags$p("Report which edges are moderated, in which direction, and at which moderator values, and treat this as exploratory: moderation terms are interactions estimated with far less power than ordinary edges, so sample size and the number of variables matter (Haslbeck, Borsboom, & Waldorp, 2021). If your question is simply whether two groups differ, the moderation approach of Haslbeck (2022) or the Network Comparison Test on the Compare Groups page may be more direct.")
+          ),
+          report = "A moderated network model (Haslbeck, Borsboom, & Waldorp, 2021) with age as moderator indicated that the connection between A and B was stronger at +1 SD of age (weight = 0.24) than at \u22121 SD (weight = 0.08). Moderation effects are interaction terms and should not be interpreted causally.",
+          ref_keys = c("haslbeck_moderated", "haslbeck_group_moderation")
+        )
+      )
+    })
+
+    draw_mod_networks <- function() {
+      res <- fit_result(); req(res)
+      n_panels <- length(res$wadj_list)
+      op <- par(mfrow = c(1, n_panels)); on.exit(par(op))
+      max_w <- max(sapply(res$wadj_list, function(m) max(abs(m))), 1e-6)
+      for (nm in names(res$wadj_list)) {
+        qgraph::qgraph(res$wadj_list[[nm]], labels = relabel_nodes(res$net_vars, node_label_map(rv)), layout = "circle",
+                       maximum = max_w, title = nm, theme = "colorblind")
+      }
     }
+
+    output$mod_networks_plot <- renderPlot(draw_mod_networks())
+
+    output$dl_mod_png <- downloadHandler(
+      filename = function() plain_filename("Moderated_Networks", "png"),
+      content  = function(file) {
+        res <- fit_result(); req(res)
+        grDevices::png(file, width = 4 * length(res$wadj_list), height = 4.5, units = "in", res = 300)
+        draw_mod_networks(); grDevices::dev.off()
+      }
+    )
+
+    output$mod_edge_table <- renderDT({
+      res <- fit_result(); req(res)
+      df <- build_moderation_edge_table(res$wadj_list, relabel_nodes(res$net_vars, node_label_map(rv)))
+      req(df)
+      datatable(df, rownames = FALSE, options = list(pageLength = 10))
+    })
+
+    output$dl_mod_csv <- downloadHandler(
+      filename = function() plain_filename("Moderated_Network_Edge_Changes", "csv"),
+      content  = function(file) {
+        res <- fit_result(); req(res)
+        write.csv(build_moderation_edge_table(res$wadj_list, relabel_nodes(res$net_vars, node_label_map(rv))), file, row.names = FALSE)
+      }
     )
   }
   )

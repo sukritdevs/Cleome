@@ -179,6 +179,13 @@ methods_sections <- function(rv) {
         sprintf("An exploratory directed acyclic graph was estimated with %s. Arrow directions are hypotheses about possible ordering and not evidence of causation (Ryan, Bringmann, & Schuurman, 2022).", desc),
         c("scutari_bnlearn", "briganti_bayesian_networks_tutorial", "scutari_nagarajan_threshold", "kalisch_buhlmann_pc", "ryan_causal_network"))
   }
+
+  # ── Moderation / relative importance / batch ────────────────────────────────
+  if (!is.null(ap$moderation)) {
+    m <- ap$moderation
+    add("Moderated network", sprintf("A moderated network model (Haslbeck, Borsboom, & Waldorp, 2021) with %s as moderator was fitted to %d variables (N = %d complete cases) using the mgm package. Networks were conditioned on the moderator at −1 SD, the mean and +1 SD (or at each category).",
+                                     m$moderator, length(m$net_vars), m$n), c("haslbeck_moderated", "haslbeck_mgm"))
+  }
   if (!is.null(ap$relimp)) {
     add("Relative importance network", sprintf("A relative importance network (LMG metric; Grömping, 2006) was estimated for %d variables to show how the explained variance of each variable is distributed across the others (cf. Robinaugh et al., 2014).", length(ap$relimp$vars)),
         c("groemping_relaimpo", "robinaugh_2014_relimp"))
@@ -226,4 +233,3 @@ methods_paragraph_text <- function(rv) {
   refs <- methods_reference_lines(methods_reference_keys(secs))
   paste0(paste(body, collapse = "\n\n"), "\n\nREFERENCES\n", paste(refs, collapse = "\n"))
 }
-

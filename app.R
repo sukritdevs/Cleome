@@ -68,9 +68,15 @@ message(sprintf("[Cleome] CPU: %d physical / %d logical cores -> using %d worker
 future::plan(multisession, workers = 1L)
 
 # ── Source modules & helpers ──────────────────────────────────────────────────
+source("R/helpers/layout_compat.R")
 source("R/helpers/ux_helpers.R")
+source("R/helpers/nav_config.R")
+source("R/helpers/tooltips.R")
+source("R/helpers/learn_pages.R")
 source("R/helpers/info_panels.R")
 source("R/helpers/citations.R")
+source("R/helpers/citation_links.R")
+source("R/helpers/report_html.R")
 source("R/helpers/misconceptions.R")
 source("R/helpers/decision_log.R")
 source("R/helpers/apa_export.R")
@@ -94,9 +100,12 @@ source("R/i18n/strings_en.R")
 source("R/i18n/strings_es.R")
 source("R/modules/mod_import.R")
 source("R/modules/mod_diagnostics.R")
+source("R/modules/mod_powercalc.R")
 source("R/modules/mod_estimation.R")
 source("R/modules/mod_dag.R")
 source("R/modules/mod_batch.R")
+source("R/modules/mod_moderation.R")
+source("R/modules/mod_relimp.R")
 source("R/modules/mod_visualization.R")
 source("R/modules/mod_centrality.R")
 source("R/modules/mod_stability.R")
@@ -220,10 +229,8 @@ ui <- page_fluid(
       })();
     "))
   ),
-  theme        = app_theme,
-  window_title = "Cleome",
-  lang         = "en",
-  navbar_options = navbar_options(bg = "#2c3e50"),
+  useShinyjs(),
+  useShinyFeedback(),
 
   tags$a(href = "#cl-main", class = "visually-hidden-focusable btn btn-primary m-2", "Skip to content"),
 
@@ -391,10 +398,150 @@ server <- function(input, output, session) {
     app_language = "en"
   )
 
-  # -- Auto-save (ISO 9241-110:2020 robustness; prevents data loss on crash) -----
-  # Saves non-transient rv fields every 5 minutes if session has data.
-  .autosave_path <- file.path(tempdir(), "cleome_autosave.rds")
-  autosave_timer <- reactiveTimer(300000)
+  # ── Navigation ─────────────────────────────────────────────────────────────
+  active_page <- reactiveVal("home")
+
+  observeEvent(input$main_nav, active_page(input$main_nav), ignoreInit = TRUE)
+
+  # Remember which pages the user has actually opened (while they were unlocked):
+  # pages that are views rather than stored results turn green once reviewed.
+  observeEvent(active_page(), {
+    pg <- active_page()
+    st <- isolate(status())
+    if (!is.null(st[pg]) && !is.na(st[pg]) && st[[pg]] != "locked" &&
+        !(pg %in% (isolate(rv$visited) %||% character(0)))) {
+      rv$visited <- c(isolate(rv$visited) %||% character(0), pg)
+    }
+  }, ignoreInit = TRUE)
+
+  # Triggered by the sidebar, command palette, Home cards and "Go there" buttons.
+  observeEvent(input$pn_navigate_to, {
+    target <- resolve_nav_target(input$pn_navigate_to)
+    if (is.na(target)) {
+      showNotification(sprintf("Unknown page: %s", input$pn_navigate_to), type = "warning")
+      return()
+    }
+    nav_select("main_nav", target)
+    active_page(target)
+    session$sendCustomMessage("cl_active_page", target)
+  }, ignoreInit = TRUE, ignoreNULL = TRUE)
+
+  observeEvent(input$home_example, {
+    rv$request_example <- list(key = input$home_example, nonce = runif(1))
+  }, ignoreInit = TRUE)
+
+  # ── Sidebar ────────────────────────────────────────────────────────────────
+  status <- reactive(nav_status(rv))
+
+  output$sidebar_nav <- renderUI({
+    st     <- status()
+    active <- active_page()
+    home_item <- list(value = "home", label = "Home", icon = "house", needs = "none",
+                      desc = "Overview, examples and workflow progress.")
+    tagList(
+      div(class = "mt-2", sidebar_button(home_item, "ready", active)),
+      lapply(NAV_GROUPS, function(g) {
+        tagList(
+          div(class = "cl-nav-group-label", g$label),
+          lapply(g$items, function(it) sidebar_button(it, st[[it$value]], active))
+        )
+      })
+    )
+  })
+
+  # ── Context bar: what is loaded / estimated / trustworthy ──────────────────
+  output$context_bar <- renderUI({
+    st <- status()
+
+    data_chip <- if (is.null(rv$data)) {
+      tags$span(class = "cl-chip cl-chip-empty", bsicons::bs_icon("database"), "No data — import to begin")
+    } else {
+      n_inc <- if (!is.null(rv$var_manifest))
+        sum(vapply(rv$var_manifest, function(v) isTRUE(v$include), logical(1))) else NA
+      tags$span(class = "cl-chip", title = "Loaded dataset (rows × columns; variables included in the network)",
+                bsicons::bs_icon("database"),
+                tags$b(rv$data_name %||% "data"),
+                sprintf("%s × %s", format(nrow(rv$data), big.mark = ","), ncol(rv$data)),
+                if (!is.na(n_inc)) sprintf("· %d included", n_inc))
+    }
+
+    net_chip <- if (is.null(rv$network_object)) {
+      tags$span(class = "cl-chip cl-chip-empty", bsicons::bs_icon("diagram-3"), "No network yet")
+    } else {
+      wm <- rv$weight_matrix
+      p  <- if (!is.null(wm)) ncol(wm) else NA
+      e  <- if (!is.null(wm)) sum(wm[upper.tri(wm)] != 0, na.rm = TRUE) else NA
+      method_lbl <- switch(rv$network_method %||% "", ebicglasso = "EBICglasso", pcor = "Partial corr.",
+                           ising = "Ising", mgm = "MGM", cor = "Correlation", bggm = "Bayesian GGM",
+                           rv$network_method %||% "network")
+      tags$span(class = "cl-chip cl-chip-ok", title = "Current network",
+                bsicons::bs_icon("diagram-3"), tags$b(method_lbl),
+                if (!is.na(p)) sprintf("%d nodes · %d edges", p, e))
+    }
+
+    cs_chip <- if (!is.null(rv$cs_coefficients)) {
+      cs <- rv$cs_coefficients
+      val <- suppressWarnings(as.numeric(unlist(cs[["strength"]] %||% cs[["Strength"]] %||% cs[[1]]))[1])
+      if (!is.na(val)) {
+        cls <- if (val >= 0.5) "cl-chip-ok" else if (val >= 0.25) "cl-chip-warn" else "cl-chip-bad"
+        tags$span(class = paste("cl-chip", cls),
+                  title = "Correlation-stability coefficient for strength. ≥0.25 is the minimum for interpreting centrality; ≥0.5 is good.",
+                  bsicons::bs_icon("shield-check"), sprintf("CS = %.2f", val))
+      }
+    }
+
+    stale_names <- names(st)[st == "stale"]
+    stale_chip <- if (length(stale_names) > 0) {
+      tags$span(class = "cl-chip cl-chip-warn",
+                title = paste("Re-run:", paste(NAV_ITEMS[stale_names] |> vapply(`[[`, "", "label"), collapse = ", ")),
+                bsicons::bs_icon("exclamation-triangle"), sprintf("%d result(s) out of date", length(stale_names)))
+    }
+
+    tagList(data_chip, net_chip, cs_chip, stale_chip)
+  })
+
+  # ── Unsaved-changes tracking ───────────────────────────────────────────────
+  state_sig <- reactive({
+    paste(rv$data_name, rv$estimation_id, !is.null(rv$centrality_df), !is.null(rv$community_membership),
+          !is.null(rv$bridge_result), !is.null(rv$r2_values), !is.null(rv$boot_accuracy),
+          !is.null(rv$cs_coefficients), !is.null(rv$dag_object), length(rv$batch_networks),
+          length(rv$decision_log), length(rv$variable_presets), sep = "|")
+  })
+  saved_sig <- reactiveVal(NULL)
+  is_dirty  <- reactive(!is.null(rv$data) && !identical(state_sig(), saved_sig()))
+
+  output$topbar_actions <- renderUI({
+    tagList(
+      if (!is.null(rv$data))
+        tags$button(type = "button", class = "btn btn-primary btn-sm",
+                    onclick = "Shiny.setInputValue('pipeline_open', Math.random(), {priority:'event'})",
+                    `data-cl-tip-text` = "Run estimation, centrality, communities, bridge and predictability in one go.",
+                    bsicons::bs_icon("play-fill"), tags$span(class = "cl-btn-text", " Run standard analysis")),
+      if (!is.null(rv$data))
+        tags$button(type = "button",
+                    class = paste("btn btn-sm", if (is_dirty()) "btn-outline-primary" else "btn-outline-secondary"),
+                    onclick = "Shiny.setInputValue('quick_save', Math.random(), {priority:'event'})",
+                    `data-cl-tip-text` = "Saves the WHOLE PROJECT (data, settings and every result) so you can reopen it later (Ctrl/Cmd + S). Variable setup on the Import page is applied automatically and does not need this button.",
+                    bsicons::bs_icon(if (is_dirty()) "floppy" else "check2"),
+                    tags$span(class = "cl-btn-text", if (is_dirty()) " Save project" else " Project saved"))
+    )
+  })
+
+  output$project_chip <- renderUI({
+    div(class = "cl-project-chip",
+        if (is.null(rv$project_name)) "Unsaved project" else tagList("Project: ", tags$b(rv$project_name)))
+  })
+
+  # ── Auto-save (private per browser; ISO 9241-110 robustness) ──────────────
+  # Keyed by a random per-browser id (localStorage) so that, on a shared
+  # server, one user's autosave can never be offered to another user.
+  autosave_path <- reactive({
+    req(input$client_id)
+    id <- gsub("[^A-Za-z0-9-]", "", input$client_id)
+    file.path(project_store_dir(), paste0("autosave_", substr(id, 1, 60), ".rds"))
+  })
+
+  autosave_timer <- reactiveTimer(120000)
   observe({
     autosave_timer()
     path <- isolate(tryCatch(autosave_path(), error = function(e) NULL))
@@ -452,16 +599,15 @@ server <- function(input, output, session) {
 
   output$autosave_indicator <- renderUI({
     tags$span(
-      class = "pn-autosave-indicator",
-      style = "opacity:0; transition: opacity 0.5s;",
-      id    = "pn-autosave-text",
-      bsicons::bs_icon("cloud-check"), " Saved"
+      class = "pn-autosave-indicator", style = "opacity:0;", id = "pn-autosave-text",
+      bsicons::bs_icon("cloud-check"), " Autosaved"
     )
   })
 
   observeEvent(input$dark_mode_state, rv$dark_mode <- isTRUE(input$dark_mode_state), ignoreInit = TRUE)
 
   # ── Module servers ────────────────────────────────────────────────────────
+  homeServer(          "home",    rv)
   importServer(        "import",  rv)
   diagnosticsServer(   "diag",    rv)
   powercalcServer(     "powercalc", rv)
