@@ -69,6 +69,13 @@ build_full_report_html <- function(rv, sections, figures = TRUE) {
     ref_keys <- c(ref_keys, "epskamp_qgraph")
   }
 
+  # ── Communities ────────────────────────────────────────────────────────────
+  if ("communities" %in% secs && !is.null(rv$community_membership)) {
+    nodes <- rv$node_names %||% paste0("V", seq_along(rv$community_membership))
+    df <- data.frame(Variable = unname(nodes), Community = rv$community_labels[rv$community_membership], stringsAsFactors = FALSE)
+    body <- c(body, "<h2>Community Membership</h2>", .fr_table(df, nt(), "Community Membership of Each Variable"))
+  }
+
   # ── Software (always) ──────────────────────────────────────────────────────
   v <- function(pkg) tryCatch(as.character(utils::packageVersion(pkg)), error = function(e) NA_character_)
   pk <- c("qgraph", "bootnet", "EGAnet", "networktools", "mgm", "igraph", "NetworkComparisonTest", "bnlearn")

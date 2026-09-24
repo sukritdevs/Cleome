@@ -1002,14 +1002,310 @@ dagServer <- function(id, rv) {
       }
     })
 
+    # ── DAG <-> undirected network comparison ─────────────────────────────────
+    # Descriptive-only overlap between this DAG and the main undirected
+    # network (rv$weight_matrix / rv$network_object from Step 3), addressing
+    # FUTURE_PLANS.md's "DAG <-> undirected network integration" item. Only
+    # ever reads rv$weight_matrix/rv$node_names — never writes them, and does
+    # not feed into Steps 4-9 (see this file's header comment on why the two
+    # pipelines stay separate).
+    dag_compare_result <- reactive({
+      req(rv$dag_adjacency)
+      req(rv$weight_matrix)
+      compare_dag_undirected_edges(
+        rv$dag_adjacency, rv$dag_node_names,
+        rv$weight_matrix, rv$node_names,
+        weight_threshold = input$dag_compare_threshold %||% 0
+      )
+    })
+
+    output$dag_compare_ui <- renderUI({
+      req(rv$dag_adjacency)  # nothing to show before a DAG has been fit at all
+
+      if (is.null(rv$weight_matrix)) {
+        return(div(
+          class = "alert alert-info mt-3",
+          bsicons::bs_icon("info-circle"),
+          " Estimate an undirected network in Estimate to compare it against this DAG's structure."
+        ))
+      }
+
+      res <- dag_compare_result()
+      if (is.null(res)) {
+        return(div(
+          class = "alert alert-warning mt-3",
+          bsicons::bs_icon("exclamation-triangle"),
+          " This DAG and the current undirected network (Estimate) don't share at least two variables in ",
+          "common — likely because they were estimated on different variable-preset subsets — so there's ",
+          "nothing meaningful to compare."
+        ))
+      }
+
+      s <- res$summary
+      card(
+        class = "mt-3",
+        card_header(tags$b("Comparison to Undirected Network (Estimate)")),
+        card_body(
+          info_panel(
+            ns("dag_compare_info"),
+            plain = tagList(
+              tags$p(
+                "This table checks, for every pair of variables the DAG and the undirected network (Estimate) ",
+                "have in common, whether an edge exists between them in each structure. It does ", tags$b("not"),
+                " tell you whether either structure is more \"correct\" — a directed and an undirected network ",
+                "are estimated completely differently and are not expected to line up edge-for-edge even when ",
+                "both are done right."
+              ),
+              tags$p(
+                "\"Concordant\" means both structures agree an edge exists there (regardless of the DAG's ",
+                "direction, since the undirected network has no direction to compare against). \"DAG only\" or ",
+                "\"Undirected network only\" mean just one structure found an edge there — on their own, that's ",
+                "not evidence the other one missed something real."
+              )
+            ),
+            technical = tagList(
+              tags$p(
+                "Compares only the ", tags$code("dag_adj[i,j] == 1 || dag_adj[j,i] == 1"), " adjacency indicator ",
+                "against ", tags$code("abs(weight_matrix[i,j]) > threshold"), ", for every pair of variables ",
+                "present in both the DAG's node set and the undirected network's node set (the two pipelines ",
+                "can legitimately differ if a different variable preset was used for either). The concordance ",
+                "index is a Jaccard-style overlap: concordant edges divided by all edges present in ",
+                tags$em("either"), " structure (excluding pairs where neither structure has an edge, which would ",
+                "otherwise dominate a sparse network's score). This is a descriptive overlap statistic, not a ",
+                "hypothesis test — no p-value or significance claim is computed or implied."
+              )
+            ),
+            references = list(REFS$spirtes_glymour_scheines, REFS$ryan_causal_network),
+            title = NULL
+          ),
+          div(
+            class = "d-flex align-items-center gap-3 flex-wrap mb-3",
+            div(
+              style = "max-width:260px;",
+              numericInput(ns("dag_compare_threshold"), "Minimum |weight| to count as an undirected edge:",
+                           value = 0, min = 0, max = 1, step = 0.01)
+            ),
+            div(
+              class = "small text-muted",
+              tags$b(s$n_shared_nodes), " shared variables, ", tags$b(s$n_pairs), " pairs compared", tags$br(),
+              tags$b(s$n_concordant), " concordant, ",
+              tags$b(s$n_dag_only), " DAG only, ",
+              tags$b(s$n_undirected_only), " undirected-network only, ",
+              tags$b(s$n_neither), " neither", tags$br(),
+              "Concordance index: ", tags$b(if (is.na(s$concordance_index)) "n/a (no edges in either structure)"
+                                             else sprintf("%.2f", s$concordance_index))
+            )
+          ),
+          DTOutput(ns("dag_compare_table")),
+          div(class = "mt-2",
+              downloadButton(ns("dl_dag_compare_csv"), "Download comparison table (.csv)",
+                             class = "btn-sm btn-outline-secondary"))
+        )
+      )
+    })
+
+    output$dag_compare_table <- renderDT({
+      res <- dag_compare_result()
+      req(res)
+      datatable(res$table, rownames = FALSE, options = list(pageLength = 15, dom = "ft"))
+    })
+
+    output$dl_dag_compare_csv <- downloadHandler(
+      filename = function() plain_filename("DAG vs Undirected Network Comparison", "csv"),
+      content  = function(file) {
+        res <- dag_compare_result()
+        if (is.null(res)) {
+          writeLines("No comparison available.", file)
+        } else {
+          write.csv(res$table, file, row.names = FALSE)
+        }
+      }
+    )
+
+    # Log the threshold choice whenever a comparison is actually produced —
+    # it's a methodological choice that changes the reported concordance
+    # numbers, same reasoning as every other user-set parameter logged
+    # elsewhere in the app (see R/helpers/decision_log.R).
+    observeEvent(dag_compare_result(), {
+      res <- dag_compare_result()
+      req(res)
+      log_decision(
+        rv, step = "DAG",
+        decision = "DAG vs undirected network comparison threshold",
+        choice = sprintf("Minimum |weight| = %.3f (concordance index = %s)",
+                          input$dag_compare_threshold %||% 0,
+                          if (is.na(res$summary$concordance_index)) "n/a"
+                          else sprintf("%.2f", res$summary$concordance_index)),
+        rationale = "Descriptive adjacency overlap between the DAG and the main undirected network — not a statistical test.",
+        citation_keys = c("spirtes_glymour_scheines", "ryan_causal_network")
+      )
+    }, ignoreInit = TRUE)
+
+    # ── DAG node structure (root / terminal / mediator, in- & out-degree) ─────
+    # One row per node. Degree counts are shared by BOTH bootstrap figures
+    # (Arc Importance and Directional Probability) since they use the same
+    # averaged adjacency; the weighted columns show how each figure's arrow
+    # metric accumulates inbound vs outbound at each node. When a Step 3
+    # undirected network exists, its per-node total degree is shown alongside
+    # for the shared variables.
+    dag_node_structure_result <- reactive({
+      req(rv$dag_adjacency)
+
+      undirected_degree <- NULL
+      if (!is.null(rv$weight_matrix)) {
+        wm  <- rv$weight_matrix
+        lbl <- rv$node_names %||% colnames(wm)
+        if (!is.null(wm) && nrow(wm) == length(lbl)) {
+          diag(wm) <- 0
+          undirected_degree <- setNames(rowSums(wm != 0 & !is.na(wm)), lbl)
+        }
+      }
+
+      build_dag_node_structure(
+        rv$dag_adjacency, rv$dag_node_names,
+        arc_str        = rv$dag_arc_strength,
+        boot_strength  = rv$dag_boot_strength,
+        undirected_degree = undirected_degree
+      )
+    })
+
+    output$dag_node_structure_table <- renderDT({
+      res <- dag_node_structure_result()
+      req(res)
+      datatable(res$table, rownames = FALSE, options = list(pageLength = 20, dom = "ft"))
+    })
+
+    output$dl_dag_node_structure_csv <- downloadHandler(
+      filename = function() plain_filename("DAG Node Structure", "csv"),
+      content  = function(file) {
+        res <- dag_node_structure_result()
+        if (is.null(res)) writeLines("No DAG estimated.", file)
+        else write.csv(res$table, file, row.names = FALSE)
+      }
+    )
+
+    output$dag_node_structure_ui <- renderUI({
+      req(rv$dag_adjacency)
+      res <- dag_node_structure_result()
+      req(res)
+      s <- res$summary
+
+      boot_mode <- isTRUE(rv$dag_hc_bootstrap)
+      chips <- function(x) if (length(x) == 0) tags$em("none") else
+        paste(x, collapse = ", ")
+
+      card(
+        class = "mt-3",
+        card_header(tags$b("Node Structure — Roots, Terminal Nodes, In/Out-Degree")),
+        card_body(
+          info_panel(
+            ns("dag_node_structure_info"),
+            plain = tagList(
+              tags$p(
+                "Every node in the DAG is classified by the direction of its arrows. A ",
+                tags$b("root (source)"), " node has arrows only pointing out of it — nothing in the ",
+                "model is estimated to influence it. A ", tags$b("terminal (sink)"), " node has arrows ",
+                "only pointing into it — it is only ever an outcome. A ", tags$b("mediator"),
+                " has both. ", tags$b("In-degree"), " counts arrows pointing in; ",
+                tags$b("out-degree"), " counts arrows pointing out."
+              ),
+              tags$p(
+                "These counts are the same for the two DAG figures above (Arc Importance and Directional ",
+                "Probability) because both draw the same set of arrows — only the arrow ",
+                tags$em("thickness"), " differs. The extra columns show how each figure's thickness ",
+                "metric adds up at each node, split into inbound and outbound."
+              ),
+              if (!is.null(res$table[["Step 3 network degree"]])) tags$p(
+                "The last column is each variable's total number of connections in the undirected ",
+                "network from Estimate (which has no direction, so no in/out split), shown for the ",
+                "variables the two analyses have in common."
+              )
+            ),
+            technical = tagList(
+              tags$p(
+                "In/out-degree are computed on the directed part of the averaged adjacency ",
+                "(", tags$code("adj[i,j] == 1 & adj[j,i] == 0"), "). An edge left unoriented by ",
+                tags$code("bnlearn::averaged.network()"), " (direction probability ~0.5, or a PC-algorithm ",
+                "CPDAG edge) is counted in a separate ", tags$b("Unoriented edges"), " column and does ",
+                "not contribute to in- or out-degree; a node that would otherwise be a root, sink, or ",
+                "isolated but has such an edge is marked ", tags$em("provisional"), ". ",
+                "\"In-strength (BIC)\" / \"Out-strength (BIC)\" sum ", tags$code('|bnlearn::arc.strength(criterion = "bic-g")|'),
+                " over inbound / outbound arcs; \"In / Out (Σ dir. prob.)\" sum ",
+                tags$code("bnlearn::boot.strength()$direction"), " the same way. Both are only shown for ",
+                "bootstrap-averaged fits, which are the only fits that produce those per-arc values."
+              ),
+              tags$p(
+                tags$b("Which figure is reported in the literature? "),
+                "In psychopathology DAG papers (which almost universally use ",
+                tags$code("bnlearn"), " hill-climbing with ", tags$code("boot.strength()"),
+                " averaging — e.g. McNally et al., 2017; Moffa et al., 2017; Bird et al., 2019; ",
+                "Briganti, Scutari & McNally, 2023; Ganai, 2025), the ", tags$b("bootstrap arc metrics"),
+                " are the headline: arc ", tags$em("strength"), " (how often the arc appears across resamples, ",
+                "used both as the edge label / thickness and as the inclusion threshold via Scutari & ",
+                "Nagarajan, 2013) and, as a secondary annotation, the ", tags$b("direction probability"),
+                " for arcs that are kept. The ", tags$b("BIC arc-importance"), " metric (score drop when ",
+                "an arc is removed) is reported far less often as the primary figure — it is usually a ",
+                "supplementary table column or a robustness check, and is most common for single-fit ",
+                "networks. Best practice is to report both together: the bootstrap strength/direction as ",
+                "the main result (with the averaging procedure, R, and threshold stated), and BIC ",
+                "arc-importance alongside as a sensitivity check on which arcs carry the model fit."
+              )
+            ),
+            references = list(
+              REFS$scutari_nagarajan_threshold,
+              REFS$briganti_bayesian_networks_tutorial,
+              REFS$mcnally_ocd_depression_bayesian,
+              REFS$ganai_autism_psychosis_dag
+            ),
+            title = NULL
+          ),
+          div(
+            class = "small mb-3",
+            tags$span(class = "badge bg-primary me-1", sprintf("%d root", s$n_root)),
+            tags$span(class = "badge bg-dark me-1", sprintf("%d terminal", s$n_terminal)),
+            tags$span(class = "badge bg-secondary me-1", sprintf("%d mediator", s$n_mediator)),
+            if (s$n_isolated > 0) tags$span(class = "badge bg-light text-dark me-1", sprintf("%d isolated", s$n_isolated)),
+            tags$br(),
+            tags$b("Root / upstream nodes: "), chips(s$root_nodes), tags$br(),
+            tags$b("Terminal / downstream nodes: "), chips(s$terminal_nodes),
+            if (!boot_mode) tagList(tags$br(), tags$em(
+              "Single-fit DAG — the BIC and direction-probability columns need a bootstrap-averaged fit."
+            ))
+          ),
+          DTOutput(ns("dag_node_structure_table")),
+          div(class = "mt-2",
+              downloadButton(ns("dl_dag_node_structure_csv"), "Download node structure (.csv)",
+                             class = "btn-sm btn-outline-secondary"))
+        )
+      )
+    })
+
+    # Shared by all three draw_* functions below — the node fill/outline and
+    # highlight-ring settings apply identically regardless of which DAG plot
+    # style is showing.
+    dag_style_args <- function() {
+      list(
+        vertex_fill       = input$dag_node_fill       %||% "white",
+        frame_color       = input$dag_border_color    %||% "#2c3e50",
+        frame_width       = input$dag_border_width    %||% 1.5,
+        edge_arrow_width  = input$dag_arrow_width     %||% 1,
+        highlight_nodes   = input$dag_highlight_nodes  %||% character(0),
+        highlight_color   = input$dag_highlight_color  %||% "#e74c3c",
+        highlight_width   = input$dag_highlight_width  %||% 4
+      )
+    }
+
     draw_dag_plot <- function() {
       req(rv$dag_adjacency)
-      plot_dag(rv$dag_adjacency, rv$dag_node_names,
-               layout            = dag_plot_layout(),
-               vertex_size_scale = input$dag_vertex_size %||% 1,
-               vertex_label_cex  = input$dag_label_size  %||% 0.85,
-               edge_curved       = input$dag_edge_curve  %||% 0.15,
-               edge_arrow_size   = input$dag_arrow_size  %||% 0.6)
+      do.call(plot_dag, c(
+        list(adj = rv$dag_adjacency, node_labels = rv$dag_node_names,
+             layout            = dag_plot_layout(),
+             vertex_size_scale = input$dag_vertex_size %||% 1,
+             vertex_label_cex  = input$dag_label_size  %||% 0.85,
+             edge_curved       = input$dag_edge_curve  %||% 0.1,
+             edge_arrow_size   = input$dag_arrow_size  %||% 0.6),
+        dag_style_args()
+      ))
     }
 
     output$dag_plot <- renderPlot({ draw_dag_plot() })
