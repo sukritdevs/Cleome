@@ -15,11 +15,10 @@ Everything previously listed here as planned (test suite and CI, moderated netwo
 
 ## Usability and UX
 
-- **Session/project management.** Currently there is a single autosave slot (one `.rds` in `tempdir()`, restorable on next launch). Supporting multiple named saved projects, each independently restorable, would help users working on more than one dataset/manuscript at a time.
-- **Undo/redo** for destructive actions (e.g. re-running an estimation that discards downstream results) beyond the existing stale-result warnings.
+- **Async-ify the remaining synchronous comparison workflow.** `mod_comparison.R`'s main `observeEvent(input$run_comparison, ...)` (within/multigroup/cross-dataset/sub-network estimation, plus single-pair NCT and bridge-centrality comparison, all sequentially in one large block sharing several `reactiveVal`s) still runs synchronously and blocks the UI for its duration. The All-Pairs NCT tab was converted to `future`/`promises` as a scoped, lower-risk first step (see above); converting this larger observer safely needs care around which `reactiveVal` writes must stay on the main process vs. what can move into the `future({...})` worker, and real testing against a live Shiny session (not just static code review) before shipping.
+- **Undo/redo beyond Estimate.** The current "Undo Last Estimation" button is single-level and scoped to the Estimate page only. A more general undo/redo (multi-level history, covering other destructive actions like re-running a bootstrap that invalidates downstream stability results) would need a more invasive change to how `rv` mutations are tracked.
 - **Accessibility audit.** A pass for screen-reader compatibility and colour-contrast compliance (WCAG) across the custom CSS/JS widgets (`.vcl-wrap` checklists, colour pickers, custom sliders) has not been done.
-- **Mobile/narrow-viewport layout.** The app assumes a desktop-width browser window; tables and multi-column plot-customisation panels would need responsive treatment for tablet/phone use.
-- **Internationalisation.** All UI text, info panels, and generated report prose are English-only. A translation layer would require externalising strings, which is a larger structural change given how much text currently lives inline in each module's UI function.
+- **Full internationalisation.** All the remaining ~10 modules' worth of inline UI text, info panels, and generated report prose are still English-only; only `mod_powercalc.R` has been migrated to the i18n infrastructure so far (see "Recently implemented" above and `CONTRIBUTING.md`).
 
 ## Deployment and scale
 

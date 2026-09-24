@@ -126,18 +126,21 @@ Key fields, grouped by pipeline stage:
 
 | File | Purpose |
 |------|---------|
-| `info_panels.R` | `info_panel(id, plain, technical, references, warning, debate)` — the triple-layer (Plain Language / Technical Details / References) accordion card shown on every feature throughout the app. |
-| `citations.R` | Central `REFS` list of citation strings/DOIs, reused by `info_panel()` calls and the Decision Log/References tab. |
-| `misconceptions.R` | Renders misconception-warning banners triggered by specific user actions (e.g. interpreting network edges causally). |
-| `decision_log.R` | `log_decision()` and related helpers — appends a timestamped, cited entry to `rv$decision_log`. |
-| `network_estimation_core.R` | Shared estimation logic used by both the main Estimate step and Batch Networks, so the two pipelines can't silently drift apart. |
-| `variable_presets.R` | Save/recall named variable-subset presets (used by Batch Networks and elsewhere). |
-| `download_naming.R` | The shared filename convention for every download in the app — see below. |
-| `result_importance.R` | Classifies every reportable result into a 3-tier importance ranking (main text / supplementary / other) for the APA export, grounded in Burger et al. (2023) and the app's existing citation base. |
-| `apa_export.R` | Builds the full APA 7 Word document (`officer`/`flextable`), including the 3-tier Results-section structure and explicit A4 page-geometry/width enforcement. |
-| `ux_helpers.R` | Misc small UI helper functions shared across modules. |
-
-`R/utils.R` (sourced before every helper/module) defines the `%||%`/`%||ne%` null-coalescing operators and the app's shared colour palettes (`APP_PALETTE`, colourblind-safe `CB_SAFE_PALETTE`).
+| `nav_config.R` | Sidebar groups, page labels/icons, dependencies, status-dot logic. |
+| `tooltips.R` | The tooltip dictionary (`TOOLTIPS`, `TOOLTIP_PATTERNS`, `TAB_TIPS`, `TOOLTIP_REFS`) sent to `www/js/tooltips.js`. |
+| `info_panels.R` | `info_panel()` (flat "About this analysis" block: plain text, collapsible technical details, warning/debate, linked references) and `interpret_note()` (how the result is interpreted and reported). |
+| `citations.R` | The `REFS` registry (DOIs verified against Crossref) used everywhere. |
+| `citation_links.R` | `CITATION_INDEX` and `linkify_citations()` — turns "Author (year)" text into DOI links; a JS pass does the same for rendered text. |
+| `report_html.R` | APA-style HTML tables (`apa_table_string()`), embedded figures, reference lists and the report document shell. |
+| `methods_text.R` | Structured methods paragraph (`methods_sections()`). |
+| `replication_script.R` | `record_analysis()` and `build_replication_script()`. |
+| `export_tables.R` | The export-table registry and writers. |
+| `full_report.R` | The full HTML report. |
+| `batch_core.R` | Estimation/centrality/DAG/NCT logic shared by Batch. |
+| `network_estimation_core.R` | Estimation logic shared by Estimate and Batch. |
+| `project_store.R` | Named project storage and `.cleome` project-file read/write. |
+| `decision_log.R`, `misconceptions.R`, `variable_presets.R`, `download_naming.R`, `result_importance.R`, `apa_export.R`, `ux_helpers.R`, `ui_state.R`, `layout_compat.R`, `learn_pages.R`, `i18n.R` | Decision log, misconception banners, presets, filenames, result-importance tiers, the Word report, UI helpers, UI-state restore, `layout_columns` wrapper, Glossary/References pages, i18n groundwork. |
+| `utils.R` | `%||%`, palettes, `round_numeric_cols`, `safe_download`, `node_label_map` / `relabel_nodes` (always display the user's labels, not raw column names). |
 
 ### Static assets (`www/`)
 
@@ -153,19 +156,21 @@ Key fields, grouped by pipeline stage:
 
 ## Key design patterns
 
-**Gate pattern.** Every module that depends on upstream output guards its entire UI/server with `req(rv$<dependency>)` and shows an explanatory info banner when the dependency is absent (e.g. "Please estimate a network in Step 3 before visualising."). New features must preserve this — don't let a module render into a broken/half-initialised state.
+**Gate pattern.** Modules that depend on upstream output guard their UI/server with `req(rv$<dependency>)` and show an explanatory banner otherwise.
 
-**Triple-layer info panel.** Every feature includes an `info_panel(...)` call with three tabs: Plain Language, Technical Details, References (optionally `warning=`/`debate=` for known controversies or common misinterpretations). This is the app's core "educational GUI" mechanism and should be treated as mandatory for new features, not optional polish.
+**Explain in place.** Every feature needs a plain-language "About", a "How it is interpreted / reported" note with references, and tooltips on every control. Cite through the `REFS` registry so links stay correct; verify any new DOI against Crossref before adding it.
 
-**Display-settings mirroring.** Any module with user-adjustable plot styling (Visualise, Centrality, Bridge, Predictability, DAG) mirrors its live `input$...` values into a corresponding `rv$<module>_display_settings` list via an `observe({...})` block. Step 11's report and every module's own PNG download read from this mirror (falling back to sane defaults if absent) instead of hardcoding plot parameters — this is what makes "what you see on screen" and "what ends up in the exported figure" guaranteed to match.
+**Auto-applied editing.** Editors that used to need a Save button (variable setup, manual communities) keep their widgets stable through `reactiveVal` shape/epoch counters, debounce input changes and write to `rv` automatically.
 
-**Lexical scoping / top-level promotion.** Functions defined at a module file's top level (outside any `moduleServer` call) are visible to every other module in the app, since all files share one global environment. Functions nested inside `moduleServer` are private to that module instance. When a piece of drawing/computation logic needs to be reused by a different module (most commonly: Step 11's report reusing a plotting function originally written only for its own module's screen render), it must be promoted to the top level rather than duplicated. Current examples: `draw_static_network_plot()` (mod_visualization.R), `plot_dag()`/`plot_dag_publication()`/`build_dag_edge_list()` (mod_dag.R), `log_centrality_scaling_choice()` (mod_centrality.R), `diagnose_bootstrap_failure()`/`diagnose_group_comparison_failure()` (mod_stability.R / mod_comparison.R), `compute_dist_stats()` (mod_diagnostics.R).
+**Display-settings mirroring.** Modules with plot styling mirror live inputs to `rv$<module>_display_settings`; reports and downloads read the mirror so exports match the screen.
 
-**Optional packages.** `NetworkComparisonTest`, `BGGM`, `leiden`, `threejs`, `plotly`, `DiagrammeR`, `pcalg`, `bnlearn`, and `huge` are all optional (see `DESCRIPTION`'s `Suggests:` list). Any code path using one of them must check `requireNamespace("pkg", quietly = TRUE)` first and grey out / explain-and-disable the relevant UI when the package isn't installed, rather than crashing.
+**Lexical scoping / top-level promotion.** Functions defined at a module file's top level are visible app-wide; anything reused by another module (report builders, plot functions, table builders) lives at the top level or in a helper.
 
-**Stale-result tracking.** Each pipeline stage keeps an `_est_id` counter (e.g. `rv$centrality_est_id`) that increments whenever its inputs change. Downstream displays compare their own cached ID against the current one to warn the user their view no longer reflects the current data/settings, instead of silently showing outdated results.
+**Optional packages.** `NetworkComparisonTest`, `BGGM`, `leiden`, `pcalg`, `bnlearn`, `powerly`, `missForest` and others are optional; check `requireNamespace()` and disable the UI when missing.
 
-**Decision log as a first-class citizen.** Nearly every consequential methodological choice (missing-data method, network-estimation method and tuning parameter, centrality-scaling choice, bootstrap seed and iteration count, DAG algorithm and score function) is logged via `log_decision()` at the moment it's made — not just once, but re-logged whenever the user changes a relevant display/input afterward, so the log never goes stale relative to what was actually examined in the session (a past bug — see below).
+**Stale-result tracking.** `_est_id` counters flag results that no longer match upstream inputs.
+
+**Decision log.** Consequential choices are logged with `log_decision()` and re-logged whenever the relevant input changes.
 
 ## Filename and reporting conventions
 

@@ -84,6 +84,10 @@ REFS <- list(
     "Traag et al. (2019) — From Louvain to Leiden: guaranteeing well-connected communities",
     "https://doi.org/10.1038/s41598-019-41695-z"
   ),
+  rosvall_infomap = c(
+    "Rosvall & Bergstrom (2008) — Maps of random walks on complex networks reveal community structure",
+    "https://doi.org/10.1073/pnas.0706851105"
+  ),
   golino_ega = c(
     "Golino & Epskamp (2017) — Exploratory graph analysis: A new approach for estimating the number of dimensions",
     "https://doi.org/10.1371/journal.pone.0174035"

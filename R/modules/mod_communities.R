@@ -732,6 +732,7 @@ communitiesServer <- function(id, rv) {
             ega       = c("golino_ega"),
             louvain   = c("blondel_louvain"),
             leiden    = c("traag_leiden"),
+            infomap   = c("rosvall_infomap"),
             spinglass = character(0),
             character(0)
           )
