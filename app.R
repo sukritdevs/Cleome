@@ -224,23 +224,63 @@ ui <- page_fluid(
   lang         = "en",
   navbar_options = navbar_options(bg = "#2c3e50"),
 
-  # Include custom CSS, JS, shinyjs, shinyFeedback
-  header = tagList(
-    tags$head(
-      tags$meta(name = "viewport", content = "width=device-width, initial-scale=1"),
-      tags$link(rel = "stylesheet", href = "custom.css"),
-      tags$link(
-        rel  = "stylesheet",
-        href = "https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css"
+  tags$a(href = "#cl-main", class = "visually-hidden-focusable btn btn-primary m-2", "Skip to content"),
+
+  div(
+    class = "cl-app",
+
+    # ── Sidebar ──────────────────────────────────────────────────────────────
+    tags$aside(
+      class = "cl-sidebar", role = "navigation", `aria-label` = "Analysis steps",
+      tags$a(
+        href = "#", class = "cl-brand", onclick = "Cleome.go('home'); return false;",
+        tags$img(src = "logo.svg", alt = "Cleome logo"),
+        tags$span(class = "cl-brand-text",
+                  tags$span(class = "cl-brand-name", "Cleome"),
+                  tags$span(class = "cl-brand-sub", "network analysis tool"))
       ),
-      tags$script(src = "js/picker_shiftclick.js"),
-      tags$script(src = "js/ui_helpers.js"),
-      tags$script(src = "js/var_search.js"),
-      tags$script(src = "js/switch_shiftclick.js"),
-      tags$script(src = "js/app_ux.js")
+      div(class = "cl-side-nav", uiOutput("sidebar_nav")),
+      div(
+        class = "cl-legend",
+        `data-cl-tip-text` = "Green dot: done (results exist, or you have reviewed the page). Blue ring: ready to use. Amber dot: out of date, re-run because the network changed. Dashed ring: needs an earlier step first.",
+        `data-cl-tip-placement` = "right",
+        tags$span(class = "cl-dot done"), " done",
+        tags$span(class = "cl-dot ready ms-2"), " ready",
+        tags$span(class = "cl-dot stale ms-2"), " stale",
+        bsicons::bs_icon("question-circle", class = "ms-auto")
+      ),
+      div(
+        class = "cl-side-footer",
+        uiOutput("project_chip"),
+        side_footer_button("search", "Jump to page", "Cleome.openPalette()", "Ctrl K",
+                           tip = "Search every page by name (Ctrl/Cmd + K)."),
+        div(class = "cl-side-row",
+          side_footer_button("folder2-open", "Projects",
+                             "Shiny.setInputValue('open_projects_modal', Math.random(), {priority:'event'})",
+                             tip = "Save, open and delete named projects."),
+          side_footer_button("floppy", "Save",
+                             "Shiny.setInputValue('quick_save', Math.random(), {priority:'event'})",
+                             tip = "Save the current project (Ctrl/Cmd + S)."),
+          side_footer_button("moon-stars", "Theme", "Cleome.toggleTheme()", id = "cl-theme-btn",
+                             tip = "Switch between light and dark mode."),
+          side_footer_button("layout-sidebar-inset", "Collapse", "Cleome.toggleCollapse()",
+                             tip = "Shrink the sidebar to icons.")
+        )
+      )
     ),
-    useShinyjs(),
-    useShinyFeedback()
+
+    # ── Content ──────────────────────────────────────────────────────────────
+    div(
+      class = "cl-content",
+      div(
+        class = "cl-topbar",
+        tags$button(type = "button", class = "cl-menu-btn", onclick = "Cleome.toggleSidebar()",
+                    `aria-label` = "Open menu", bsicons::bs_icon("list", size = "1.3em")),
+        div(class = "cl-context", uiOutput("context_bar", inline = TRUE)),
+        div(class = "cl-topbar-actions", uiOutput("topbar_actions", inline = TRUE), uiOutput("autosave_indicator", inline = TRUE))
+      ),
+      tags$main(id = "cl-main", class = "cl-main", page_ui())
+    )
   ),
 
   uiOutput("pipeline-panel")

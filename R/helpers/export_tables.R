@@ -89,6 +89,18 @@ EXPORT_TABLE_SPECS <- list(
     description = "Proportion of each node's variance explained by its neighbours.",
     available = function(rv) !is.null(rv$r2_values),
     build = function(rv) { r2 <- rv$r2_values; data.frame(Label = .et_labels(rv, names(r2)), Variable = names(r2), R2 = as.numeric(r2), row.names = NULL, stringsAsFactors = FALSE) }),
+  edge_accuracy = list(
+    label = "Edge accuracy (bootstrap CIs)", group = "Stability", needs = "Run the edge bootstrap on the Stability page first.",
+    description = "Sample edge weight, bootstrap mean and 95% confidence interval for every edge, with the interval width.",
+    available = function(rv) !is.null(rv$boot_accuracy),
+    build = function(rv) {
+      summ <- tryCatch(summary(rv$boot_accuracy), error = function(e) NULL); if (is.null(summ)) return(NULL)
+      cc <- ci_cols(summ); tc <- intersect(c("type", "Type"), colnames(summ))[1]
+      if (!is.na(tc)) summ <- summ[!is.na(summ[[tc]]) & summ[[tc]] == "edge", , drop = FALSE]
+      out <- as.data.frame(summ)
+      if (!is.na(cc$lo) && !is.na(cc$hi)) out$CI_width <- abs(out[[cc$hi]] - out[[cc$lo]])
+      out[, vapply(out, function(x) is.numeric(x) || is.character(x) || is.factor(x), logical(1)), drop = FALSE]
+    }),
   dag_nodes = list(
     label = "DAG node structure", group = "Directed graph", needs = "Estimate a DAG first.",
     description = "Root, mediator and terminal nodes with in- and out-degree.",

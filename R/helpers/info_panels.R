@@ -1,65 +1,89 @@
-# Helper: Triple-layer info panel generator
-# Every feature in the app uses this function to render educational content
+# Helpers: in-page explanation blocks.
+#
+# The original triple-layer accordion ("Plain Language / Technical Details /
+# References") looked like a separate widget bolted onto every page. These
+# helpers keep the same three layers of content but render them as part of the
+# page: an "About" paragraph in normal reading style, technical detail as an
+# unobtrusive disclosure line, and hyperlinked references as a footnote line.
+# Author-year mentions inside any of the text are linked automatically by
+# www/js/tooltips.js (and linkify_citations() in R for downloaded reports).
 
-#' Generate a triple-layer educational info panel
-#'
-#' @param id         Unique panel ID (string)
-#' @param plain      Plain-language explanation (string or tagList)
-#' @param technical  Technical explanation (string or tagList)
-#' @param references Named list: list(c(text, url), c(text, url), ...)
-#' @param warning    Optional "When NOT to use" text (NULL = omit)
-#' @param debate     Optional "Active Debate" text (NULL = omit)
-info_panel <- function(id, plain, technical, references, warning = NULL, debate = NULL) {
+.as_paragraphs <- function(x) {
+  if (is.character(x)) lapply(x, function(s) tags$p(s)) else x
+}
 
-  ref_links <- lapply(references, function(r) {
-    tags$li(tags$a(href = r[2], target = "_blank", rel = "noopener", r[1]))
-  })
-
-  accordion_items <- list(
-    accordion_panel(
-      "Plain Language",
-      icon = bsicons::bs_icon("chat-text"),
-      tags$p(class = "text-secondary", style = "font-size:0.92rem;", plain)
-    ),
-    accordion_panel(
-      "Technical Details",
-      icon = bsicons::bs_icon("journal-code"),
-      tags$p(class = "text-secondary", style = "font-size:0.92rem;", technical)
-    ),
-    accordion_panel(
-      "References",
-      icon = bsicons::bs_icon("book"),
-      tags$ul(class = "list-unstyled", style = "font-size:0.85rem;", ref_links)
-    )
+.ref_footnote <- function(references, keys = NULL) {
+  items <- list()
+  if (!is.null(keys)) {
+    for (k in intersect(keys, names(REFS))) {
+      r <- REFS[[k]]
+      items[[length(items) + 1]] <- if (is.na(r[2])) tags$span(r[1]) else tags$a(r[1], href = r[2], target = "_blank", rel = "noopener")
+    }
+  }
+  for (r in references %||% list()) {
+    items[[length(items) + 1]] <- tags$a(r[1], href = r[2], target = "_blank", rel = "noopener")
+  }
+  if (length(items) == 0) return(NULL)
+  tags$div(
+    class = "cl-guide-refs",
+    tags$span(class = "cl-guide-refs-label", "References"),
+    tags$ul(lapply(items, tags$li))
   )
+}
 
-  warning_block <- if (!is.null(warning)) {
-    div(
-      class = "alert alert-warning d-flex gap-2 mt-2",
-      style = "font-size:0.85rem;",
-      tags$i(class = "bi bi-exclamation-triangle-fill flex-shrink-0 mt-1"),
-      tags$div(tags$strong("When NOT to use: "), warning)
-    )
-  }
-
-  debate_block <- if (!is.null(debate)) {
-    div(
-      class = "alert alert-info d-flex gap-2 mt-2",
-      style = "font-size:0.85rem;",
-      tags$i(class = "bi bi-flag-fill flex-shrink-0 mt-1"),
-      tags$div(tags$strong("Active Methodological Debate: "), debate)
-    )
-  }
-
+#' In-page explanation block.
+#'
+#' @param id         Unique id (kept for API compatibility)
+#' @param plain      Plain-language explanation (string / tagList) — always visible
+#' @param technical  Technical explanation (string / tagList) — collapsed disclosure
+#' @param references list of c(text, url) — footnote list
+#' @param warning    Optional "when NOT to use" text
+#' @param debate     Optional "active methodological debate" text
+#' @param ref_keys   Optional character vector of REFS keys, appended to `references`
+#' @param title      Heading of the block
+info_panel <- function(id, plain, technical = NULL, references = list(),
+                       warning = NULL, debate = NULL, ref_keys = NULL,
+                       title = "About this analysis") {
   div(
-    class = "info-panel mt-3",
-    accordion(
-      id = paste0("acc_", id),
-      open = "Plain Language",
-      accordion_items
-    ),
-    warning_block,
-    debate_block
+    class = "cl-guide",
+    id = paste0("guide_", id),
+    if (!is.null(title)) div(class = "cl-guide-title", bsicons::bs_icon("info-circle"), title),
+    div(class = "cl-guide-body", .as_paragraphs(plain)),
+    if (!is.null(technical))
+      tags$details(
+        class = "cl-guide-more",
+        tags$summary("Technical details"),
+        div(class = "cl-guide-more-body", .as_paragraphs(technical))
+      ),
+    if (!is.null(warning))
+      div(class = "cl-guide-note cl-guide-note-warn",
+          bsicons::bs_icon("exclamation-triangle"), tags$div(tags$b("When not to use: "), warning)),
+    if (!is.null(debate))
+      div(class = "cl-guide-note cl-guide-note-info",
+          bsicons::bs_icon("flag"), tags$div(tags$b("Active methodological debate: "), debate)),
+    .ref_footnote(references, ref_keys)
+  )
+}
+
+#' "How to interpret / how to report" block shown next to results.
+#'
+#' @param interpret  Character vector or tagList: how to read the result
+#' @param report     Optional example sentence for a Results section (rendered as a quotation)
+#' @param ref_keys   Optional REFS keys for the sources of this guidance
+#' @param title      Heading (default "Interpreting and reporting this result")
+interpret_note <- function(interpret, report = NULL, ref_keys = NULL,
+                           title = "Interpreting and reporting this result") {
+  div(
+    class = "cl-guide cl-guide-interpret",
+    div(class = "cl-guide-title", bsicons::bs_icon("journal-text"), title),
+    div(class = "cl-guide-body",
+        tags$div(class = "cl-guide-sub", "How to interpret it"),
+        .as_paragraphs(interpret),
+        if (!is.null(report)) tagList(
+          tags$div(class = "cl-guide-sub", "How it is usually reported"),
+          tags$blockquote(class = "cl-guide-quote", report)
+        )),
+    .ref_footnote(NULL, ref_keys)
   )
 }
 

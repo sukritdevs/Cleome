@@ -63,3 +63,25 @@ TAB_TIPS <- c(
   "Reproducibility Bundle" = "Everything needed for others to reproduce your work.",
   "Download All (.zip)" = "All results in one ZIP."
 )
+
+#' JSON payload injected into the page for www/js/tooltips.js and app_ux.js
+tooltip_payload <- function() {
+  refs <- lapply(TOOLTIP_REFS, function(keys) {
+    keys <- intersect(keys, names(REFS))
+    unname(lapply(keys, function(k) unname(as.character(REFS[[k]]))))
+  })
+  cit <- CITATION_INDEX
+  jsonlite::toJSON(
+    list(
+      exact     = as.list(TOOLTIPS),
+      patterns  = lapply(TOOLTIP_PATTERNS, function(p) list(re = p$pattern, text = p$text)),
+      tabs      = as.list(TAB_TIPS),
+      refs      = refs,
+      citations = unname(lapply(seq_len(nrow(cit)), function(i) list(re = cit$pattern[i], url = cit$url[i]))),
+      nav       = unname(lapply(NAV_ITEMS, function(it)
+                    list(value = it$value, label = it$label, group = it$group, desc = it$desc)))
+    ),
+    auto_unbox = TRUE
+  )
+}
+
