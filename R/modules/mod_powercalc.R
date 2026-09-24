@@ -338,7 +338,12 @@ powercalcServer <- function(id, rv) {
                           type = "error")
         return()
       }
+
+      settings    <- power_calc_preset_settings(input$pc_preset %||% "quick")
       nodes       <- input$pc_nodes
+      density     <- input$pc_density
+      positive    <- input$pc_positive
+      measure     <- input$pc_measure
       meas_val    <- input$pc_measure_value
       power_val   <- input$pc_power
       range_lower <- input$pc_range_lower
@@ -440,4 +445,3 @@ powercalcServer <- function(id, rv) {
     })
   })
 }
-

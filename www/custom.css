@@ -453,21 +453,80 @@ html[data-bs-theme="dark"] .cl-hero { box-shadow: none; }
   .cl-hero h1 { font-size: 1.5rem; }
 }
 
-/* ── Sidebar nav ────────────────────────────────────────────────────────── */
-.sidebar-menu .nav-link {
-  border-radius: 6px;
-  margin: 2px 0;
-  font-size: 0.88rem;
-  transition: background 0.15s ease;
+/* ── In-page guidance (info_panel / interpret_note) ─────────────────────────── */
+.cl-guide { margin: 1.25rem 0 0; padding: .1rem 0 .1rem 1rem; border-left: 3px solid var(--cl-primary-soft); color: var(--cl-text); max-width: 100ch; }
+.cl-guide-interpret { border-left-color: var(--cl-accent); }
+.cl-guide-title { display: flex; align-items: center; gap: .45rem; font-weight: 650; font-size: .95rem; color: var(--cl-text-strong); margin-bottom: .35rem; }
+.cl-guide-title svg { color: var(--cl-primary); }
+.cl-guide-body p { margin: 0 0 .55rem; line-height: 1.6; }
+.cl-guide-sub { font-size: .74rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--cl-muted); margin: .5rem 0 .2rem; }
+.cl-guide-quote { margin: .2rem 0 .6rem; padding: .55rem .8rem; background: var(--cl-surface-2); border: 1px solid var(--cl-border); border-radius: var(--cl-radius-sm); font-size: .9rem; color: var(--cl-text); }
+.cl-guide-more { margin: .15rem 0 .55rem; }
+.cl-guide-more > summary { cursor: pointer; color: var(--cl-primary); font-size: .88rem; font-weight: 600; list-style: none; }
+.cl-guide-more > summary::-webkit-details-marker { display: none; }
+.cl-guide-more > summary::before { content: "\25B8"; display: inline-block; margin-right: .35rem; transition: transform .15s; }
+.cl-guide-more[open] > summary::before { transform: rotate(90deg); }
+.cl-guide-more-body { padding: .4rem 0 0; font-size: .92rem; }
+.cl-guide-more-body p { margin: 0 0 .5rem; line-height: 1.6; }
+.cl-guide-note { display: flex; gap: .55rem; align-items: flex-start; margin: .35rem 0; padding: .5rem .75rem; border-radius: var(--cl-radius-sm); font-size: .88rem; }
+.cl-guide-note svg { flex-shrink: 0; margin-top: .2rem; }
+.cl-guide-note-warn { background: rgba(217, 119, 6, .09); }
+.cl-guide-note-warn svg { color: var(--cl-warning); }
+.cl-guide-note-info { background: var(--cl-primary-soft); }
+.cl-guide-note-info svg { color: var(--cl-primary); }
+.cl-guide-refs { margin-top: .5rem; font-size: .82rem; color: var(--cl-muted); }
+.cl-guide-refs-label { font-weight: 700; letter-spacing: .05em; text-transform: uppercase; font-size: .7rem; }
+.cl-guide-refs ul { margin: .2rem 0 0; padding-left: 1.1rem; }
+.cl-guide-refs li { margin: .12rem 0; }
+.cl-lead { font-size: 1.02rem; line-height: 1.65; max-width: 90ch; color: var(--cl-text); }
+.cl-lead p { margin-bottom: .6rem; }
+.cl-kv { display: grid; grid-template-columns: max-content 1fr; gap: .25rem 1rem; font-size: .9rem; margin: .4rem 0 .8rem; }
+.cl-kv dt { font-weight: 650; color: var(--cl-text-strong); }
+.cl-kv dd { margin: 0; color: var(--cl-text); }
+.cl-sources { font-size: .8rem; color: var(--cl-muted); margin-top: .6rem; }
+
+/* ── Citation popovers (tooltips that carry sources) ────────────────────────── */
+.popover.cl-pop { max-width: 340px; font-size: .84rem; --bs-popover-body-padding-x: .8rem; --bs-popover-body-padding-y: .65rem; }
+.cl-pop .cl-pop-refs { margin: .45rem 0 0; padding-left: 1rem; font-size: .8rem; }
+.cl-pop .cl-pop-refs li { margin: .15rem 0; }
+.cl-tip.has-refs { color: var(--cl-primary); opacity: 1; }
+a.cl-cite { text-decoration: underline dotted; text-underline-offset: 2px; }
+
+
+/* ── Theme-aware sidebar (light by default, dark in dark mode) ─────────────── */
+:root {
+  --cl-side-bg: #ffffff; --cl-side-bg-2: #f8fafc; --cl-side-text: #475569; --cl-side-muted: #94a3b8;
+  --cl-side-strong: #0f172a; --cl-side-hover: rgba(15, 23, 42, .05); --cl-side-active: var(--cl-primary-soft);
+  --cl-side-line: var(--cl-border); --cl-side-accent: var(--cl-primary);
 }
-.sidebar-menu .nav-link.active {
-  background-color: #3498db !important;
-  color: #fff !important;
-  font-weight: 600;
+html[data-bs-theme="dark"] {
+  --cl-side-bg: #080d18; --cl-side-bg-2: #0f1626; --cl-side-text: #cbd5e1; --cl-side-muted: #7c8aa3;
+  --cl-side-strong: #ffffff; --cl-side-hover: rgba(255, 255, 255, .06); --cl-side-active: rgba(96, 165, 250, .16);
+  --cl-side-line: rgba(255, 255, 255, .08); --cl-side-accent: #60a5fa;
 }
-.sidebar-menu .nav-link:hover:not(.active) {
-  background-color: #ebf5fb;
+.cl-sidebar { border-right: 1px solid var(--cl-side-line); }
+.cl-brand, .cl-brand-name { color: var(--cl-side-strong); }
+.cl-nav-item:hover { background: var(--cl-side-hover); color: var(--cl-side-strong); }
+.cl-nav-item.active { background: var(--cl-side-active); color: var(--cl-side-strong); box-shadow: inset 3px 0 0 var(--cl-side-accent); }
+.cl-dot.ready { border-color: var(--cl-side-accent); }
+.cl-side-footer { border-top: 1px solid var(--cl-side-line); }
+.cl-side-btn { border: 1px solid var(--cl-side-line); min-width: 0; }
+.cl-side-btn:hover { background: var(--cl-side-hover); color: var(--cl-side-strong); }
+.cl-side-btn kbd { background: var(--cl-side-hover); color: var(--cl-side-text); border-color: var(--cl-side-line); }
+.cl-project-chip b { color: var(--cl-side-strong); }
+/* footer: two-column grid so the buttons never run off the sidebar edge */
+.cl-side-footer { padding: .75rem; overflow: hidden; }
+.cl-side-row { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+.cl-side-row .cl-side-btn { justify-content: flex-start; padding: .45rem .6rem; }
+.cl-side-btn .cl-side-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-sidebar { overflow-x: hidden; }
+.cl-legend {
+  display: flex; align-items: center; gap: .25rem; margin: 0 .6rem .5rem; padding: .4rem .6rem;
+  font-size: .72rem; color: var(--cl-side-muted); border-top: 1px solid var(--cl-side-line); cursor: help;
 }
+body.cl-sidebar-collapsed .cl-legend { display: none; }
+body.cl-sidebar-collapsed .cl-side-row { grid-template-columns: 1fr; }
+.cl-stepper .btn { padding: .35rem .6rem; }
 
 /* Paper-style block for tables meant to be copied into a manuscript (same in light and dark) */
 .apa-paper { background: #ffffff; color: #000000; border: 1px solid var(--cl-border); border-radius: var(--cl-radius-sm); padding: .75rem 1.1rem; overflow-x: auto; }

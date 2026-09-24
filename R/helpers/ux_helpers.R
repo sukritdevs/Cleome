@@ -36,34 +36,6 @@ skeleton_card <- function(lines = 4, height_px = 18) {
   )
 }
 
-# ── Next Step Card ────────────────────────────────────────────────────────────
-# After each step completes, prompt the user toward the next step.
-# Norman (2013): affordances and signifiers — the next action must be obvious.
-# Progressive disclosure (Lidwell et al., 2003) keeps the interface focused.
-next_step_card <- function(next_label, next_tab, context = NULL) {
-  div(
-    class = "alert alert-success d-flex align-items-center justify-content-between mt-4 py-2 gap-3",
-    div(
-      class = "d-flex align-items-center gap-2",
-      bsicons::bs_icon("arrow-right-circle-fill", class = "text-success flex-shrink-0"),
-      div(
-        tags$b("Recommended next: "), next_label,
-        if (!is.null(context)) tags$span(class = "d-block text-muted small mt-1", context)
-      )
-    ),
-    tags$button(
-      class = "btn btn-sm btn-success text-white flex-shrink-0",
-      style = "cursor:pointer;",
-      type  = "button",
-      onclick = sprintf(
-        "Shiny.setInputValue('pn_navigate_to', '%s', {priority:'event'});",
-        next_tab
-      ),
-      "Go there →"
-    )
-  )
-}
-
 # ── Copy-to-Clipboard Button ──────────────────────────────────────────────────
 # Attaches a small clipboard icon button to any text value.
 # Nielsen Heuristic #7: flexibility and efficiency of use — power users need

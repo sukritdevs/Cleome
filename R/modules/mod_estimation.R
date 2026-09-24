@@ -771,11 +771,45 @@ estimationServer <- function(id, rv) {
               " | Edges: ", n_edges,
               if (isTRUE(p$pooled)) tags$span(class = "badge bg-info ms-1", "Pooled (Rubin's Rule 1)")
             )
-          ),
-          next_step_card("Visualise Network", "visualize",
-                         "Explore your network graph and adjust layout, node size, and edge thickness.")
+          )
         )
       }
+    })
+
+    # ── Undo last estimation ───────────────────────────────────────────────────
+    output$undo_estimation_ui <- renderUI({
+      req(rv$estimation_undo_snapshot)
+      snap <- rv$estimation_undo_snapshot
+      p    <- snap$estimation_params %||% list()
+      div(
+        class = "mt-2 d-flex align-items-center gap-2 flex-wrap",
+        actionButton(ns("undo_estimation"), "Undo Last Estimation",
+                     class = "btn-outline-secondary btn-sm", icon = icon("rotate-left")),
+        tags$span(
+          class = "small text-muted",
+          "Restores the previous network (",
+          p$method %||% "unknown method",
+          if (!is.null(p$n)) paste0(", N = ", p$n) else "",
+          ")."
+        )
+      )
+    })
+
+    observeEvent(input$undo_estimation, {
+      snap <- rv$estimation_undo_snapshot
+      req(snap)
+      restore_estimation_snapshot(rv, snap)
+      rv$estimation_undo_snapshot <- NULL  # single-level undo — consumed on use
+      log_decision(
+        rv, step = "Estimate",
+        decision = "Undo last estimation",
+        choice = sprintf("Reverted to previous network (%s, N = %s, p = %s)",
+                          snap$estimation_params$method %||% "unknown",
+                          snap$estimation_params$n %||% "?",
+                          snap$estimation_params$p %||% "?"),
+        rationale = "User-initiated undo of the most recent re-estimation."
+      )
+      showNotification("Reverted to the previous network estimation.", type = "message", duration = 5)
     })
 
   })

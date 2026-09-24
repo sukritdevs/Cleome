@@ -125,6 +125,17 @@ test_that("one-click standard analysis runs every selected step", {
   }
 })
 
+test_that("sidebar navigation reaches every page and shows its header", {
+  app <- new_app_driver("navigation")
+  on.exit(stop_app(app), add = TRUE)
+
+  for (v in c("import", "powercalc", "decisionlog", "glossary", "references")) {
+    go_page(app, v)
+    expect_equal(app$get_js("document.querySelector('.cl-nav-item.active').dataset.value"), v)
+    expect_equal(visible_output_errors(app), 0, info = v)
+  }
+})
+
 test_that("Power Check is usable before any data is imported", {
   # mod_powercalc.R is designed to work with an empty session.
   app <- new_app_driver("powercalc-pre-data")
@@ -148,4 +159,3 @@ test_that("every rendered control on core pages has a tooltip", {
     expect_equal(missing, "[]", info = paste(v, missing))
   }
 })
-

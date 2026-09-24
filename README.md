@@ -144,11 +144,7 @@ Key fields, grouped by pipeline stage:
 
 ### Static assets (`www/`)
 
-- `custom.css` — app-wide styling (Bootstrap 5 / bootswatch "flatly" theme overrides), including the `.vcl-wrap`/`.vcl-item` bulk variable-checklist widget reused by Step 1 (group assignment) and Step 7 (community assignment).
-- `js/ui_helpers.js` — checklist select-all/select-none and other shared UI behaviours.
-- `js/picker_shiftclick.js` / `js/switch_shiftclick.js` — shift-click multi-select for colour pickers and toggle switches.
-- `js/app_ux.js` — misc UI/UX utilities (autosave indicator, etc.).
-- `js/var_search.js` — variable-list search/filter box behaviour.
+`custom.css` (design tokens for light/dark themes, sidebar, tables, popovers; use `var(--cl-*)` tokens, never hard-coded colours), `js/app_ux.js` (navigation, palette, copy-to-clipboard, stepper), `js/tooltips.js`, `js/ui_helpers.js`, `js/picker_shiftclick.js`, `js/switch_shiftclick.js`, `js/var_search.js`.
 
 ### Example data (`R/data/`)
 
