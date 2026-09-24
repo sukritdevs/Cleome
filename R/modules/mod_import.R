@@ -195,8 +195,9 @@ importServer <- function(id, rv) {
             div(
               class = "d-flex align-items-center gap-2",
               uiOutput(ns("include_count_badge")),
-              actionButton(ns("save_manifest"), tags$span(bsicons::bs_icon("floppy"), " Save"),
-                           class = "btn-sm btn-primary")
+              tags$span(class = "small text-muted",
+                        `data-cl-tip-text` = "Every change here (included variables, type, group, label) is applied straight away. You never need to press Save; use the project Save button in the sidebar to keep your work between sessions.",
+                        bsicons::bs_icon("check2-circle"), " Changes apply automatically")
             )
           )
         ),
@@ -244,13 +245,84 @@ importServer <- function(id, rv) {
           div(
             class = "text-muted small mt-2",
             bsicons::bs_icon("info-circle"),
-            " Click ",
-            tags$b("Save"),
-            " after making changes to apply them downstream."
+            " Changes are applied automatically \u2014 later pages always use what you see here."
           )
         )
       )
     })
+
+    # ── Auto-applied variable setup ───────────────────────────────────────────
+    # The setup widgets (checklist + per-variable type/group/label rows) used to
+    # be applied to rv$var_manifest only when a Save button was pressed, and any
+    # other action that touched the manifest (batch group assignment, adding a
+    # group, ...) re-rendered the rows and silently discarded unsaved edits.
+    # Now every edit is synced into the manifest as it happens, and the widgets
+    # are rebuilt only when their *structure* changes (variables, groups, or the
+    # dataset itself) — never because a label or type was edited, so typing is
+    # not interrupted.
+    epoch       <- reactiveVal(0L)          # bumped when the manifest is replaced wholesale
+    vcl_shape   <- reactiveVal(NULL)
+    rows_shape  <- reactiveVal(NULL)
+
+    observe({
+      vm <- rv$var_manifest
+      ep <- epoch()
+      if (is.null(vm)) { vcl_shape(NULL); rows_shape(NULL); return() }
+      grp <- unname(vapply(vm, function(v) v$group %||% "", ""))
+      inc <- names(vm)[vapply(vm, function(v) isTRUE(v$include), TRUE)]
+      picked <- input$var_include_picker %||% character(0)
+      # An include change that came from the checklist itself needs no re-render.
+      inc_token <- if (identical(sort(inc), sort(picked))) "in-sync" else inc
+      vcl_shape(list(ep, names(vm), grp, inc_token))
+      rows_shape(list(ep, names(vm), grp, inc))
+    })
+
+    sync_row_inputs <- function() {
+      vm <- isolate(rv$var_manifest)
+      if (is.null(vm)) return(invisible(FALSE))
+      changed <- FALSE
+      for (v in names(vm)) {
+        t <- isolate(input[[paste0("type_",  v)]])
+        l <- isolate(input[[paste0("label_", v)]])
+        g <- isolate(input[[paste0("group_", v)]])
+        if (!is.null(t) && !identical(t, vm[[v]]$type)) { vm[[v]]$type <- t; changed <- TRUE }
+        if (!is.null(l) && nzchar(trimws(l)) && !identical(l, vm[[v]]$label)) { vm[[v]]$label <- l; changed <- TRUE }
+        if (!is.null(g) && !identical(g, vm[[v]]$group %||% "")) { vm[[v]]$group <- g; changed <- TRUE }
+      }
+      if (changed) rv$var_manifest <- vm
+      invisible(changed)
+    }
+
+    row_inputs <- reactive({
+      vm <- isolate(rv$var_manifest)
+      req(vm)
+      lapply(names(vm), function(v)
+        list(input[[paste0("type_", v)]], input[[paste0("label_", v)]], input[[paste0("group_", v)]]))
+    })
+    row_inputs_d <- debounce(row_inputs, 300)
+    observeEvent(row_inputs_d(), sync_row_inputs(), ignoreInit = TRUE)
+
+    observeEvent(input$var_include_picker, {
+      req(isolate(rv$var_manifest))
+      sync_row_inputs()                         # flush any pending label/type edits first
+      vm  <- isolate(rv$var_manifest)
+      sel <- input$var_include_picker %||% character(0)
+      old <- vapply(vm, function(v) isTRUE(v$include), TRUE)
+      new <- names(vm) %in% sel
+      if (!identical(unname(old), unname(new))) {
+        for (v in names(vm)) vm[[v]]$include <- v %in% sel
+        rv$var_manifest <- vm
+      }
+    }, ignoreNULL = FALSE, ignoreInit = TRUE)
+
+    # Group definitions are consumed downstream through rv$group_defs
+    observe({ rv$group_defs <- group_defs() })
+
+    # Restoring a project replaces the manifest wholesale
+    observeEvent(rv$ui_restore_token, {
+      group_defs(isolate(rv$group_defs) %||% list())   # local copy must follow the restored project
+      epoch(epoch() + 1L)
+    }, ignoreInit = TRUE)
 
     # ── Include count badge ───────────────────────────────────────────────────
     output$include_count_badge <- renderUI({
@@ -268,8 +340,8 @@ importServer <- function(id, rv) {
 
     # ── VCL for variable include/exclude ──────────────────────────────────────
     output$var_vcl_ui <- renderUI({
-      req(rv$var_manifest)
-      vm  <- rv$var_manifest
+      req(vcl_shape())
+      vm  <- isolate(rv$var_manifest)
       gd  <- group_defs()
       pid <- ns("var_include_picker")
 
@@ -482,6 +554,7 @@ importServer <- function(id, rv) {
       if (is.null(grp) || grp == "") {
         showNotification("Select a group to assign to.", type = "warning"); return()
       }
+      sync_row_inputs()
       vm <- rv$var_manifest
       for (v in vars) if (!is.null(vm[[v]])) vm[[v]]$group <- grp
       rv$var_manifest <- vm
@@ -532,6 +605,7 @@ importServer <- function(id, rv) {
     observeEvent(input$remove_group, {
       req(nchar(input$group_to_remove %||% "") > 0)
       del_name <- input$group_to_remove
+      sync_row_inputs()
       gd <- Filter(function(g) g$name != del_name, group_defs())
       group_defs(gd)
       if (!is.null(rv$var_manifest)) {
@@ -543,7 +617,8 @@ importServer <- function(id, rv) {
 
     # ── Variable rows ─────────────────────────────────────────────────────────
     output$var_rows <- renderUI({
-      req(rv$var_manifest)
+      req(rows_shape())
+      vm_now <- isolate(rv$var_manifest)
       gd <- group_defs()
       group_choices <- c("— none —" = "",
                          setNames(sapply(gd, `[[`, "name"), sapply(gd, `[[`, "name")))

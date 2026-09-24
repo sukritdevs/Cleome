@@ -122,6 +122,17 @@ build_moderation_edge_table <- function(wadj_list, node_names) {
   df[order(-df$Range), ]
 }
 
+# ── UI ──────────────────────────────────────────────────────────────────────
+
+moderationUI <- function(id) {
+  ns <- NS(id)
+  tagList(
+    page_header("moderation"),
+    uiOutput(ns("gate_msg")),
+    uiOutput(ns("mod_content"))
+  )
+}
+
 # ── Server ──────────────────────────────────────────────────────────────────
 
 moderationServer <- function(id, rv) {

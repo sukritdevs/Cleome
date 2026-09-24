@@ -578,6 +578,12 @@ visualizationServer <- function(id, rv) {
         palette         = input$palette         %||% "Pastel1",
         layout_algo     = input$layout_algo      %||% "spring",
         node_color      = input$node_color       %||% "#5B9BD5",
+        # Fixes a previously dead control: node_border was collected by the
+        # sidebar's colourInput but never included here, so the static/
+        # publication qgraph plot (and every figure exported from it) always
+        # used qgraph's own default border colour regardless of what was
+        # picked in "Node border" above.
+        node_border     = input$node_border      %||% "#2E4057",
         label_inside    = isTRUE(input$label_inside),
         node_size       = input$node_size        %||% 30,
         edge_max_width  = input$edge_max_width   %||% 8,
@@ -587,9 +593,25 @@ visualizationServer <- function(id, rv) {
         border_width    = input$border_width     %||% 1,
         show_edge_labels = isTRUE(input$show_edge_labels),
         edge_curve      = input$edge_curve       %||% 0,
-        bg_color        = input$bg_color         %||% "white"
+        bg_color        = input$bg_color         %||% "white",
+        highlight_nodes = input$highlight_nodes  %||% character(0),
+        highlight_color = input$highlight_color  %||% "#e74c3c",
+        highlight_width = input$highlight_width  %||% 4
       )
     }
+
+    # "Highlight nodes" choices depend on the current network's node names,
+    # so — unlike the rest of this static sidebar — it has to be rendered
+    # server-side rather than baked into visualizationUI().
+    output$highlight_nodes_ui <- renderUI({
+      selectizeInput(
+        ns("highlight_nodes"), NULL,
+        choices  = rv$node_names %||% character(0),
+        selected = isolate(input$highlight_nodes),
+        multiple = TRUE,
+        options  = list(placeholder = "None selected")
+      )
+    })
 
     draw_qgraph <- function() {
       req(rv$weight_matrix)
