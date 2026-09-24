@@ -756,45 +756,50 @@ reportingServer <- function(id, rv) {
       })
     })
 
-    output$dl_cen_csv <- downloadHandler(
-      filename = function() table_filename(rv, "centrality", "Centrality", "csv"),
-      content  = function(file) {
-        req(rv$centrality_df)
-        write.csv(round(rv$centrality_df, 4), file, row.names = FALSE)
+    # ── Configurable importance tiers (FUTURE_PLANS.md: "Configurable
+    # importance tiers") ────────────────────────────────────────────────────
+    # One "Tier: [Main text/Supplementary/Other]" dropdown per classified
+    # result key, defaulting to RESULT_IMPORTANCE_BURGER2023's own tier for
+    # that key ("Default (Burger et al., 2023): Tier N"). Choosing anything
+    # other than "Use default" writes a bare tier-number override into
+    # rv$importance_tier_overrides[[key]], which result_importance_for()
+    # (R/helpers/result_importance.R) then prefers over the built-in default
+    # wherever it's consulted (build_apa_report_docx() in apa_export.R).
+    output$tier_override_ui <- renderUI({
+      keys <- names(RESULT_IMPORTANCE_BURGER2023)
+      # NOTE: .apa_desc_to_title() (apa_export.R) is a plain gsub("_", " ", .)
+      # with no case conversion - it's designed for already-Title_Cased figure
+      # `desc` strings (e.g. "Estimated_Network" -> "Estimated Network"), not
+      # the lowercase snake_case RESULT_IMPORTANCE keys used here (e.g.
+      # "weight_matrix"), so it is deliberately NOT reused for this label.
+      key_to_label <- function(k) {
+        words <- strsplit(gsub("_", " ", k), " ")[[1]]
+        paste(toupper(substring(words, 1, 1)), substring(words, 2), sep = "", collapse = " ")
       }
-    )
-    output$dl_cen_xlsx <- downloadHandler(
-      filename = function() table_filename(rv, "centrality", "Centrality", "xlsx"),
-      content  = function(file) {
-        req(rv$centrality_df)
-        openxlsx::write.xlsx(round(rv$centrality_df, 4), file)
+      tagList(lapply(keys, function(k) {
+        default_tier <- RESULT_IMPORTANCE_BURGER2023[[k]]$tier %||% 3L
+        selectInput(
+          ns(paste0("tier_override_", k)),
+          key_to_label(k),
+          choices = setNames(
+            c("default", "1", "2", "3"),
+            c(sprintf("Use default (Tier %d)", default_tier),
+              "Main Text (Tier 1)", "Supplementary Materials (Tier 2)", "Other Results (Tier 3)")
+          ),
+          selected = "default", width = "100%"
+        )
+      }))
+    })
+
+    observe({
+      keys <- names(RESULT_IMPORTANCE_BURGER2023)
+      overrides <- list()
+      for (k in keys) {
+        val <- input[[paste0("tier_override_", k)]]
+        if (!is.null(val) && val != "default") overrides[[k]] <- as.integer(val)
       }
-    )
-    output$dl_cen_latex <- downloadHandler(
-      filename = function() table_filename(rv, "centrality", "Centrality", "tex"),
-      content  = function(file) {
-        req(rv$centrality_df)
-        tbl <- knitr::kable(round(rv$centrality_df, 3), format = "latex", booktabs = TRUE)
-        writeLines(as.character(tbl), file)
-      }
-    )
-    output$dl_boot_csv <- downloadHandler(
-      filename = function() table_filename(rv, "edge_accuracy", "Edge_Accuracy_CI", "csv"),
-      content  = function(file) {
-        req(rv$boot_accuracy)
-        write.csv(summary(rv$boot_accuracy), file, row.names = FALSE)
-      }
-    )
-    output$dl_bridge_latex <- downloadHandler(
-      filename = function() table_filename(rv, "bridge", "Bridge_Centrality", "tex"),
-      content  = function(file) {
-        req(rv$bridge_result)
-        br_df <- build_bridge_apa_df(rv$bridge_result, rv$node_names)
-        req(br_df)
-        tbl <- knitr::kable(br_df, format = "latex", booktabs = TRUE, row.names = FALSE)
-        writeLines(as.character(tbl), file)
-      }
-    )
+      rv$importance_tier_overrides <- overrides
+    })
 
     # ── APA-ready Word (.docx) export (R/helpers/apa_export.R) ───────────────
     output$dl_apa_docx <- downloadHandler(

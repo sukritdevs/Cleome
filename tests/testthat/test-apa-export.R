@@ -85,6 +85,22 @@ test_that("build_predictability_apa_df() drops the leading zero and labels the c
   expect_equal(df[["R²"]], c(".45", ".72", ".05"))
 })
 
+test_that("build_bridge_apa_df() only includes measures actually present, in BRIDGE_SLOTS order", {
+  bridge_result <- list(
+    "Bridge Strength" = c(Worry = 0.5, Fatigue = 1.2, Sad = 0.8),
+    "Bridge Expected Influence (1-step)" = c(Worry = 0.30, Fatigue = -0.10, Sad = 0.55)
+  )
+  df <- build_bridge_apa_df(bridge_result, node_names = c("Worry", "Fatigue", "Sad"))
+
+  # Note: gsub("[^A-Za-z0-9]+", "_", ...) treats "1" and "-" as separate runs
+  # (the digit is alphanumeric so it doesn't merge with the following "_"
+  # from the hyphen), so "(1-step)" becomes "_1_step_", not "_1step_".
+  expect_named(df, c("Node", "Bridge_Strength", "Bridge_Expected_Influence_1_step"))
+  expect_equal(df$Node, c("Worry", "Fatigue", "Sad"))
+  expect_equal(df$Bridge_Strength, c("0.500", "1.200", "0.800"))
+  expect_equal(df$Bridge_Expected_Influence_1_step, c("0.300", "-0.100", "0.550"))
+})
+
 test_that("build_bridge_apa_df() returns NULL when no known bridge measure is present", {
   expect_null(build_bridge_apa_df(list(SomeUnrelatedField = 1:3)))
   expect_null(build_bridge_apa_df(NULL))
@@ -121,6 +137,77 @@ test_that("build_bootstrap_summary_apa_df() computes B, edge count, non-zero cou
 
 test_that("build_bootstrap_summary_apa_df() returns NULL when there is no bootstrap object", {
   expect_null(build_bootstrap_summary_apa_df(NULL))
+})
+
+# ── Methods paragraphs ─────────────────────────────────────────────────────────
+
+test_that("build_apa_methods_paragraphs() prefers decision-log entries and combines both Stability/Accuracy bootstrap entries", {
+  # A plain environment (not a list) is used for rv here because
+  # log_decision() mutates rv$decision_log in place, exactly like the real
+  # app's shiny::reactiveValues() - a plain list would silently discard the
+  # log_decision() call's effect since lists are copied on write in R.
+  rv <- new.env()
+  rv$estimation_params <- list(n = 200, p = 15, method = "ebicglasso", gamma = 0.5)
+
+  log_decision(rv, "Missing Data", "Handling method", "pairwise deletion",
+               rationale = "Missingness was below 5% for all variables.")
+  log_decision(rv, "Network Estimation", "Estimation method", "EBICglasso with gamma = 0.5",
+               rationale = "Standard choice for psychological network analysis.")
+  log_decision(rv, "Centrality", "Centrality measure scaling", "raw (non-standardised) expected influence")
+  log_decision(rv, "Community Detection", "Algorithm", "Walktrap")
+  log_decision(rv, "Bridge Analysis", "Bridge centrality measure(s)", "Bridge Expected Influence (1-step)")
+  # Two entries under the identical step/decision pair - the second marks the
+  # first as superseded (see decision_log.R's idempotency rule), but
+  # .apa_dlog_all() (used only for this exact step) deliberately reads both.
+  log_decision(rv, "Stability/Accuracy", "Bootstrap type",
+               "Non-parametric bootstrap (1,000 resamples) for edge-weight accuracy.")
+  log_decision(rv, "Stability/Accuracy", "Bootstrap type",
+               "Case-dropping bootstrap (1,000 resamples) for centrality stability.")
+  log_decision(rv, "Network Comparison", "Comparison method",
+               "Network Comparison Test (NCT) with 1,000 permutations.",
+               rationale = "Following van Borkulo et al. (2021).")
+
+  paras <- build_apa_methods_paragraphs(rv)
+  expect_length(paras, 4)
+
+  expect_equal(paras[1], paste(
+    "Psychological network analysis was employed to examine the structure of",
+    "associations among 15 variables (N = 200).",
+    "Missing data were handled using pairwise deletion. Missingness was below 5% for all variables.",
+    "Networks were estimated using EBICglasso with gamma = 0.5. Standard choice for psychological network analysis."
+  ))
+
+  expect_equal(paras[2], paste(
+    "Centrality indices were computed with the following scaling: raw (non-standardised) expected influence.",
+    "Community structure was determined using Walktrap.",
+    "Bridge centrality was computed using: Bridge Expected Influence (1-step)."
+  ))
+
+  expect_equal(paras[3], paste0(
+    "Non-parametric bootstrap (1,000 resamples) for edge-weight accuracy. ",
+    "Case-dropping bootstrap (1,000 resamples) for centrality stability. ",
+    "Network Comparison Test (NCT) with 1,000 permutations.. Following van Borkulo et al. (2021)."
+  ))
+
+  # Paragraph 4 (package/version citation) is intentionally NOT matched
+  # exactly - packageVersion("qgraph")/packageVersion("bootnet") legitimately
+  # differ across machines (and read as "?" wherever those packages aren't
+  # installed at all, e.g. this project's sandbox R build). Structure and
+  # wording are still verified via pattern match.
+  expect_match(paras[4], "^All analyses were conducted in R \\(v[0-9.]+; R Core Team, 2024\\) using the qgraph")
+  expect_match(paras[4], "implemented via Cleome, a network analysis tool\\.$")
+})
+
+test_that("build_apa_methods_paragraphs() falls back to methods_estimation_sentence() with no decision log", {
+  rv <- new.env()
+  rv$estimation_params <- list(n = 50, p = 8, method = "ebicglasso", gamma = 0.5)
+  paras <- build_apa_methods_paragraphs(rv)
+  # No Missing Data / Centrality / Community / Bridge / Bootstrap / NCT
+  # decision-log entries exist, so only paragraph 1 (opening + estimation
+  # fallback sentence) and paragraph 4 (package citation) should be present.
+  expect_length(paras, 2)
+  expect_match(paras[1], "^Psychological network analysis was employed to examine the structure of associations among 8 variables \\(N = 50\\)\\.")
+  expect_match(paras[1], "Extended Bayesian Information Criterion graphical LASSO")
 })
 
 # ── Small formatting helper ────────────────────────────────────────────────────
