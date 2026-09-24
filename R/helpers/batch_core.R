@@ -1,3 +1,17 @@
+# Pure computation and plotting helpers shared by Batch Networks and Compare
+# Groups: DAG estimation, Network Comparison Test (NCT) preparation / tables /
+# plots, and centrality by measure. No Shiny reactivity in here, so everything
+# is unit-testable.
+
+# ── Centrality by measure ────────────────────────────────────────────────────
+
+BATCH_CENTRALITY_MEASURES <- c(
+  "Strength"                    = "Strength",
+  "Expected Influence (1-step)" = "ExpectedInfluence",
+  "Expected Influence (2-step)" = "ExpectedInfluence2step",
+  "Betweenness"                 = "Betweenness",
+  "Closeness"                   = "Closeness"
+)
 
 #' Node centrality data frame (Node + one column per measure) from a weight matrix.
 compute_batch_centrality <- function(wm, nodes = colnames(wm)) {
@@ -170,6 +184,22 @@ run_nct <- function(d1, d2, iterations = 1000, test_edges = TRUE, test_centralit
   list(result = res, error = NULL)
 }
 
+#' Headline NCT results as a table.
+nct_summary_table <- function(res) {
+  fmt_p <- function(p) if (is.null(p) || length(p) == 0 || is.na(p)) NA_character_ else if (p < 0.0001) "< .0001" else sprintf("%.4f", p)
+  rows <- list(
+    data.frame(Test = "Network structure invariance (maximum edge difference, M)",
+               Statistic = round(as.numeric(res$nwinv.real)[1], 4), p = fmt_p(as.numeric(res$nwinv.pval)[1]), stringsAsFactors = FALSE),
+    data.frame(Test = "Global strength invariance (difference in overall connectivity, S)",
+               Statistic = round(as.numeric(res$glstrinv.real)[1], 4), p = fmt_p(as.numeric(res$glstrinv.pval)[1]), stringsAsFactors = FALSE)
+  )
+  if (!is.null(res$glstrinv.sep) && length(res$glstrinv.sep) == 2) {
+    rows[[3]] <- data.frame(Test = "Global strength of each network", Statistic = NA_real_,
+                            p = sprintf("%.3f vs %.3f", res$glstrinv.sep[1], res$glstrinv.sep[2]), stringsAsFactors = FALSE)
+  }
+  do.call(rbind, rows)
+}
+
 #' Edge-level NCT results (Holm-adjusted p by default).
 nct_edge_table <- function(res, labels = NULL) {
   ep <- res$einv.pvals
@@ -197,6 +227,20 @@ nct_centrality_table <- function(res, labels = NULL) {
     if (m %in% colnames(pv)) out[[paste0(m, " p")]] <- round(pv[[m]], 4)
   }
   out
+}
+
+#' Permutation distributions with the observed statistic marked.
+plot_nct_permutations <- function(res) {
+  op <- graphics::par(mfrow = c(1, 2), mar = c(4.5, 4, 3, 1)); on.exit(graphics::par(op))
+  one <- function(perm, real, title, xlab) {
+    perm <- as.numeric(perm)
+    if (length(perm) == 0 || all(is.na(perm))) { graphics::plot.new(); graphics::text(0.5, 0.5, "No permutation data"); return(invisible()) }
+    graphics::hist(perm, breaks = 30, col = "#c9d6e2", border = "white", main = title, xlab = xlab)
+    graphics::abline(v = as.numeric(real)[1], col = "#c0392b", lwd = 2)
+    graphics::legend("topright", legend = "observed", col = "#c0392b", lwd = 2, bty = "n", cex = 0.85)
+  }
+  one(res$nwinv.perm, res$nwinv.real, "Network structure invariance", "Max edge difference (M) under permutation")
+  one(res$glstrinv.perm, res$glstrinv.real, "Global strength invariance", "Strength difference (S) under permutation")
 }
 
 #' The two estimated networks side by side with a shared layout and scale.
@@ -247,4 +291,3 @@ NCT_RANDOM_SPLIT_NOTE <- paste(
   "or as a sanity check that NCT does not flag differences where none exist. It cannot tell you whether two real groups differ;",
   "for that, compare genuine groups (for example by gender or clinical status)."
 )
-

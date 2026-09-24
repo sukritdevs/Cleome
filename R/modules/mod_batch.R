@@ -176,21 +176,17 @@ batchServer <- function(id, rv) {
 
                 # ── Centrality options ────────────────────────────────────────
                 conditionalPanel(
-                  condition = sprintf("input['%s'] && input['%s'].includes('centrality')",
-                                       ns("batch_extra"), ns("batch_extra")),
+                  condition = sprintf("input['%s'] && input['%s'].includes('centrality')", ns("batch_extra"), ns("batch_extra")),
                   tags$hr(),
                   tags$b("Centrality options", class = "small"),
                   checkboxGroupInput(
                     ns("batch_cent_measures"), "Measures to plot:",
-                    choices = c("Strength" = "Strength", "Betweenness" = "Betweenness",
-                                "Closeness" = "Closeness",
-                                "Expected Influence (1-step)" = "ExpectedInfluence",
-                                "Expected Influence (2-step)" = "ExpectedInfluence2step"),
+                    choices = BATCH_CENTRALITY_MEASURES,
                     selected = c("Strength", "ExpectedInfluence")
                   ),
                   radioButtons(ns("batch_cent_mode"), "Scaling:",
                                choices = c("Raw" = "raw", "Standardised (z)" = "z", "Both" = "both"),
-                               selected = "z", inline = TRUE)
+                               selected = "raw", inline = TRUE)
                 ),
 
                 # ── Bridge / community options ──────────────────────────────────
@@ -989,17 +985,29 @@ batchServer <- function(id, rv) {
       }
     })
 
-    # ── Combined centrality comparison table ──────────────────────────────────
+    # ── Combined centrality comparison (any measure) ───────────────────────────
+    combined_table <- reactive({
+      nets <- rv$batch_networks
+      req(length(nets) > 0)
+      batch_centrality_table(nets, measure = input$batch_table_measure %||% "Strength",
+                             scale = input$batch_table_scale %||% "raw")
+    })
+
     output$batch_table_ui <- renderUI({
       req(length(rv$batch_networks) > 0)
       tagList(
-        h5("Combined Centrality Comparison (Strength)", class = "mt-4"),
+        tags$h5("Combined centrality comparison", class = "mt-4"),
         div(class = "small text-muted mb-2",
-            "Strength centrality for every variable across all selected presets — blank where a variable was not part of that preset's network."),
+            "One centrality measure for every variable across all selected presets. Cells are blank where a variable was not part of that preset's network."),
+        div(class = "d-flex flex-wrap gap-3 align-items-end",
+            div(style = "min-width:240px;",
+                selectInput(ns("batch_table_measure"), "Centrality measure:", choices = BATCH_CENTRALITY_MEASURES,
+                            selected = isolate(input$batch_table_measure) %||% "Strength")),
+            radioButtons(ns("batch_table_scale"), "Values:", choices = c("Raw" = "raw", "Standardised (z within preset)" = "z"),
+                         selected = isolate(input$batch_table_scale) %||% "raw", inline = TRUE)),
         DTOutput(ns("batch_centrality_table")),
         div(class = "mt-2",
-            downloadButton(ns("dl_batch_zip"), "Download All Results (.zip)",
-                           class = "btn-sm btn-outline-secondary"))
+            downloadButton(ns("dl_batch_zip"), "Download all results (.zip)", class = "btn-sm btn-outline-secondary"))
       )
     })
 
@@ -1170,197 +1178,112 @@ batchServer <- function(id, rv) {
       }
     })
 
-    # Small lookup used only by the bridge-plot renderer above: bridge()'s
-    # node ordering matches the weight matrix's column order, which is what
-    # rv$batch_networks[[preset]]$node_names is keyed/ordered by.
-    results_nodes_for <- function(preset_name) {
-      nets <- rv$batch_networks
-      if (is.null(nets) || is.null(nets[[preset_name]])) return(character(0))
-      nets[[preset_name]]$node_names
+    # ── Downloads ──────────────────────────────────────────────────────────────
+    save_png <- function(path, w, h, draw) {
+      grDevices::png(path, width = w, height = h, units = "in", res = 300)
+      on.exit(grDevices::dev.off(), add = TRUE)
+      draw()
+      path
     }
 
-    # ── Download all results (.zip) ───────────────────────────────────────────
     output$dl_batch_zip <- downloadHandler(
       filename = function() plain_filename("Batch_Networks_Results", "zip"),
-      content  = function(file) {
+      content  = safe_download(function(file) {
         nets <- rv$batch_networks
         req(length(nets) > 0)
-
         tmp_dir <- file.path(tempdir(), paste0("batch_", format(Sys.time(), "%H%M%S")))
         dir.create(tmp_dir, showWarnings = FALSE)
         files <- c()
-
         for (pn in names(nets)) {
           res  <- nets[[pn]]
-          # `slugify(pn)` here (Title_Case, filesystem-safe) — NOT
-          # make_safe_id(pn) — since this is a FILE name, not a Shiny output
-          # id. The two must stay independent: renderPlot/plotOutput ids
-          # elsewhere in this module still use make_safe_id() and must not
-          # change, or the dynamic per-preset outputs would stop matching.
           safe <- slugify(pn)
-
-          png_path <- file.path(tmp_dir, paste0(safe, " - Network (", dl_date(), ").png"))
-          grDevices::png(png_path, width = 7, height = 7, units = "in", res = 300)
-          qgraph::qgraph(
-            res$weight_matrix, layout = "spring",
-            labels = unname(res$node_names),
-            vsize = 8, label.cex = 0.85, title = pn, mar = c(2, 2, 3, 2)
-          )
-          grDevices::dev.off()
-          files <- c(files, png_path)
-
+          files <- c(files, save_png(file.path(tmp_dir, paste0(safe, " - Network (", dl_date(), ").png")), 7, 7,
+                                     function() draw_batch_network(res$weight_matrix, unname(res$node_names), pn, net_settings())))
           wm_df <- as.data.frame(round(res$weight_matrix, 4))
           rownames(wm_df) <- colnames(wm_df) <- unname(res$node_names)
           wm_path <- file.path(tmp_dir, paste0(safe, " - Weight Matrix (", dl_date(), ").csv"))
           write.csv(wm_df, wm_path)
           files <- c(files, wm_path)
         }
-
-        cen_df <- combined_table()
-        if (!is.null(cen_df)) {
-          cen_path <- file.path(tmp_dir, plain_filename("Combined_Centrality_Comparison", "csv"))
-          write.csv(cen_df, cen_path, row.names = FALSE)
-          files <- c(files, cen_path)
-        }
-
+        cen_path <- file.path(tmp_dir, plain_filename(sprintf("Combined_Centrality_%s", input$batch_table_measure %||% "Strength"), "csv"))
+        write.csv(combined_table(), cen_path, row.names = FALSE)
+        files <- c(files, cen_path)
         zip::zip(file, files = basename(files), root = tmp_dir)
         unlink(tmp_dir, recursive = TRUE)
-      }
+      }, "Batch results")
     )
 
-    # ── Download full-analysis results (.zip) ─────────────────────────────────
     output$dl_batch_full_zip <- downloadHandler(
-      filename = function() plain_filename("Batch_Full_Analysis_Results", "zip"),
-      content  = function(file) {
+      filename = function() plain_filename("Batch_Additional_Analyses", "zip"),
+      content  = safe_download(function(file) {
         full <- rv$batch_full_results
         req(length(full) > 0)
-
         tmp_dir <- file.path(tempdir(), paste0("batch_full_", format(Sys.time(), "%H%M%S")))
         dir.create(tmp_dir, showWarnings = FALSE)
         files <- c()
+        add_file <- function(p) files <<- c(files, p)
 
         for (pn in names(full)) {
-          entry <- full[[pn]]
-          # slugify(), not make_safe_id() — see the identical comment in
-          # dl_batch_zip above; this `safe` only ever touches file paths.
-          safe  <- slugify(pn)
+          entry <- full[[pn]]; safe <- slugify(pn)
+          lbl <- results_nodes_for(pn); n_nodes <- length(lbl)
+          fpath <- function(what, ext) file.path(tmp_dir, paste0(safe, " - ", what, " (", dl_date(), ").", ext))
+          h_in <- function() max(5, n_nodes * 0.28 + 1.5)
 
           if (!is.null(entry$centrality)) {
-            csv_path <- file.path(tmp_dir, paste0(safe, " - Centrality (", dl_date(), ").csv"))
-            write.csv(entry$centrality, csv_path, row.names = FALSE)
-            files <- c(files, csv_path)
-
-            png_path <- file.path(tmp_dir, paste0(safe, " - Centrality (", dl_date(), ").png"))
-            grDevices::png(png_path, width = 7, height = 5, units = "in", res = 300)
-            nodes    <- entry$centrality$Node
-            measures <- intersect(input$batch_cent_measures %||% c("Strength", "ExpectedInfluence"),
-                                   colnames(entry$centrality))
-            if (length(measures) == 0) measures <- "Strength"
-            mode_now <- input$batch_cent_mode %||% "z"
-            print(build_centrality_ladder(
-              df_wide    = entry$centrality,
-              measures   = measures,
-              node_order = compute_node_order(nodes, entry$centrality, "Strength", "asc", NULL, NULL),
-              mode = mode_now, mode_ei = mode_now, text_size = 10, point_size = 2, line_width = 0.6
-            ))
-            grDevices::dev.off()
-            files <- c(files, png_path)
+            write.csv(entry$centrality, fpath("Centrality", "csv"), row.names = FALSE); add_file(fpath("Centrality", "csv"))
+            add_file(save_png(fpath("Centrality", "png"), 8, h_in(), function() print(centrality_plot_for(entry, pn))))
           }
-
           if (!is.null(entry$bridge)) {
             br <- entry$bridge$bridge
-            bridge_df <- data.frame(
-              Node = unname(results_nodes_for(pn)),
-              Community = entry$bridge$labels[entry$bridge$membership],
-              stringsAsFactors = FALSE
-            )
+            bdf <- data.frame(Node = unname(lbl), Community = entry$bridge$labels[entry$bridge$membership], stringsAsFactors = FALSE)
             for (slot in names(BRIDGE_SLOTS)) {
               vals <- br[[BRIDGE_SLOTS[[slot]]]]
-              if (!is.null(vals) && length(vals) == nrow(bridge_df)) bridge_df[[slot]] <- as.numeric(vals)
+              if (!is.null(vals) && length(vals) == nrow(bdf)) bdf[[slot]] <- as.numeric(vals)
             }
-            csv_path <- file.path(tmp_dir, paste0(safe, " - Bridge (", dl_date(), ").csv"))
-            write.csv(bridge_df, csv_path, row.names = FALSE)
-            files <- c(files, csv_path)
-
-            png_path <- file.path(tmp_dir, paste0(safe, " - Bridge (", dl_date(), ").png"))
-            grDevices::png(png_path, width = 7, height = 5, units = "in", res = 300)
-            print(build_bridge_ladder(
-              br = br, measures = c("bridge.strength", "bridge.expected.influence.1step"),
-              nodes = unname(results_nodes_for(pn)), sort_by = "alpha", sort_dir = "asc",
-              mode = "z", mode_ei = "z", text_size = 10, point_size = 2, line_width = 0.6,
-              community_membership = entry$bridge$membership, community_labels = entry$bridge$labels
-            ))
-            grDevices::dev.off()
-            files <- c(files, png_path)
+            write.csv(bdf, fpath("Bridge", "csv"), row.names = FALSE); add_file(fpath("Bridge", "csv"))
+            add_file(save_png(fpath("Bridge", "png"), 8, h_in(), function() print(bridge_plot_for(entry, pn))))
           }
-
           if (!is.null(entry$predictability)) {
-            csv_path <- file.path(tmp_dir, paste0(safe, " - Predictability R2 (", dl_date(), ").csv"))
-            write.csv(data.frame(Node = names(entry$predictability),
-                                  R2 = round(entry$predictability, 4)),
-                      csv_path, row.names = FALSE)
-            files <- c(files, csv_path)
-
-            png_path <- file.path(tmp_dir, paste0(safe, " - Predictability R2 (", dl_date(), ").png"))
-            grDevices::png(png_path, width = 7, height = 5, units = "in", res = 300)
-            print(build_predictability_ladder(entry$predictability, text_size = 10, point_size = 2, line_width = 0.6))
-            grDevices::dev.off()
-            files <- c(files, png_path)
+            write.csv(data.frame(Node = names(entry$predictability), R2 = round(entry$predictability, 4)),
+                      fpath("Predictability R2", "csv"), row.names = FALSE); add_file(fpath("Predictability R2", "csv"))
+            add_file(save_png(fpath("Predictability R2", "png"), 8, h_in(), function() print(pred_plot_for(entry))))
           }
-
           if (!is.null(entry$stability)) {
             cs <- entry$stability$cs
-            txt_path <- file.path(tmp_dir, paste0(safe, " - Stability Summary (", dl_date(), ").txt"))
-            writeLines(c(
-              paste("Preset:", pn),
-              paste("CS-coefficients:",
-                    if (!is.null(cs) && length(cs) > 0)
-                      paste(sprintf("%s = %.3f", names(cs), unlist(cs)), collapse = "; ")
-                    else "not available"),
-              "(>= 0.25 acceptable, >= 0.50 good — Epskamp, Borsboom & Fried, 2018)"
-            ), txt_path)
-            files <- c(files, txt_path)
-
-            if (!is.null(entry$stability$accuracy)) {
-              png_path <- file.path(tmp_dir, paste0(safe, " - Edge Accuracy (", dl_date(), ").png"))
-              grDevices::png(png_path, width = 7, height = 8, units = "in", res = 300)
-              draw_ci_plot(entry$stability$accuracy, text_size = 9)
-              grDevices::dev.off()
-              files <- c(files, png_path)
-            }
+            writeLines(c(paste("Preset:", pn),
+                         paste("CS-coefficients:", if (!is.null(cs) && length(cs) > 0) paste(sprintf("%s = %.3f", names(cs), unlist(cs)), collapse = "; ") else "not available"),
+                         "(0.25 minimum, 0.50 good; Epskamp, Borsboom & Fried, 2018)"), fpath("Stability Summary", "txt"))
+            add_file(fpath("Stability Summary", "txt"))
+            if (!is.null(entry$stability$accuracy))
+              add_file(save_png(fpath("Edge Accuracy", "png"), 7, 8, function() draw_ci_plot(entry$stability$accuracy, text_size = 9)))
           }
-
+          if (!is.null(entry$dag)) {
+            el <- build_dag_edge_list(entry$dag$adj, lbl, entry$dag$arc_str, entry$dag$boot)
+            write.csv(el, fpath("DAG edge list", "csv"), row.names = FALSE); add_file(fpath("DAG edge list", "csv"))
+            add_file(save_png(fpath("DAG", "png"), 8, max(6, n_nodes * 0.4 + 2), function() dag_plot_for(entry, pn)))
+          }
           if (!is.null(entry$nct)) {
-            res  <- entry$nct
-            meta <- entry$nct_meta
-            grp_line <- if (!is.null(meta) && !is.null(meta$group_labels))
-              sprintf("  Groups: %s (n=%d) vs %s (n=%d)", meta$group_labels[1], meta$group_n[1], meta$group_labels[2], meta$group_n[2])
-            else NULL
-            txt_path <- file.path(tmp_dir, paste0(safe, " - NCT (", dl_date(), ").txt"))
-            writeLines(c(
-              paste("Preset:", pn),
-              paste0("NCT (", meta$mode %||% "split-half", "):"),
-              grp_line,
-              paste("  Network structure invariance p =", tryCatch(round(res$nwinv.pval, 4), error = function(e) NA)),
-              paste("  Global strength invariance p   =", tryCatch(round(res$glstrinv.pval, 4), error = function(e) NA))
-            ), txt_path)
-            files <- c(files, txt_path)
+            res <- entry$nct; meta <- entry$nct_meta
+            write.csv(nct_summary_table(res), fpath("NCT summary", "csv"), row.names = FALSE); add_file(fpath("NCT summary", "csv"))
+            if (isTRUE(meta$tested_edges) && !is.null(nct_edge_table(res, lbl))) {
+              write.csv(nct_edge_table(res, lbl), fpath("NCT edges", "csv"), row.names = FALSE); add_file(fpath("NCT edges", "csv"))
+            }
+            if (isTRUE(meta$tested_cent) && !is.null(nct_centrality_table(res, lbl))) {
+              write.csv(nct_centrality_table(res, lbl), fpath("NCT centrality", "csv"), row.names = FALSE); add_file(fpath("NCT centrality", "csv"))
+            }
+            add_file(save_png(fpath("NCT permutations", "png"), 9, 4, function() plot_nct_permutations(res)))
+            add_file(save_png(fpath("NCT networks", "png"), 11, 5.5, function() plot_nct_networks(res, lbl, c(meta$label1, meta$label2), net_settings())))
           } else if (!is.null(entry$nct_error)) {
-            txt_path <- file.path(tmp_dir, paste0(safe, " - NCT (", dl_date(), ").txt"))
-            writeLines(c(paste("Preset:", pn), paste("NCT skipped:", entry$nct_error)), txt_path)
-            files <- c(files, txt_path)
+            writeLines(c(paste("Preset:", pn), paste("NCT skipped:", entry$nct_error)), fpath("NCT", "txt")); add_file(fpath("NCT", "txt"))
           }
         }
-
         if (length(files) == 0) {
-          placeholder <- file.path(tmp_dir, "No Results.txt")
-          writeLines("No full-analysis results were available to export.", placeholder)
-          files <- placeholder
+          ph <- file.path(tmp_dir, "No Results.txt")
+          writeLines("No additional results were available to export.", ph); files <- ph
         }
-
         zip::zip(file, files = basename(files), root = tmp_dir)
         unlink(tmp_dir, recursive = TRUE)
-      }
+      }, "Batch additional analyses")
     )
 
   })
