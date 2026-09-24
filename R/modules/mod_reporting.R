@@ -733,12 +733,54 @@ reportingServer <- function(id, rv) {
     )
 
     # ── Table exports ─────────────────────────────────────────────────────────
-    output$weight_matrix_preview <- renderUI({
-      req(rv$weight_matrix)
-      wm <- round(rv$weight_matrix, 3)
-      n  <- ncol(wm)
-      div(class = "small text-muted",
-          paste0(n, " × ", n, " weight matrix ready for export."))
+    # Tick a report section automatically as soon as its results exist, so the
+    # default report contains everything that has been computed.
+    auto_tick_section <- function(section) {
+      cur <- isolate(input$report_sections)
+      if (!(section %in% cur))
+        updateCheckboxGroupInput(session, "report_sections", selected = union(cur, section))
+    }
+    observeEvent(rv$community_membership, if (!is.null(rv$community_membership)) auto_tick_section("communities"),
+                 ignoreInit = TRUE)
+    observeEvent(rv$bridge_result, if (!is.null(rv$bridge_result)) auto_tick_section("bridge"),
+                 ignoreInit = TRUE)
+    observeEvent(rv$r2_values, if (!is.null(rv$r2_values)) auto_tick_section("predictability"), ignoreInit = TRUE)
+    observeEvent(rv$dag_adjacency, if (!is.null(rv$dag_adjacency)) auto_tick_section("dag"), ignoreInit = TRUE)
+
+    # ── Export tables: one registry (R/helpers/export_tables.R) ──────────────
+    output$export_tables_ui <- renderUI({
+      groups <- unique(vapply(EXPORT_TABLE_SPECS, `[[`, "", "group"))
+      n_ready <- sum(vapply(names(EXPORT_TABLE_SPECS), function(k) export_table_available(rv, k), TRUE))
+      tagList(
+        tags$p(class = "small text-muted",
+               sprintf("%d of %d tables are ready. Every table can be downloaded as CSV, Excel or LaTeX; tables appear as soon as the analysis behind them has been run.",
+                       n_ready, length(EXPORT_TABLE_SPECS))),
+        lapply(groups, function(g) {
+          keys <- names(Filter(function(sp) identical(sp$group, g), EXPORT_TABLE_SPECS))
+          card(
+            class = "mb-3",
+            card_header(tags$b(g)),
+            card_body(
+              class = "p-0",
+              tags$table(
+                class = "table table-sm align-middle mb-0",
+                tags$tbody(lapply(keys, function(k) {
+                  sp <- EXPORT_TABLE_SPECS[[k]]; ok <- export_table_available(rv, k)
+                  tags$tr(
+                    tags$td(class = "ps-3", tags$b(sp$label), tags$div(class = "small text-muted", sp$description)),
+                    tags$td(class = "text-end text-nowrap pe-3",
+                            if (ok) tagList(
+                              downloadButton(ns(paste0("dl_tbl_", k, "_csv")),  "CSV",   class = "btn-sm btn-outline-secondary me-1"),
+                              downloadButton(ns(paste0("dl_tbl_", k, "_xlsx")), "Excel", class = "btn-sm btn-outline-secondary me-1"),
+                              downloadButton(ns(paste0("dl_tbl_", k, "_tex")),  "LaTeX", class = "btn-sm btn-outline-secondary")
+                            ) else tags$span(class = "small text-muted", sp$needs))
+                  )
+                }))
+              )
+            )
+          )
+        })
+      )
     })
 
     for (k in names(EXPORT_TABLE_SPECS)) local({

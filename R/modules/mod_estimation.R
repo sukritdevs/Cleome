@@ -6,7 +6,7 @@ estimationUI <- function(id) {
   ns <- NS(id)
 
   tagList(
-    h4("Step 3 — Estimate Your Network", class = "mb-3"),
+    page_header("estimation"),
 
     layout_columns(
       col_widths = c(4, 8),
@@ -60,12 +60,77 @@ estimationUI <- function(id) {
                            class = "btn-primary btn-lg w-100",
                            icon  = icon("play-circle")),
               uiOutput(ns("estimation_status"))
-            )
+            ),
+            uiOutput(ns("undo_estimation_ui"))
           )
         )
       )
     )
   )
+}
+
+# ── Undo last estimation (FUTURE_PLANS.md: "Undo/redo for destructive ───────
+# actions ... beyond the existing stale-result warnings") ──────────────────
+#
+# Re-running Step 3 is genuinely destructive: run_estimation_body() clears
+# rv$network_object/rv$weight_matrix immediately, before the new fit even
+# starts, so a failed or unwanted re-estimation could previously not be
+# recovered from except by re-running the OLD settings from scratch (and,
+# for a randomly-tie-broken method or a since-changed dataset, not even
+# reliably that). This is a single-level undo (one snapshot, not a full
+# undo/redo history/stack) — scoped deliberately narrowly, matching how the
+# item is phrased in FUTURE_PLANS.md ("beyond the existing stale-result
+# warnings"), not as a general app-wide undo system (see FUTURE_PLANS.md's
+# separate, still-open "background/async job queue" item for the more
+# invasive app-wide changes that are out of scope here).
+#
+# Deliberately touches ONLY the Step-3-owned fields below, never the
+# downstream results (centrality/stability/communities/bridge/etc.) —
+# restoring a prior network makes those downstream results CURRENT again
+# automatically, since they were computed against the exact network being
+# restored; the existing rv$*_est_id vs rv$estimation_id staleness-tracking
+# mechanism (see README.md's "Stale-result tracking") handles this without
+# any extra code here.
+
+#' Snapshot the Step-3-owned estimation fields, for a later
+#' restore_estimation_snapshot() call. Returns NULL when there is no
+#' previous estimation to snapshot (nothing has been estimated yet this
+#' session) — callers should treat a NULL return as "don't overwrite any
+#' existing undo snapshot," since capturing NULL-vs-NULL is a no-op either way.
+capture_estimation_snapshot <- function(rv) {
+  if (is.null(rv$network_object)) return(NULL)
+  list(
+    analysis_data     = rv$analysis_data,
+    network_object    = rv$network_object,
+    weight_matrix     = rv$weight_matrix,
+    node_names        = rv$node_names,
+    network_method    = rv$network_method,
+    estimation_params = rv$estimation_params,
+    estimation_id     = rv$estimation_id,
+    mi_pooled_sd      = rv$mi_pooled_sd,
+    mgm_edge_colors   = rv$mgm_edge_colors
+  )
+}
+
+#' Restore a snapshot captured by capture_estimation_snapshot() above onto
+#' `rv`, undoing the most recent re-estimation. `rv` must support `$<-`
+#' with reference semantics (a real reactiveValues object in the app; an
+#' environment works identically for testing purposes, which is how this
+#' function's tests exercise it without needing the shiny package installed).
+#' Returns invisible(FALSE) with no changes made when `snapshot` is NULL
+#' (nothing to restore), invisible(TRUE) otherwise.
+restore_estimation_snapshot <- function(rv, snapshot) {
+  if (is.null(snapshot)) return(invisible(FALSE))
+  rv$analysis_data     <- snapshot$analysis_data
+  rv$network_object    <- snapshot$network_object
+  rv$weight_matrix     <- snapshot$weight_matrix
+  rv$node_names        <- snapshot$node_names
+  rv$network_method    <- snapshot$network_method
+  rv$estimation_params <- snapshot$estimation_params
+  rv$estimation_id     <- snapshot$estimation_id
+  rv$mi_pooled_sd       <- snapshot$mi_pooled_sd
+  rv$mgm_edge_colors   <- snapshot$mgm_edge_colors
+  invisible(TRUE)
 }
 
 # ── Server ────────────────────────────────────────────────────────────────────
@@ -528,6 +593,14 @@ estimationServer <- function(id, rv) {
         showNotification("Need at least 3 numeric variables to estimate a network.", type = "error", duration = NULL)
         return()
       }
+
+      # Snapshot whatever was estimated before, so a bad/unwanted
+      # re-estimation can be undone (see capture_estimation_snapshot()'s
+      # comment above). Only overwrite the undo snapshot if there's
+      # something real to capture — an already-empty snapshot from a
+      # previous undo is preserved rather than clobbered with another NULL.
+      prev_snapshot <- capture_estimation_snapshot(rv)
+      if (!is.null(prev_snapshot)) rv$estimation_undo_snapshot <- prev_snapshot
 
       rv$analysis_data  <- df
       rv$network_method <- input$method

@@ -27,6 +27,46 @@ relimpUI <- function(id) {
       req(length(num_cols) >= 3)
 
       tagList(
+        info_panel(
+          id = "relimp",
+          title = "About relative importance networks",
+          plain = tagList(
+            tags$p(
+              "EBICglasso and unregularised partial correlations ask: ", tags$em("how strong is the direct link between these two variables?"),
+              " A relative importance network asks a related but different question: ",
+              tags$em("of everything that predicts this variable, how much credit does each of the others get?"),
+              " Each variable is predicted from all the others, and its explained variance (R\u00b2) is divided among the predictors. ",
+              "The result is a network of arrows: the weight of an arrow from A to B is the share of B's explained variance that A accounts for."
+            ),
+            tags$dl(
+              class = "cl-kv",
+              tags$dt("When to use it"),
+              tags$dd("When you want to show which variables carry the predictive weight for each symptom, rather than pin down one precise edge weight; when you want a directed, predictability-based view to sit next to an EBICglasso network; or when you want to justify that an edge should exist at all."),
+              tags$dt("What it tells you"),
+              tags$dd("How each node's predictability (its R\u00b2, the in-strength) is distributed across its neighbours, and how much of the rest of the network a node helps to predict (out-strength, a measure of influence)."),
+              tags$dt("How to read it"),
+              tags$dd("Arrows point from predictor to predicted variable. Thick arrows are large shares of the target's variance. An asymmetric pair (A \u2192 B strong, B \u2192 A weak) means A is a much better predictor of B than the reverse; that is a statement about prediction, not about causation.")
+            )
+          ),
+          technical = tagList(
+            tags$p(
+              "Implemented with ", tags$code('bootnet::estimateNetwork(default = "relimp")'),
+              ", which calls ", tags$code("relaimpo::calc.relimp()"),
+              " to decompose each node's R\u00b2 (predicted from all other selected variables) into each predictor's relative contribution using the LMG metric (Lindeman, Merenda, & Gold, 1980; Gr\u00f6mping, 2006), the average of a predictor's contribution over all orders in which predictors can enter the model. ",
+              "The edge structure comes from a re-fitted EBICglasso network. Relative importance analysis is described by Tonidandel & LeBreton (2011); dominance analysis (Budescu, 1993) is a closely related approach."
+            ),
+            tags$p(
+              "Unlike every other network in this app the result is ", tags$b("directed"),
+              " and generally asymmetric: the arrow A", HTML("&rarr;"), "B need not equal B", HTML("&rarr;"), "A. Because of this, results here are not fed into the Visualise, Stability, Centrality, Communities, Bridge, Predictability and Compare pages, which all assume a symmetric weight matrix."
+            ),
+            tags$p(
+              tags$b("Papers using this kind of network: "),
+              "Robinaugh et al. (2014) used relative importance networks to study persistent complex bereavement disorder symptoms, and the approach is available as a default in the bootnet package (Epskamp, Borsboom, & Fried, 2018)."
+            )
+          ),
+          ref_keys = c("groemping_relaimpo", "robinaugh_2014_relimp", "tonidandel_relimp", "budescu_dominance", "epskamp_bootnet"),
+          warning = "Relative importance is computed from the same cross-sectional, correlational data as the rest of this app. An arrow does not establish that one variable causes changes in another. Predictors that are strongly correlated share credit, so their individual shares can be unstable in small samples."
+        ),
 
         card(
           class = "mt-3",
