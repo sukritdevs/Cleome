@@ -290,7 +290,33 @@ RESULT_IMPORTANCE_BURGER2023 <- list(
     no_precedent_note = "See the Arc Importance (BIC) figure's note — the same causal-interpretation caveat applies to the directional-probability figure."
   ),
   dag = list(
-    tier = 3, main_text_stat = NULL,
+    tier = 3L,
+    main_text_stat = function(rv) {
+      adj <- rv$dag_adjacency
+      if (is.null(adj)) return(NULL)
+      counts <- .dag_arc_counts(adj); rt <- .dag_root_terminal_nodes(adj, rv$dag_node_names)
+      if (is.null(counts) || is.null(rt)) return(NULL)
+      is_pc   <- identical(rv$dag_method, "pc")
+      n       <- ncol(adj)
+      n_total <- counts$n_directed + counts$n_undirected
+      s1 <- if (is_pc && counts$n_undirected > 0) {
+        sprintf(
+          paste0("The PC algorithm retained %d arc%s among %d nodes: %d %s fully directed and %d edge%s ",
+                 "direction could not be determined from the data (Kalisch & Bühlmann, 2007)."),
+          n_total, if (n_total == 1) "" else "s", n, counts$n_directed,
+          if (counts$n_directed == 1) "was" else "were", counts$n_undirected,
+          if (counts$n_undirected == 1) "'s" else "s'"
+        )
+      } else if (is_pc) {
+        sprintf("The PC algorithm retained %d fully directed arc%s among %d nodes, with no direction left ambiguous.",
+                counts$n_directed, if (counts$n_directed == 1) "" else "s", n)
+      } else {
+        sprintf("A single hill-climbing structure search retained %d directed arc%s among %d nodes.",
+                counts$n_directed, if (counts$n_directed == 1) "" else "s", n)
+      }
+      s2 <- .dag_root_terminal_sentence(rt)
+      paste(c(s1, s2), collapse = " ")
+    },
     no_precedent_note = "Directed-graph (DAG) estimation from cross-sectional data is exploratory (Ryan, Bringmann & Schuurman, 2022) and is not part of standard reporting checklists for a symptom network analysis unless DAG estimation is itself a stated aim."
   )
 )

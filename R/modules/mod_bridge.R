@@ -362,20 +362,7 @@ bridgeServer <- function(id, rv) {
 
       tagList(
         if (stale) stale_banner("Bridge centrality results") else NULL,
-        div(
-          class = "alert alert-warning d-flex gap-2 align-items-start mb-3",
-          tags$i(class = "bi bi-info-circle-fill fs-5 mt-1"),
-          div(
-            tags$b("Interpretation note — "),
-            tags$a("Jones et al. (2019)",
-                   href = "https://doi.org/10.1080/00273171.2019.1614898",
-                   target = "_blank"),
-            tags$p(class = "mb-0 small mt-1",
-                   "Bridge centrality is a statistical property of this model, not proof
-                    that treating a bridge symptom reduces comorbidity. Treat bridge nodes
-                    as hypothesis-generating, not confirmed intervention targets.")
-          )
-        )
+        mgm_unsigned_note(rv, "Bridge Expected Influence (1-step and 2-step)")
       )
     })
 
