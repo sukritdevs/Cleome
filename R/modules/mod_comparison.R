@@ -1132,6 +1132,13 @@ comparisonServer <- function(id, rv) {
                 colourpicker::colourInput(ns("neg_col"), NULL, unname(CB_SAFE_PALETTE["orange"]), showColour = "background")),
             numericInput(ns("export_w"), "Export width (in):",  14, 4, 40, 1),
             numericInput(ns("export_h"), "Export height (in):",  7, 3, 25, 1)
+          ),
+          layout_columns(
+            col_widths = c(3, 3, 6),
+            div(tags$label("Node border", class = "form-label small"),
+                colourpicker::colourInput(ns("node_border_col"), NULL, "#2E4057", showColour = "background")),
+            sliderInput(ns("node_border_width"), "Border width:", 0, 5, 1, 0.5),
+            div()
           )
         )
       )
@@ -1379,15 +1386,76 @@ comparisonServer <- function(id, rv) {
 
     net_plot_params <- function() {
       list(
-        vsize    = input$vsize    %||% 7,
-        esize    = input$esize    %||% 4,
-        lbl_cex  = input$lbl_cex  %||% 0.8,
-        pos_col  = input$pos_col  %||% "#2C3E50",
-        neg_col  = input$neg_col  %||% "#E74C3C",
-        export_w = input$export_w %||% 14,
-        export_h = input$export_h %||% 7
+        vsize       = input$vsize    %||% 7,
+        esize       = input$esize    %||% 4,
+        lbl_cex     = input$lbl_cex  %||% 0.8,
+        pos_col     = input$pos_col  %||% "#2C3E50",
+        neg_col     = input$neg_col  %||% "#E74C3C",
+        export_w    = input$export_w %||% 14,
+        export_h    = input$export_h %||% 7,
+        border_col  = input$node_border_col   %||% "#2E4057",
+        border_wid  = input$node_border_width %||% 1
       )
     }
+
+    # Mirrors every Plot settings control on this tab into rv so a saved
+    # project/autosave can restore them — same reasoning as the equivalent
+    # observers in mod_dag.R/mod_centrality.R/mod_bridge.R/
+    # mod_predictability.R/mod_visualization.R. Unlike those modules, this
+    # tab has no report/APA-export figure bundle reading this list today —
+    # it exists purely so this tab isn't the one place in the app where
+    # "load a saved project" silently discards your styling choices.
+    observe({
+      rv$comparison_display_settings <- c(net_plot_params(), list(
+        net_font      = input$net_font %||% 11,  # currently a UI-only control; not yet wired into a plot call, see mod_comparison.R:1010
+        same_scale    = isTRUE(input$same_scale),
+        fixed_layout  = isTRUE(input$fixed_layout),
+        cent_col_a    = input$cent_col_a    %||% "#2980b9",
+        cent_col_b    = input$cent_col_b    %||% "#e74c3c",
+        cent_font     = input$cent_font     %||% 12,
+        cent_export_w = input$cent_export_w %||% 10
+      ))
+    })
+
+    observeEvent(rv$ui_restore_token, {
+      vals <- rv$comparison_display_settings
+      req(vals)
+      restore_ui_state(session, ns, list(
+        vsize             = vals$vsize,
+        esize             = vals$esize,
+        lbl_cex           = vals$lbl_cex,
+        net_font          = vals$net_font,
+        pos_col           = vals$pos_col,
+        neg_col           = vals$neg_col,
+        export_w          = vals$export_w,
+        export_h          = vals$export_h,
+        node_border_col   = vals$border_col,
+        node_border_width = vals$border_wid,
+        same_scale        = vals$same_scale,
+        fixed_layout      = vals$fixed_layout,
+        cent_col_a        = vals$cent_col_a,
+        cent_col_b        = vals$cent_col_b,
+        cent_font         = vals$cent_font,
+        cent_export_w     = vals$cent_export_w
+      ), list(
+        vsize             = "slider",
+        esize             = "slider",
+        lbl_cex           = "slider",
+        net_font          = "slider",
+        pos_col           = "colour",
+        neg_col           = "colour",
+        export_w          = "numeric",
+        export_h          = "numeric",
+        node_border_col   = "colour",
+        node_border_width = "slider",
+        same_scale        = "checkbox",
+        fixed_layout      = "checkbox",
+        cent_col_a        = "colour",
+        cent_col_b        = "colour",
+        cent_font         = "slider",
+        cent_export_w     = "numeric"
+      ))
+    }, ignoreInit = TRUE)
 
     # ── Side-by-side network plot ─────────────────────────────────────────────
     # NOTE: when input$fixed_layout is FALSE (the default — matching the
@@ -1420,10 +1488,12 @@ comparisonServer <- function(id, rv) {
       qgraph::qgraph(nA, layout = layout_A, labels = lbls_A, title = label_A(),
                      maximum = max_w, color = if (!is.null(colors_A)) colors_A else "#D5D5D5",
                      posCol = p$pos_col, negCol = p$neg_col,
+                     border.color = p$border_col, border.width = p$border_wid,
                      vsize = p$vsize, esize = p$esize, label.cex = p$lbl_cex, mar = c(2,2,3,2))
       qgraph::qgraph(nB, layout = layout_B, labels = lbls_B, title = label_B(),
                      maximum = max_w, color = if (!is.null(colors_B)) colors_B else "#D5D5D5",
                      posCol = p$pos_col, negCol = p$neg_col,
+                     border.color = p$border_col, border.width = p$border_wid,
                      vsize = p$vsize, esize = p$esize, label.cex = p$lbl_cex, mar = c(2,2,3,2))
       par(mfrow = c(1, 1))
     }
@@ -1446,6 +1516,7 @@ comparisonServer <- function(id, rv) {
         qgraph::qgraph(mat, layout = "spring", labels = lbls, title = nm,
                        maximum = max_w, color = if (!is.null(cols)) cols else "#D5D5D5",
                        posCol = p$pos_col, negCol = p$neg_col,
+                       border.color = p$border_col, border.width = p$border_wid,
                        vsize = p$vsize, esize = p$esize, label.cex = p$lbl_cex, mar = c(2,2,3,2))
       }
       par(mfrow = c(1, 1))

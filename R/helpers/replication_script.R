@@ -22,6 +22,7 @@ record_analysis <- function(rv, key, params) {
 .rs_q   <- function(x) paste0('"', gsub('(["\\\\])', "\\\\\\1", as.character(x)), '"')
 .rs_vec <- function(x) paste0("c(", paste(.rs_q(x), collapse = ", "), ")")
 .rs_num <- function(x, default = "NA") if (is.null(x) || length(x) == 0 || is.na(x[1])) default else format(x[1], trim = TRUE, digits = 10)
+.rs_lgl <- function(x) if (isTRUE(x)) "TRUE" else "FALSE"
 .rs_section <- function(n, title) sprintf("# ---- %s. %s %s\n", n, title, strrep("-", max(3, 62 - nchar(title))))
 
 #' The script as a single string.
@@ -89,11 +90,52 @@ build_replication_script <- function(rv) {
     missforest = "imp <- missForest::missForest(df); df <- imp$ximp   # random-forest imputation\n\n",
     listwise = "df <- df[complete.cases(df), ]   # listwise deletion\n\n",
     "# pairwise deletion: handled inside estimateNetwork() via missing = \"pairwise\"\n\n"))
+  miss_arg <- if (identical(mm, "listwise")) "listwise" else "pairwise"
 
   add("colnames(df) <- labels   # use the display labels from here on\n\n")
 
   # ── estimation ─────────────────────────────────────────────────────────────
   add(.rs_section(nxt(), "Network estimation"))
+  if (!has_net) {
+    add("# No network has been estimated in the app yet.\n\n")
+  } else {
+    add(switch(as.character(method),
+      ebicglasso = paste0("network <- bootnet::estimateNetwork(df, default = \"EBICglasso\",\n",
+                          "  corMethod = ", .rs_q(p$cor_type %||% "cor_auto"), ", tuning = ", .rs_num(p$gamma, "0.5"),
+                          ", nlambda = ", .rs_num(p$nlambda, "100"), ", missing = ", .rs_q(miss_arg), ")\n"),
+      pcor = paste0("network <- bootnet::estimateNetwork(df, default = \"pcor\", threshold = ", .rs_num(p$alpha_pcor, "0.05"), ", missing = ", .rs_q(miss_arg), ")\n"),
+      cor  = "network <- bootnet::estimateNetwork(df, default = \"cor\", corMethod = \"cor\")\n",
+      ising = paste0("fit <- IsingFit::IsingFit(as.matrix(df), AND = ", .rs_lgl(identical(p$ising_rule %||% "AND", "AND")), ", plot = FALSE)\n",
+                     "network <- list(graph = fit$weiadj)   # Ising networks are not bootnet objects\n"),
+      mgm = {
+        tl <- tryCatch(mgm_type_level(stats::setNames(as.data.frame(matrix(0, 1, length(raw_vars))), raw_vars), rv$var_manifest), error = function(e) NULL)
+        paste0(if (!is.null(tl)) paste0("mgm_type  <- ", .rs_vec(tl$type), "\n",
+                                        "mgm_level <- c(", paste(ifelse(tl$type == "g", "1", "NA"), collapse = ", "), ")   # replace NA with the number of categories\n") else "",
+               "network <- bootnet::estimateNetwork(df, default = \"mgm\", type = mgm_type, level = mgm_level,\n",
+               "  criterion = ", .rs_q(p$mgm_criterion %||% "EBIC"), ", tuning = ", .rs_num(p$mgm_tuning, "0.25"),
+               ", order = ", .rs_num(p$mgm_k, "2"), ", rule = ", .rs_q(p$mgm_rule %||% "AND"), ", missing = \"listwise\")\n")
+      },
+      bggm = paste0("fit <- BGGM::explore(df, iter = ", .rs_num(p$bggm_iter, "5000"), ")\n",
+                    "network <- list(graph = BGGM::select(fit)$pcor_adj)   # partial correlations of selected edges\n"),
+      "network <- bootnet::estimateNetwork(df, default = \"EBICglasso\", tuning = 0.5)\n"))
+    add("W <- network$graph   # weight matrix\n\n")
+
+    # ── visualisation ────────────────────────────────────────────────────────
+    v <- rv$viz_display_settings %||% list()
+    lay <- switch(v$layout_algo %||% "spring", circle = "circle", grid = "grid2", "spring")
+    cm <- rv$community_membership
+    grp_code <- if (!is.null(cm) && identical(v$node_color_by %||% "uniform", "community") && length(cm) == ncol(rv$weight_matrix))
+      paste0("groups <- factor(", .rs_vec(rv$community_labels[cm]), ", levels = ", .rs_vec(rv$community_labels), ")\n") else "groups <- NULL\n"
+    add(.rs_section(nxt(), "Network figure (settings from the Visualise page)"))
+    add(grp_code,
+        "qgraph::qgraph(W, layout = ", .rs_q(lay), ", labels = labels, groups = groups,\n",
+        "  vsize = ", .rs_num(max(2, (v$node_size %||% 30) * 0.28)), ", label.cex = ", .rs_num(max(0.4, (v$label_size %||% 12) / 15)),
+        ", esize = ", .rs_num(max(1, (v$edge_max_width %||% 8) * 0.6)), ",\n",
+        "  minimum = ", .rs_num(v$edge_threshold %||% 0), ", curve = ", .rs_num(v$edge_curve %||% 0), ", curveAll = ", .rs_lgl((v$edge_curve %||% 0) > 0),
+        ", edge.labels = ", .rs_lgl(v$show_edge_labels), ",\n",
+        "  posCol = ", .rs_q(v$pos_color %||% "#2ecc71"), ", negCol = ", .rs_q(v$neg_color %||% "#e74c3c"),
+        ", bg = ", .rs_q(v$bg_color %||% "white"), ", border.color = ", .rs_q(v$node_border %||% "#2E4057"), ")\n\n")
+  }
 
   # ── centrality ─────────────────────────────────────────────────────────────
   if (has_net && !is.null(rv$centrality_df)) {
