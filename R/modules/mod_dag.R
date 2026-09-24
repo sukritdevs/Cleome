@@ -1223,6 +1223,258 @@ build_dag_edge_list <- function(adj, node_labels = NULL, arc_str = NULL, boot_st
   )
 }
 
+#' Per-node structural summary of a fitted DAG.
+#'
+#' Reports, for every node, its in-degree, out-degree, total (directed)
+#' degree, and count of unoriented/ambiguous incident edges, plus a role
+#' classification:
+#'   - "Root / source"    : in-degree 0, out-degree >= 1 (exogenous — nothing
+#'                          in the model points into it)
+#'   - "Terminal / sink"  : out-degree 0, in-degree >= 1 (downstream — it is
+#'                          only ever an effect)
+#'   - "Mediator"         : in-degree >= 1 AND out-degree >= 1
+#'   - "Isolated"         : no incident edges at all
+#'   - "Unoriented only"  : incident edges exist but all are ambiguous
+#' A node that would be Root / Terminal / Isolated on its directed edges but
+#' also has an unoriented incident edge is flagged "(provisional — has an
+#' unoriented edge)", because that edge could resolve either way.
+#'
+#' The DAG's two companion figures — "Arc Importance (BIC)" and "Directional
+#' Probability" — share this adjacency, so the degree counts are identical
+#' for both. What differs is the per-figure edge metric, so when `arc_str`
+#' (bnlearn::arc.strength(), BIC) and/or `boot_strength` (bnlearn::boot.strength(),
+#' direction probability) are supplied this also returns the summed inbound
+#' and outbound metric per node — i.e. how each figure's arrow-weighting
+#' accumulates at that node.
+#'
+#' @param adj Square 0/1 adjacency; adj[i, j] == 1 means arc i -> j; both
+#'   adj[i, j] == 1 and adj[j, i] == 1 means an unoriented (ambiguous) edge —
+#'   same convention as build_dag_edge_list() / build_dag_igraph().
+#' @param node_labels Named character vector (rv$dag_node_names) or NULL.
+#' @param arc_str bnlearn::arc.strength() output (from/to/strength) or NULL.
+#' @param boot_strength bnlearn::boot.strength() output (from/to/strength/
+#'   direction) or NULL.
+#' @param undirected_degree Optional named numeric vector: total degree per
+#'   node LABEL in the Step 3 undirected network, for a side-by-side column.
+#'   Names are matched to this DAG's node labels; unmatched nodes get NA.
+#'
+#' @return list(table = <data.frame, one row per node>, summary = <list>).
+#'   The table is ordered roots first, then mediators, then sinks, then
+#'   unoriented-only / isolated, and by descending out-degree within each
+#'   group. `summary` carries the root / terminal / mediator / isolated
+#'   counts and the root and terminal node-label vectors (the "highlights").
+build_dag_node_structure <- function(adj, node_labels = NULL, arc_str = NULL,
+                                     boot_strength = NULL, undirected_degree = NULL) {
+  if (is.null(adj) || nrow(adj) == 0) return(NULL)
+  nodes  <- colnames(adj)
+  labels <- node_labels %||% setNames(nodes, nodes)
+  p      <- length(nodes)
+
+  directed   <- (adj == 1) & (t(adj) == 0)   # directed[i, j] => i -> j only
+  unoriented <- (adj == 1) & (t(adj) == 1)   # both directions present
+
+  outdeg <- rowSums(directed)
+  indeg  <- colSums(directed)
+  undeg  <- rowSums(unoriented)              # symmetric, so rowSums is fine
+
+  # Per-figure summed edge metric at each node (inbound / outbound).
+  metric_in_out <- function(df, value_col) {
+    din <- setNames(numeric(p), nodes); dout <- setNames(numeric(p), nodes)
+    if (is.null(df) || !all(c("from", "to", value_col) %in% names(df))) {
+      return(list(inb = rep(NA_real_, p), outb = rep(NA_real_, p)))
+    }
+    for (r in seq_len(nrow(df))) {
+      f <- df$from[r]; t <- df$to[r]; v <- df[[value_col]][r]
+      if (!(f %in% nodes) || !(t %in% nodes) || is.na(v)) next
+      # Only count arcs that survived into the averaged DAG as directed.
+      if (directed[f, t]) { dout[f] <- dout[f] + abs(v); din[t] <- din[t] + abs(v) }
+    }
+    list(inb = unname(din), outb = unname(dout))
+  }
+  bic  <- metric_in_out(arc_str, "strength")
+  dirp <- metric_in_out(boot_strength, "direction")
+
+  role <- vapply(seq_len(p), function(k) {
+    i <- indeg[k]; o <- outdeg[k]; u <- undeg[k]
+    base <- if (i == 0 && o == 0 && u == 0) "Isolated"
+            else if (i == 0 && o == 0)      "Unoriented only"
+            else if (i == 0 && o >= 1)      "Root / source"
+            else if (o == 0 && i >= 1)      "Terminal / sink"
+            else                            "Mediator"
+    if (u > 0 && base %in% c("Root / source", "Terminal / sink", "Isolated")) {
+      paste0(base, " (provisional — has an unoriented edge)")
+    } else base
+  }, character(1))
+
+  tbl <- data.frame(
+    Node        = unname(labels[nodes]),
+    `In-degree`  = unname(indeg),
+    `Out-degree` = unname(outdeg),
+    `Total degree` = unname(indeg + outdeg),
+    `Unoriented edges` = unname(undeg),
+    Role        = role,
+    check.names = FALSE,
+    stringsAsFactors = FALSE
+  )
+
+  if (!is.null(arc_str)) {
+    tbl[["In-strength (BIC)"]]  <- round(bic$inb, 3)
+    tbl[["Out-strength (BIC)"]] <- round(bic$outb, 3)
+  }
+  if (!is.null(boot_strength)) {
+    tbl[["In (Σ dir. prob.)"]]  <- round(dirp$inb, 3)
+    tbl[["Out (Σ dir. prob.)"]] <- round(dirp$outb, 3)
+  }
+  if (!is.null(undirected_degree)) {
+    tbl[["Step 3 network degree"]] <- unname(undirected_degree[unname(labels[nodes])])
+  }
+
+  # Ordering: roots, mediators, sinks, then unoriented-only / isolated.
+  rank_of <- function(r) {
+    if (startsWith(r, "Root")) 1L
+    else if (startsWith(r, "Mediator")) 2L
+    else if (startsWith(r, "Terminal")) 3L
+    else 4L
+  }
+  ord <- order(vapply(role, rank_of, integer(1)), -tbl[["Out-degree"]], -tbl[["In-degree"]])
+  tbl <- tbl[ord, , drop = FALSE]
+  rownames(tbl) <- NULL
+
+  is_root <- startsWith(role, "Root")
+  is_term <- startsWith(role, "Terminal")
+  is_med  <- startsWith(role, "Mediator")
+  is_iso  <- role == "Isolated"
+
+  list(
+    table = tbl,
+    summary = list(
+      n_nodes      = p,
+      n_root       = sum(is_root),
+      n_terminal   = sum(is_term),
+      n_mediator   = sum(is_med),
+      n_isolated   = sum(is_iso),
+      root_nodes     = unname(labels[nodes][is_root]),
+      terminal_nodes = unname(labels[nodes][is_term]),
+      has_weighted_bic  = !is.null(arc_str),
+      has_weighted_dirp = !is.null(boot_strength)
+    )
+  )
+}
+
+# ── DAG <-> undirected network comparison (FUTURE_PLANS.md: "DAG <-> ────────
+# undirected network integration") ────────────────────────────────────────
+#
+#' Compare a fitted DAG's adjacency structure against the main undirected
+#' network's edges (rv$weight_matrix), node pair by node pair.
+#'
+#' This is a purely DESCRIPTIVE overlap summary, not an agreement TEST and
+#' not evidence that either structure is "correct." A DAG (directed,
+#' estimated under causal-sufficiency/acyclicity/faithfulness assumptions
+#' via PC or hill-climbing) and a regularised partial-correlation network
+#' (undirected, estimated via a completely different objective) are not
+#' expected to agree edge-for-edge even when both are estimated correctly —
+#' see the causal-inference caveats already shown on this tab (`critical_warning()`
+#' above, citing Spirtes/Glymour/Scheines and Ryan et al.). This function
+#' deliberately compares only ADJACENCY (is there any edge between two nodes
+#' at all) and never claims the undirected network's lack of direction is
+#' itself informative about the DAG's direction.
+#'
+#' @param dag_adj Square 0/1 adjacency matrix from the DAG fit
+#'   (rv$dag_adjacency). dag_adj[i, j] == 1 means a directed edge FROM node i
+#'   TO node j — same convention as build_dag_edge_list()/build_dag_igraph()
+#'   above; an edge with both dag_adj[i,j] == 1 and dag_adj[j,i] == 1 is the
+#'   "Undirected (ambiguous)" case those functions already use.
+#' @param dag_nodes Character vector of dag_adj's node names (rv$dag_node_names).
+#'   Falls back to colnames(dag_adj) if NULL.
+#' @param weight_matrix The undirected network's symmetric edge-weight matrix
+#'   (rv$weight_matrix).
+#' @param undirected_nodes Character vector of weight_matrix's node names
+#'   (rv$node_names). Falls back to colnames(weight_matrix) if NULL.
+#' @param weight_threshold Minimum |weight| for an undirected edge to count
+#'   as "present" (default 0 = any nonzero edge — matches how edges are
+#'   counted elsewhere in the app, e.g. the "Non-zero edges" count in
+#'   R/modules/mod_reporting.R's build_full_report_html()).
+#'
+#' @return NULL if either matrix is missing or fewer than 2 node names are
+#'   shared between the two (nothing meaningful to compare — e.g. the DAG
+#'   was fit on a different variable subset than the undirected network).
+#'   Otherwise a list with `table` (one row per shared node pair) and
+#'   `summary` (counts + a Jaccard-style concordance index over the edges
+#'   present in at least one of the two structures).
+compare_dag_undirected_edges <- function(dag_adj, dag_nodes, weight_matrix,
+                                          undirected_nodes, weight_threshold = 0) {
+  if (is.null(dag_adj) || is.null(weight_matrix)) return(NULL)
+  if (is.null(dag_nodes)) dag_nodes <- colnames(dag_adj)
+  if (is.null(undirected_nodes)) undirected_nodes <- colnames(weight_matrix)
+  if (is.null(dag_nodes) || is.null(undirected_nodes)) {
+    stop("compare_dag_undirected_edges() requires node names for both matrices.")
+  }
+
+  # Node sets can genuinely differ — the DAG may have been fit on a
+  # different variable-preset subset than the current undirected network
+  # (both pipelines are independent — see this file's header comment).
+  # Only nodes present in BOTH are compared; order follows dag_nodes so the
+  # result is deterministic regardless of the two matrices' own orderings.
+  shared <- intersect(dag_nodes, undirected_nodes)
+  shared <- shared[order(match(shared, dag_nodes))]
+  if (length(shared) < 2) return(NULL)
+
+  pairs <- utils::combn(shared, 2, simplify = FALSE)
+
+  rows <- lapply(pairs, function(pr) {
+    n1 <- pr[1]; n2 <- pr[2]
+    i_d <- match(n1, dag_nodes);        j_d <- match(n2, dag_nodes)
+    i_u <- match(n1, undirected_nodes); j_u <- match(n2, undirected_nodes)
+
+    fwd <- dag_adj[i_d, j_d] == 1
+    bwd <- dag_adj[j_d, i_d] == 1
+    in_dag  <- fwd || bwd
+    dag_dir <- if (!in_dag) "—" else if (fwd && bwd) {
+      "Undirected (ambiguous)"
+    } else if (fwd) paste0(n1, " → ", n2) else paste0(n2, " → ", n1)
+
+    w <- weight_matrix[i_u, j_u]
+    in_undirected <- !is.na(w) && abs(w) > weight_threshold
+
+    agreement <- if (in_dag && in_undirected) "Concordant (edge in both)"
+                 else if (in_dag && !in_undirected) "DAG only"
+                 else if (!in_dag && in_undirected) "Undirected network only"
+                 else "Neither"
+
+    data.frame(
+      Node1 = n1, Node2 = n2,
+      In_DAG = in_dag, DAG_Direction = dag_dir,
+      In_Undirected_Network = in_undirected,
+      Undirected_Weight = round(unname(w), 3),
+      Agreement = agreement,
+      stringsAsFactors = FALSE
+    )
+  })
+
+  df <- do.call(rbind, rows)
+
+  n_concordant  <- sum(df$Agreement == "Concordant (edge in both)")
+  n_dag_only    <- sum(df$Agreement == "DAG only")
+  n_undir_only  <- sum(df$Agreement == "Undirected network only")
+  n_neither     <- sum(df$Agreement == "Neither")
+  denom         <- n_concordant + n_dag_only + n_undir_only
+
+  list(
+    table = df,
+    summary = list(
+      n_shared_nodes      = length(shared),
+      n_pairs             = nrow(df),
+      n_dag_edges         = n_concordant + n_dag_only,
+      n_undirected_edges  = n_concordant + n_undir_only,
+      n_concordant        = n_concordant,
+      n_dag_only          = n_dag_only,
+      n_undirected_only   = n_undir_only,
+      n_neither           = n_neither,
+      concordance_index   = if (denom > 0) n_concordant / denom else NA_real_
+    )
+  )
+}
+
 #' Build an igraph directed graph (with a per-edge "type" attribute) from a
 #' dag adjacency matrix, for plotting. Edges are added in the same
 #' i-then-j, "Directed" vs "Undirected (ambiguous)" (i < j only) order used
