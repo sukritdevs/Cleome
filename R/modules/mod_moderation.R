@@ -1,3 +1,55 @@
+# Moderated Networks — parallel/alternative analysis, not a renumbered step
+# (same convention as DAG and Batch Networks). Exposes mgm's `moderators=`
+# argument, which was previously an unexposed capability of the app's
+# already-hard-dependency `mgm` package (used unconditionally elsewhere for
+# the plain pairwise MGM estimation method and for node predictability/R²).
+#
+# A "moderated network" lets a third variable (the moderator) change the
+# STRENGTH of edges between other variables, rather than assuming every edge
+# is fixed across the whole sample. Practically: fit one mgm model with
+# `moderators = <column index>`, which is equivalent to including all 3-way
+# interactions between the moderator and every pair of other variables
+# (Haslbeck & Waldorp, 2020), then use mgm::condition() to "slice" that model
+# at a few representative values of the moderator and inspect how the
+# resulting pairwise network changes.
+
+# ── Pure helper (top-level, no Shiny/mgm dependency — testable in isolation) ──
+
+#' Choose representative values to condition on for a given moderator.
+#'
+#' mgm() by default scales every Gaussian ("g"-type) column to mean 0, SD 1
+#' before fitting (see ?mgm, `scale` argument, default TRUE) and
+#' mgm::condition()'s own documentation explicitly warns that "fixed values
+#' should be selected based on the scaled version of variables" — so for a
+#' CONTINUOUS moderator this deliberately returns -1/0/+1 (representing -1
+#' SD/mean/+1 SD in mgm's own internally-rescaled space), NOT the moderator's
+#' raw-scale mean ± SD, which would silently condition on the wrong values
+#' and mislabel the resulting networks. For a categorical/binary moderator
+#' (never rescaled by mgm), this instead returns every one of its actually-
+#' observed levels, since there is no meaningful "±1 SD" for a category.
+#'
+#' @param is_continuous  TRUE for a continuous ("g") moderator, FALSE for
+#'   binary/categorical.
+#' @param levels         For a non-continuous moderator, the actual observed
+#'   values (e.g. c(0, 1) or c(1, 2, 3)) — ignored when is_continuous = TRUE.
+#' @return A data.frame with one row per representative value: `label`
+#'   (for display) and `value` (to pass into mgm::condition()).
+moderator_condition_grid <- function(is_continuous, levels = NULL) {
+  if (isTRUE(is_continuous)) {
+    return(data.frame(
+      label = c("-1 SD", "Mean", "+1 SD"),
+      value = c(-1, 0, 1),
+      stringsAsFactors = FALSE
+    ))
+  }
+  lv <- sort(unique(levels))
+  if (length(lv) == 0) return(NULL)
+  data.frame(
+    label = paste0("Level = ", lv),
+    value = lv,
+    stringsAsFactors = FALSE
+  )
+}
 
 #' Builds the "Moderator variable" selectizeInput choices, grouped into two
 #' optgroups so a demographic/excluded variable is easy to find in a long
@@ -32,6 +84,49 @@ mod_moderator_choices <- function(df_all, var_manifest) {
     "Other imported variables"              = other
   )
 }
+
+#' Ranks edges by how much their weight changes across the conditioned
+#' networks (max - min absolute weight for that edge across all conditioning
+#' values) — the direct "which relationships does the moderator actually
+#' change the most" answer, rather than requiring the user to eyeball several
+#' side-by-side network plots and guess. Top-level and pure: takes a plain
+#' list of symmetric weight matrices (already extracted from each
+#' mgm::condition() result via the same `(wadj + t(wadj)) / 2` convention
+#' used for the app's ordinary mgm estimation method), not the mgm objects
+#' themselves.
+#'
+#' @param wadj_list   Named list of equal-dimension symmetric weight matrices,
+#'   one per conditioning value (names = the grid's `label` column).
+#' @param node_names  Column/row names shared by every matrix in wadj_list.
+#' @return A data.frame (Node_1, Node_2, one column per conditioning value,
+#'   Range = max-min across those columns), sorted by Range descending, or
+#'   NULL if wadj_list has fewer than 2 matrices.
+build_moderation_edge_table <- function(wadj_list, node_names) {
+  if (length(wadj_list) < 2) return(NULL)
+  p <- length(node_names)
+  pairs <- which(upper.tri(matrix(0, p, p)), arr.ind = TRUE)
+
+  vals <- sapply(wadj_list, function(m) m[upper.tri(m)])
+  # sapply() returns a matrix (n_edges x n_conditions) when every element has
+  # the same length, which is guaranteed here since all matrices share `p`.
+  colnames(vals) <- names(wadj_list)
+
+  df <- data.frame(
+    Node_1 = node_names[pairs[, 1]],
+    Node_2 = node_names[pairs[, 2]],
+    round(vals, 4),
+    check.names = FALSE,
+    stringsAsFactors = FALSE
+  )
+  df$Range <- round(apply(vals, 1, function(r) max(r) - min(r)), 4)
+  df[order(-df$Range), ]
+}
+
+# ── Server ──────────────────────────────────────────────────────────────────
+
+moderationServer <- function(id, rv) {
+  moduleServer(id, function(input, output, session) {
+    ns <- session$ns
 
     output$gate_msg <- renderUI({
       if (is.null(rv$data))
@@ -181,3 +276,6 @@ mod_moderator_choices <- function(df_all, var_manifest) {
       shinyjs::enable("run_mod")
     }
     )
+  }
+  )
+}

@@ -318,6 +318,8 @@ server <- function(input, output, session) {
   estimationServer(    "est",     rv)
   dagServer(           "dag",     rv)
   batchServer(         "batch",   rv)
+  moderationServer(    "moderation", rv)
+  relimpServer(        "relimp",  rv)
   visualizationServer( "viz",     rv)
   centralityServer(    "cen",     rv)
   stabilityServer(     "stab",    rv)
