@@ -290,7 +290,7 @@ estimationServer <- function(id, rv) {
                          target = "_blank"),
                   " showed this value optimises false-positive control. ",
                   tags$a("Epskamp & Fried (2018)",
-                         href = "https://doi.org/10.1080/00273171.2018.1454823",
+                         href = "https://doi.org/10.1037/met0000167",
                          target = "_blank"),
                   " and the majority of published psychological network studies use γ = 0.5. ",
                   "Lower γ (e.g., 0.25) yields more edges but higher false-positive risk. γ = 0 reduces to BIC selection."
@@ -309,7 +309,7 @@ estimationServer <- function(id, rv) {
                   tags$b("nlambda"), " = number of regularization path steps (the grid of λ values searched).
                    100 is the field standard — ",
                   tags$a("Epskamp & Fried (2018)",
-                         href = "https://doi.org/10.1080/00273171.2018.1454823",
+                         href = "https://doi.org/10.1037/met0000167",
                          target = "_blank"),
                   " use 100 in all examples. Values 50–200 produce identical selected models in practice;
                    increasing beyond 100 rarely changes results but slows computation."

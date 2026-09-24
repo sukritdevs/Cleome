@@ -749,7 +749,7 @@ visualizationServer <- function(id, rv) {
             ),
             tags$p("Edge width is proportional to |weight|. Thicker edges = stronger associations.
                     See ", tags$a("Epskamp & Fried (2018)", target = "_blank",
-                    href = "https://doi.org/10.1080/00273171.2018.1454823"),
+                    href = "https://doi.org/10.1037/met0000167"),
                    " for full interpretation guidance.")
           )
         )

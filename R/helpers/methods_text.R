@@ -39,6 +39,17 @@ methods_sections <- function(rv) {
     add("Network estimation", paste0(est, cor_txt, lam, stat), c(keys, "isvoranu_epskamp"))
   }
 
+  # ── Visualisation ───────────────────────────────────────────────────────────
+  if (net) {
+    v <- rv$viz_display_settings %||% list()
+    lay <- switch(v$layout_algo %||% "spring", circle = "a circular layout",
+                  grid = "a grid layout", "the Fruchterman–Reingold force-directed algorithm (Fruchterman & Reingold, 1991)")
+    thr <- if ((v$edge_threshold %||% 0) > 0) sprintf(" Edges with an absolute weight below %.2f were hidden for display only.", v$edge_threshold) else ""
+    add("Network visualisation",
+        sprintf("Networks were visualised with the qgraph package (Epskamp et al., 2012) using %s. Edge width and saturation are proportional to absolute edge weight, positive and negative edges are drawn in different colours.%s", lay, thr),
+        c("epskamp_qgraph", "fruchterman_reingold"))
+  }
+
   # ── Communities and bridge ──────────────────────────────────────────────────
   if (net && !is.null(rv$community_membership)) {
     k <- length(unique(rv$community_membership)); src <- rv$community_source %||% "manual"

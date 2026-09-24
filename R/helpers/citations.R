@@ -4,9 +4,11 @@
 REFS <- list(
 
   # --- Core network estimation ---
+  # NOTE: every DOI in this list was verified against Crossref (title + author + year).
+  # If you add or change an entry, re-check that the DOI resolves to the intended paper.
   epskamp_tutorial = c(
-    "Epskamp & Fried (2018) — Network estimation tutorial",
-    "https://doi.org/10.1080/00273171.2018.1454823"
+    "Epskamp & Fried (2018) — A tutorial on regularized partial correlation networks",
+    "https://doi.org/10.1037/met0000167"
   ),
   epskamp_bootnet = c(
     "Epskamp et al. (2018) — Estimating psychological networks and their accuracy: A tutorial paper (bootnet)",
@@ -265,5 +267,111 @@ REFS <- list(
   beard_depression_anxiety_structure = c(
     "Beard, Millner, Forgeard, Fried et al. (2016) — Network analysis of depression and anxiety symptom relationships in a psychiatric sample",
     "https://doi.org/10.1017/S0033291716002300"
+  ),
+
+  # --- DAG-specific reporting exemplars (added alongside the general
+  # symptom-network papers above — same "reporting CONVENTIONS worth
+  # imitating" purpose, but specifically for how a DIRECTED network's
+  # results get phrased: root/upstream node naming, arc-count reporting,
+  # directional-probability framing). Cross-checked against
+  # D:\1 Work\DAST-DAG Research Reports\Directed Network Blueprint.html,
+  # which synthesizes these papers' phrasing patterns in depth — see that
+  # document's companion, the "DAG Results Section" deep-dive, for the full
+  # analysis these citations support. ganai_autism_psychosis_dag and
+  # briganti_bayesian_networks_tutorial already exist above (the
+  # methodological DAG block) and are deliberately not duplicated here.
+  he_adolescent_depanx_network = c(
+    "He, Yang, Liang, Zhang, Zhang, & Chi (2025) — Exploring the co-occurrence of depression and anxiety symptoms among Chinese vocational high school adolescents through a network approach",
+    "https://doi.org/10.3389/fpsyg.2025.1572011"
+  ),
+  zhang_gender_pathways_dag = c(
+    "Zhang, Xia, Fu, Li, Shi, & Yang (2025) — Gender differences in psychosocial pathways to depression and anxiety: Cross-sectional and Bayesian causal network study",
+    "https://doi.org/10.2196/76913"
+  ),
+  jannini_metabolic_depression_dag = c(
+    "Jannini, Mollaioli, Longo, Di Lorenzo, Niolu, Federici, & Di Lorenzo (2025) — Mood and metabolism: A Bayesian network analysis of depressive symptoms in major depressive disorder and metabolic syndrome",
+    "https://doi.org/10.3390/jpm15110563"
+  ),
+  yu_aud_comorbid_network = c(
+    "Yu et al. (2025) — Network characteristics of comorbid symptoms in alcohol use disorder",
+    "https://doi.org/10.1080/07853890.2024.2446691"
+  ),
+  zhou_mdd_disability_qol_dag = c(
+    "Zhou, Zhou, Feng, Feng, Xiao, Chen, Yang, & Wang (2023) — The associations between depressive symptoms, functional impairment, and quality of life in patients with major depression: Undirected and Bayesian network analyses",
+    "https://doi.org/10.1017/S0033291722003385"
+  ),
+  mcnally_ocd_depression_bayesian = c(
+    "McNally, Mair, Mugno, & Riemann (2017) — Co-morbid obsessive-compulsive disorder and depression: A Bayesian network approach",
+    "https://doi.org/10.1017/S0033291716003287"
+  ),
+
+  # --- Added: interpretation, reporting, moderation and relative-importance sources ---
+  burger_raw_centrality_note = c(
+    "Burger et al. (2023) — Reporting standards for psychological network analyses in cross-sectional data",
+    "https://doi.org/10.1037/met0000471"
+  ),
+  haslbeck_moderated = c(
+    "Haslbeck, Borsboom & Waldorp (2021) — Moderated network models",
+    "https://doi.org/10.1080/00273171.2019.1677207"
+  ),
+  haslbeck_group_moderation = c(
+    "Haslbeck (2022) — Estimating group differences in network models using moderation analysis",
+    "https://doi.org/10.3758/s13428-021-01637-y"
+  ),
+  haslbeck_pred_method = c(
+    "Haslbeck & Waldorp (2018) — How well do network models predict observations? On the importance of predictability in network models",
+    "https://doi.org/10.3758/s13428-017-0910-x"
+  ),
+  robinaugh_2014_relimp = c(
+    "Robinaugh et al. (2014) — Network analysis of persistent complex bereavement disorder in conjugally bereaved adults",
+    "https://doi.org/10.1037/abn0000002"
+  ),
+  tonidandel_relimp = c(
+    "Tonidandel & LeBreton (2011) — Relative importance analysis: A useful supplement to regression analysis",
+    "https://doi.org/10.1007/s10869-010-9204-3"
+  ),
+  budescu_dominance = c(
+    "Budescu (1993) — Dominance analysis: A new approach to the problem of relative importance of predictors in multiple regression",
+    "https://doi.org/10.1037/0033-2909.114.3.542"
+  ),
+  isvoranu_epskamp = c(
+    "Isvoranu & Epskamp (2023) — Which estimation method to choose in network psychometrics? Deriving guidelines for applied researchers",
+    "https://doi.org/10.1037/met0000439"
+  ),
+  hallquist_centrality = c(
+    "Hallquist, Wright & Molenaar (2021) — Problems with centrality measures in psychopathology symptom networks",
+    "https://doi.org/10.1080/00273171.2019.1640103"
+  ),
+  fried_2018_ptsd = c(
+    "Fried et al. (2018) — Replicability and generalizability of PTSD networks: A cross-cultural multisite study",
+    "https://doi.org/10.1177/2167702617745092"
+  ),
+  costantini_2015 = c(
+    "Costantini et al. (2015) — State of the aRt personality research: A tutorial on network analysis of personality data in R",
+    "https://doi.org/10.1016/j.jrp.2014.07.003"
+  ),
+  fruchterman_reingold = c(
+    "Fruchterman & Reingold (1991) — Graph drawing by force-directed placement",
+    "https://doi.org/10.1002/spe.4380211102"
+  ),
+  chen_chen_ebic = c(
+    "Chen & Chen (2008) — Extended Bayesian information criteria for model selection with large model spaces",
+    "https://doi.org/10.1093/biomet/asn034"
+  ),
+  epskamp_ggm_2018 = c(
+    "Epskamp, Waldorp, Mottus & Borsboom (2018) — The Gaussian graphical model in cross-sectional and time-series data",
+    "https://doi.org/10.1080/00273171.2018.1454823"
+  ),
+  fried_2016_dsm = c(
+    "Fried et al. (2016) — What are 'good' depression symptoms? Comparing the centrality of DSM and non-DSM symptoms of depression in a network analysis",
+    "https://doi.org/10.1016/j.jad.2015.09.005"
+  ),
+  jones_networktools = c(
+    "Jones (2017) — networktools: Tools for identifying important nodes in networks",
+    "https://doi.org/10.32614/CRAN.package.networktools"
+  ),
+  moffa_dag_psychosis = c(
+    "Moffa et al. (2017) — Using directed acyclic graphs in epidemiological research in psychosis: An analysis of the role of bullying in psychosis",
+    "https://doi.org/10.1093/schbul/sbx013"
   )
 )
