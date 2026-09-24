@@ -78,9 +78,8 @@ importServer <- function(id, rv) {
     miss_vars_sel <- reactiveVal(NULL)  # NULL = all variables; character vector = selection
 
     # ── Load example ──────────────────────────────────────────────────────────
-    observeEvent(input$load_example, {
-      req(input$example_choice != "none")
-      path <- switch(input$example_choice,
+    load_example_dataset <- function(choice) {
+      path <- switch(choice,
         phq9      = "R/data/phq9_example.rds",
         gad7      = "R/data/gad7_example.rds",
         combined  = "R/data/combined_example.rds",
@@ -92,8 +91,9 @@ importServer <- function(id, rv) {
       }
       df <- readRDS(path)
       rv$data            <- df
-      rv$data_name       <- attr(df, "scale_name") %||% input$example_choice
+      rv$data_name       <- attr(df, "scale_name") %||% choice
       rv$var_manifest    <- auto_detect_types(df)
+      epoch(epoch() + 1L)
       rv$communities_preset <- attr(df, "communities")
       rv$data_processed  <- NULL
       rv$mice_imp_list   <- NULL
@@ -121,7 +121,18 @@ importServer <- function(id, rv) {
         group_defs(list())
       }
       showNotification(paste("Loaded:", rv$data_name), type = "message")
+    }
+
+    observeEvent(input$load_example, {
+      req(input$example_choice != "none")
+      load_example_dataset(input$example_choice)
     })
+
+    # Home page example cards set rv$request_example <- list(key, nonce)
+    observeEvent(rv$request_example, {
+      req(rv$request_example$key)
+      load_example_dataset(rv$request_example$key)
+    }, ignoreInit = TRUE)
 
     # ── File upload ───────────────────────────────────────────────────────────
     observeEvent(input$file, {

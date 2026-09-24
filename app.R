@@ -305,6 +305,7 @@ server <- function(input, output, session) {
     mice_imp_obj      = NULL,
     mi_pool_mode      = "dataset1",
     mi_pooled_sd      = NULL,
+    request_example   = NULL,   # set by Home's example cards; consumed by mod_import.R
 
     # Network
     network_object    = NULL,
@@ -312,19 +313,13 @@ server <- function(input, output, session) {
     node_names        = NULL,
     network_method    = NULL,
     estimation_params = NULL,
+    mgm_edge_colors   = NULL,
 
-    # DAG (Directed Acyclic Graph) — parallel/alternative analysis; distinct
-    # from network_object/weight_matrix above and NOT consumed by Steps 4-9.
+    # DAG — parallel analysis, not consumed by the undirected-network pages
     dag_object        = NULL,
     dag_adjacency     = NULL,
     dag_method        = NULL,
     dag_node_names    = NULL,
-    # Hill-climbing bootstrap extras (Briganti/Ganai procedure) — populated
-    # only when dag_method == "hc" and the bootstrap fitting procedure was
-    # used; NULL otherwise (PC algorithm and single-fit hill-climbing don't
-    # produce these). dag_hc_bootstrap flags which case is active so the UI
-    # knows whether to render the BIC-weighted / directional-probability-
-    # weighted plot pair or the original single DAG plot.
     dag_hc_bootstrap  = FALSE,
     dag_boot_strength = NULL,
     dag_arc_strength  = NULL,
@@ -332,9 +327,7 @@ server <- function(input, output, session) {
     dag_seed_used     = NULL,
     dag_cores_used    = NULL,
 
-    # Batch Networks — one network per selected variable preset, all using
-    # the same shared method/settings. Distinct from network_object/
-    # weight_matrix above and NOT consumed by Steps 4-9.
+    # Batch networks — one per preset
     batch_networks    = list(),
 
     # Centrality
@@ -370,10 +363,16 @@ server <- function(input, output, session) {
     # Alerts
     shown_alerts      = list(),
 
-    # Decision log (methodological justification trail — Step "Decision Log")
+    # Decision log
     decision_log      = list(),
 
-    # UX state tracking (stale-result detection)
+    # Per-key APA export tier overrides
+    importance_tier_overrides = list(),
+
+    # Single-level "Undo Last Estimation" snapshot
+    estimation_undo_snapshot = NULL,
+
+    # Stale-result tracking
     estimation_id        = 0L,
     stability_est_id     = 0L,
     centrality_est_id    = 0L,
@@ -381,8 +380,15 @@ server <- function(input, output, session) {
     bridge_est_id        = 0L,
     predictability_est_id = 0L,
 
-    # Dark mode
-    dark_mode = FALSE
+    # Shell state
+    dark_mode    = FALSE,
+    project_name = NULL,
+    export_moderation = NULL, export_relimp = NULL, export_nct = NULL,   # result tables offered by Report & Export
+    analysis_params = list(),   # settings each analysis was run with (drives the replication script)
+    visited      = character(0),   # pages the user has opened (drives the green status dots)
+
+    # i18n groundwork
+    app_language = "en"
   )
 
   # -- Auto-save (ISO 9241-110:2020 robustness; prevents data loss on crash) -----
