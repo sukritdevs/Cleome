@@ -972,40 +972,6 @@ stabilityServer <- function(id, rv) {
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
-#' Build a minimal APA 7-style HTML table: italic "Table N" line, bold title
-#' below it, horizontal rules only (top / below header / bottom — no vertical
-#' or internal grid lines), and an italic "Note." line underneath explaining
-#' abbreviations/thresholds. Used for the Step 5 dashboard so its tables can
-#' be copied straight into a manuscript-style layout rather than looking like
-#' an ad hoc app widget.
-#' `rows` is a list of character vectors, each the same length as `headers`.
-apa_table_html <- function(title, caption, headers, rows, note = NULL) {
-  tags$div(
-    class = "apa-table mb-4",
-    tags$p(tags$em(title)),
-    tags$p(tags$b(caption)),
-    tags$table(
-      style = "width:100%; border-collapse:collapse; font-size:0.92rem;",
-      tags$thead(
-        tags$tr(
-          style = "border-top:2px solid #000; border-bottom:1px solid #000;",
-          lapply(headers, function(h) tags$th(style = "text-align:left; padding:4px 10px;", h))
-        )
-      ),
-      tags$tbody(
-        lapply(seq_along(rows), function(i) {
-          is_last <- i == length(rows)
-          tags$tr(
-            style = if (is_last) "border-bottom:2px solid #000;" else "",
-            lapply(rows[[i]], function(cell) tags$td(style = "padding:4px 10px;", cell))
-          )
-        })
-      )
-    ),
-    if (!is.null(note)) tags$p(class = "small text-muted mt-1", tags$em(note))
-  )
-}
-
 #' Live, session-aware reporting recommendations for Step 5, modelled on the
 #' same Burger, Sadlon, Vermunt-Andriessen, et al. (2023) reporting-standards
 #' checks used in the Decision Log's compliance tab (mod_decisionlog.R) —
@@ -1044,11 +1010,11 @@ apa_table_html <- function(title, caption, headers, rows, note = NULL) {
   }, character(1)))
   ei_scalings <- ei_scalings[!is.na(ei_scalings)]
   items[[length(items) + 1]] <- if (length(ei_entries) == 0) {
-    list(status = "na", text = "Centrality not yet computed (Step 6) — Burger et al. (2023) recommend reporting raw Expected Influence alongside (not instead of) z-scores.")
+    list(status = "na", text = "Centrality not yet computed (Centrality) — Burger et al. (2023) recommend reporting raw Expected Influence alongside (not instead of) z-scores.")
   } else if (all(c("raw", "z") %in% ei_scalings)) {
     list(status = "pass", text = "Both raw and z-standardised Expected Influence have been examined this session — report both, or explicitly justify reporting only one.")
   } else {
-    list(status = "warning", text = "Only one Expected Influence scaling has been examined this session. Burger et al. (2023) caution against reporting z-scored EI alone — revisit Step 6 to compare both before finalising the manuscript.")
+    list(status = "warning", text = "Only one Expected Influence scaling has been examined this session. Burger et al. (2023) caution against reporting z-scored EI alone — revisit Centrality to compare both before finalising the manuscript.")
   }
 
   # 4. Sample-size-to-edge ratio note (Burger et al. flag chronically
@@ -1070,16 +1036,7 @@ apa_table_html <- function(title, caption, headers, rows, note = NULL) {
     tags$span(class = "text-muted", bsicons::bs_icon("dash-circle"))
   )
 
-  tagList(
-    div(class = "small text-muted mb-2",
-        "Evaluated live against this session's state — see the Decision Log tab for the full reporting-standards compliance checklist."),
-    tags$ul(
-      class = "list-unstyled",
-      lapply(items, function(it)
-        tags$li(class = "mb-2 d-flex gap-2 align-items-start",
-                icon_for(it$status), tags$span(it$text)))
-    )
-  )
+  list(items = lapply(items, function(it) list(status = it$status, icon = icon_for(it$status), text = it$text)))
 }
 
 cs_interpretation <- function(cs) {
