@@ -56,3 +56,96 @@ stop_app <- function(app) {
   px <- attr(app, "bg_process")
   if (!is.null(px)) try(px$kill(), silent = TRUE)
 }
+
+go_page <- function(app, page) {
+  app$run_js(sprintf("Cleome.go('%s')", page))
+  app$wait_for_idle(timeout = 20000)
+}
+
+visible_output_errors <- function(app) {
+  app$get_js("Array.from(document.querySelectorAll('.shiny-output-error')).filter(function(e){return e.offsetParent !== null}).length")
+}
+
+load_example <- function(app, key = "combined") {
+  app$run_js(sprintf("Shiny.setInputValue('home_example', '%s', {priority: 'event'})", key))
+  app$wait_for_idle(timeout = 20000)
+}
+
+test_that("core workflow: load example -> estimate -> visualise", {
+  app <- new_app_driver("core-workflow")
+  on.exit(stop_app(app), add = TRUE)
+
+  # Home example cards load a dataset, with numeric variables pre-included
+  load_example(app)
+  ctx <- app$get_js("document.querySelector('.cl-context').innerText")
+  expect_match(ctx, "500")
+  expect_match(ctx, "16 included")
+
+  go_page(app, "estimation")
+  app$click("est-run_estimation")
+  app$wait_for_idle(timeout = 60000)
+
+  # Read the rendered DOM (what a user sees) rather than get_value(output=),
+  # which can lag behind renderUI outputs in shinytest2's test mode.
+  status_txt <- app$get_js("document.getElementById('est-estimation_status').innerText")
+  expect_true(grepl("Network estimated", status_txt, fixed = TRUE))
+  expect_false(grepl("not yet estimated", status_txt, fixed = TRUE))
+
+  # The context bar now reports the fitted network
+  expect_match(app$get_js("document.querySelector('.cl-context').innerText"), "16 nodes")
+
+  go_page(app, "visualize")
+  expect_equal(visible_output_errors(app), 0)
+})
+
+test_that("one-click standard analysis runs every selected step", {
+  app <- new_app_driver("pipeline")
+  on.exit(stop_app(app), add = TRUE)
+
+  load_example(app)
+  app$run_js("Shiny.setInputValue('pipeline_open', Math.random(), {priority: 'event'})")
+  app$wait_for_idle(timeout = 10000)
+  app$click("pipeline-start")
+
+  # Poll until the progress panel says it finished (each step takes a few seconds)
+  deadline <- Sys.time() + 180
+  finished <- FALSE
+  while (Sys.time() < deadline && !finished) {
+    Sys.sleep(3)
+    txt <- app$get_js("(document.querySelector('.cl-pipeline-panel') || {innerText: ''}).innerText")
+    finished <- grepl("finished", txt, fixed = TRUE)
+  }
+  expect_true(finished)
+  expect_match(txt, "5 of 5 steps completed")
+
+  # Every analysis page is now marked done in the sidebar
+  done <- app$get_js("Array.from(document.querySelectorAll('.cl-nav-item')).filter(function(e){return e.querySelector('.cl-dot.done')}).map(function(e){return e.dataset.value}).join(',')")
+  for (v in c("estimation", "centrality", "communities", "bridge", "predictability")) {
+    expect_true(grepl(v, done, fixed = TRUE), info = v)
+  }
+})
+
+test_that("Power Check is usable before any data is imported", {
+  # mod_powercalc.R is designed to work with an empty session.
+  app <- new_app_driver("powercalc-pre-data")
+  on.exit(stop_app(app), add = TRUE)
+
+  go_page(app, "powercalc")
+  expect_equal(visible_output_errors(app), 0)
+  # ...and its controls carry tooltips
+  expect_gt(app$get_js("document.querySelectorAll('.cl-page[data-page=\"powercalc\"] .cl-tip').length"), 3)
+})
+
+test_that("every rendered control on core pages has a tooltip", {
+  app <- new_app_driver("tooltips")
+  on.exit(stop_app(app), add = TRUE)
+
+  load_example(app)
+  for (v in c("import", "estimation", "powercalc")) {
+    go_page(app, v)
+    Sys.sleep(1)
+    missing <- app$get_js("JSON.stringify(cleomeMissingTips())")
+    expect_equal(missing, "[]", info = paste(v, missing))
+  }
+})
+

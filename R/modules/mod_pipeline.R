@@ -56,6 +56,16 @@ PIPELINE_STEPS <- list(
   )
 )
 
+pipeline_choices <- function() {
+  c("Estimate network (uses the method chosen on the Estimate page)" = "estimate",
+    "Centrality"                          = "centrality",
+    "Communities (Walktrap by default)"   = "communities",
+    "Bridge centrality"                   = "bridge",
+    "Predictability (R²)"            = "predictability",
+    "Edge bootstrap — accuracy (slow)"             = "accuracy",
+    "Case-dropping bootstrap — CS-coefficient (slow)" = "stability")
+}
+
 pipeline_prereq_ok <- function(rv, needs) {
   switch(needs,
     none = TRUE,
@@ -73,6 +83,29 @@ pipelineServer <- function(id, rv, root) {
       status = list(), note = list(), phase = "idle", token = 0L,
       step_t0 = NULL, run_t0 = NULL, base = NULL
     )
+
+    # ── Options dialog ───────────────────────────────────────────────────────
+    observeEvent(root$input$pipeline_open, {
+      if (isTRUE(pl$running)) return()
+      if (is.null(rv$data)) {
+        showNotification("Import a dataset first (or load an example from Home).", type = "warning")
+        return()
+      }
+      showModal(modalDialog(
+        title = tagList(bsicons::bs_icon("play-circle"), " Run standard analysis"),
+        easyClose = TRUE,
+        p("Runs the selected analyses one after another, opening each page so you can watch. ",
+          "Each analysis uses the settings currently shown on its page (defaults if you have not opened it)."),
+        checkboxGroupInput(session$ns("steps"), NULL, choices = pipeline_choices(),
+                           selected = c("estimate", "centrality", "communities", "bridge", "predictability")),
+        div(class = "alert alert-info py-2 small",
+            bsicons::bs_icon("info-circle"),
+            " Make sure your variables are included and saved on the Import page first. ",
+            "Bootstrap steps can take many minutes; leave them unticked for a quick pass."),
+        footer = tagList(modalButton("Cancel"),
+                         actionButton(session$ns("start"), "Start", class = "btn-primary", icon = icon("play")))
+      ))
+    })
 
     observeEvent(input$start, {
       sel <- input$steps
@@ -155,9 +188,50 @@ pipelineServer <- function(id, rv, root) {
         if (key == "estimate") finish() else next_step()
       }
     })
+
+    observeEvent(input$cancel, {
+      if (isTRUE(pl$running)) {
+        key <- if (pl$idx <= length(pl$queue)) pl$queue[[pl$idx]] else NULL
+        if (!is.null(key)) set_status(key, "skipped", "cancelled")
+        for (k in pl$queue) if (identical(pl$status[[k]], "pending")) set_status(k, "skipped", "cancelled")
+        finish()
+      }
+    })
     observeEvent(input$dismiss, { pl$finished <- FALSE; pl$queue <- character(0) })
+
+    # ── Floating progress panel ──────────────────────────────────────────────
+    output$panel <- renderUI({
+      if (length(pl$queue) == 0 || !(pl$running || pl$finished)) return(NULL)
+      rows <- lapply(pl$queue, function(k) {
+        s <- pl$status[[k]] %||% "pending"
+        cls <- switch(s, running = "running", ok = "ok", failed = "failed", skipped = "skipped", "")
+        icon_html <- switch(s,
+          ok = bsicons::bs_icon("check-circle-fill", class = "text-success"),
+          failed = bsicons::bs_icon("x-circle-fill", class = "text-danger"),
+          running = tags$span(class = "spinner-border spinner-border-sm text-primary"),
+          skipped = bsicons::bs_icon("dash-circle", class = "text-muted"),
+          tags$span(class = "cl-dot"))
+        div(class = paste("cl-pipeline-step", cls),
+            icon_html, tags$span(PIPELINE_STEPS[[k]]$label),
+            tags$span(class = "text-muted small ms-auto", pl$note[[k]] %||% ""))
+      })
+      n_ok <- sum(vapply(pl$status, identical, logical(1), "ok"))
+      div(class = "card shadow-lg cl-pipeline-panel",
+        div(class = "card-header d-flex align-items-center justify-content-between",
+            tags$span(bsicons::bs_icon("play-circle"),
+                      if (pl$running) " Running analysis…" else " Analysis finished"),
+            if (pl$running)
+              actionButton(session$ns("cancel"), "Cancel", class = "btn-sm btn-outline-danger")
+            else
+              actionButton(session$ns("dismiss"), NULL, icon = icon("xmark"), class = "btn-sm btn-outline-secondary")),
+        div(class = "card-body py-2", rows,
+            if (pl$finished) div(class = "mt-2 small text-muted",
+                                 sprintf("%d of %d steps completed.", n_ok, length(pl$queue))),
+            if (pl$finished) div(class = "mt-2 d-flex gap-2",
+              tags$button(type = "button", class = "btn btn-sm btn-primary", onclick = "Cleome.go('visualize')", "View network"),
+              tags$button(type = "button", class = "btn btn-sm btn-outline-primary", onclick = "Cleome.go('report')", "Export"))))
+    })
 
     list(running = reactive(pl$running))
   })
 }
-
