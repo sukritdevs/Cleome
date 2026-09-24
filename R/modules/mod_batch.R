@@ -960,11 +960,6 @@ batchServer <- function(id, rv) {
       )
     })
 
-    # Register (or re-register) a renderPlot for each preset's plot output
-    # whenever batch_networks changes — dynamic-output pattern mirroring
-    # mod_comparison.R's multi-group network grid, but one plotOutput per
-    # preset (per the layout_columns grid spec) rather than one shared
-    # par(mfrow=...) device.
     observe({
       nets <- rv$batch_networks
       req(length(nets) > 0)
@@ -974,13 +969,8 @@ batchServer <- function(id, rv) {
           res <- nets[[preset_name]]
           out_id <- paste0("batch_plot_", make_safe_id(preset_name))
           output[[out_id]] <- renderPlot({
-            qgraph::qgraph(
-              res$weight_matrix, layout = "spring",
-              labels = unname(res$node_names),
-              vsize = 8, label.cex = 0.85,
-              title = preset_name, mar = c(2, 2, 3, 2)
-            )
-          })
+            draw_batch_network(res$weight_matrix, unname(res$node_names), preset_name, net_settings())
+          }, height = 420)
         })
       }
     })
@@ -1075,29 +1065,30 @@ batchServer <- function(id, rv) {
         }
 
         if (!is.null(entry$nct)) {
-          res  <- entry$nct
-          meta <- entry$nct_meta
-          gs_p <- tryCatch(round(res$glstrinv.pval, 3), error = function(e) NA)
-          ns_p <- tryCatch(round(res$nwinv.pval, 3),   error = function(e) NA)
-          grp_txt <- if (!is.null(meta) && !is.null(meta$group_labels))
-            sprintf(" (%s: n=%d vs %s: n=%d)", meta$group_labels[1], meta$group_n[1], meta$group_labels[2], meta$group_n[2])
-          else ""
-          body_items <- c(body_items, list(div(
-            class = "mb-3",
-            tags$b(sprintf("NCT — %s", meta$mode %||% "split-half invariance")),
-            div(class = "small",
-                sprintf("Network structure invariance p = %s; Global strength invariance p = %s%s",
-                        if (is.na(ns_p)) "NA" else ns_p,
-                        if (is.na(gs_p)) "NA" else gs_p,
-                        grp_txt))
-          )))
+          res <- entry$nct; meta <- entry$nct_meta
+          add(div(
+            class = "mb-4",
+            tags$b(sprintf("Network Comparison Test: %s", meta$mode)),
+            div(class = "small text-muted mb-2",
+                sprintf("%s (n = %d) vs %s (n = %d), %d permutations", meta$label1, meta$n1, meta$label2, meta$n2, meta$iter)),
+            if (identical(meta$mode, "random split-half")) div(class = "alert alert-info small py-2", NCT_RANDOM_SPLIT_NOTE),
+            layout_columns(
+              col_widths = c(6, 6),
+              nct_box("Global strength invariance", as.numeric(res$glstrinv.real)[1], as.numeric(res$glstrinv.pval)[1],
+                      "Do the two networks differ in overall connectivity?"),
+              nct_box("Network structure invariance", as.numeric(res$nwinv.real)[1], as.numeric(res$nwinv.pval)[1],
+                      "Does the pattern of edge weights differ?")
+            ),
+            nct_interpretation_panel(res, meta$label1, meta$label2),
+            if (identical(entry$method, "mgm")) div(class = "small text-warning", bsicons::bs_icon("exclamation-triangle"),
+              " NCT re-estimates EBICglasso Gaussian networks, so this is not an MGM comparison."),
+            plotOutput(ns(paste0("bf_nct_perm_", safe)), height = "300px"),
+            plotOutput(ns(paste0("bf_nct_nets_", safe)), height = "440px"),
+            if (isTRUE(meta$tested_edges)) tagList(tags$b("Edge-level tests", class = "small"), DTOutput(ns(paste0("bf_nct_edges_", safe)))),
+            if (isTRUE(meta$tested_cent)) tagList(tags$b("Centrality invariance", class = "small"), DTOutput(ns(paste0("bf_nct_cent_", safe))))
+          ))
         } else if (!is.null(entry$nct_error)) {
-          body_items <- c(body_items, list(div(class = "small text-muted mb-3", paste("NCT skipped —", entry$nct_error))))
-        } else if ("nct" %in% (input$batch_extra %||% character(0))) {
-          body_items <- c(body_items, list(div(
-            class = "small text-muted mb-3",
-            "NCT skipped for this preset."
-          )))
+          add(div(class = "small text-muted mb-3", paste("NCT skipped:", entry$nct_error)))
         }
 
         if (length(items) == 0) items <- list(div(class = "small text-muted", "No additional results for this preset."))
@@ -1105,74 +1096,67 @@ batchServer <- function(id, rv) {
       })
 
       tagList(
-        h5("Full Analysis Results", class = "mt-4"),
+        tags$h5("Additional analysis results", class = "mt-4"),
         do.call(accordion, c(list(id = ns("batch_full_accordion"), open = FALSE), panels)),
         div(class = "mt-2",
-            downloadButton(ns("dl_batch_full_zip"), "Download Full Analysis Results (.zip)",
-                           class = "btn-sm btn-outline-secondary"))
+            downloadButton(ns("dl_batch_full_zip"), "Download additional results (.zip)", class = "btn-sm btn-outline-secondary")),
+        interpret_note(
+          interpret = list(
+            tags$p("Each block repeats, for one variable subset, the corresponding analysis from the single-network pages. Compare centrality across presets with the table above rather than reading absolute values across different variable sets, because centrality depends on which nodes are in the network."),
+            tags$p("For NCT, a significant network-structure or global-strength test means the two networks are statistically distinguishable; check the edge-level table to see which connections drive it, and report the test statistic alongside the p-value (van Borkulo et al., 2023).")
+          ),
+          ref_keys = c("epskamp_bootnet", "van_borkulo_nct", "burger_reporting_standards")
+        )
       )
     })
 
-    # Register (or re-register) the dynamic per-preset plot outputs whenever
-    # batch_full_results changes — same dynamic-output pattern as the network
-    # grid above (one real plotOutput per preset/measure combination).
     observe({
       full <- rv$batch_full_results
       req(length(full) > 0)
       for (pn in names(full)) {
         local({
           preset_name <- pn
-          entry       <- full[[preset_name]]
-          safe        <- make_safe_id(preset_name)
+          entry <- full[[preset_name]]
+          safe  <- make_safe_id(preset_name)
+          n_nodes <- length(results_nodes_for(preset_name))
+          labels_map <- results_nodes_for(preset_name)
 
-          if (!is.null(entry$centrality)) {
-            out_id <- paste0("bf_cent_", safe)
-            output[[out_id]] <- renderPlot({
-              nodes    <- entry$centrality$Node
-              measures <- intersect(input$batch_cent_measures %||% c("Strength", "ExpectedInfluence"),
-                                     colnames(entry$centrality))
-              if (length(measures) == 0) measures <- "Strength"
-              mode_now <- input$batch_cent_mode %||% "z"
-              build_centrality_ladder(
-                df_wide     = entry$centrality,
-                measures    = measures,
-                node_order  = compute_node_order(nodes, entry$centrality, "Strength", "asc", NULL, NULL),
-                mode        = mode_now, mode_ei = mode_now,
-                text_size = 10, point_size = 2, line_width = 0.6
-              )
+          if (!is.null(entry$centrality))
+            output[[paste0("bf_cent_", safe)]] <- renderPlot(centrality_plot_for(entry, preset_name), height = h_ladder(n_nodes))
+          if (!is.null(entry$bridge))
+            output[[paste0("bf_bridge_", safe)]] <- renderPlot(bridge_plot_for(entry, preset_name), height = h_ladder(n_nodes))
+          if (!is.null(entry$predictability))
+            output[[paste0("bf_pred_", safe)]] <- renderPlot(pred_plot_for(entry), height = h_ladder(n_nodes))
+          if (!is.null(entry$stability) && !is.null(entry$stability$accuracy))
+            output[[paste0("bf_acc_", safe)]] <- renderPlot(draw_ci_plot(entry$stability$accuracy, text_size = 9),
+                                                            height = as.integer(max(400, 12 * n_nodes^2 / 4 + 200)))
+          if (!is.null(entry$dag)) {
+            output[[paste0("bf_dag_", safe)]] <- renderPlot(dag_plot_for(entry, preset_name), height = as.integer(max(420, 28 * n_nodes + 220)))
+            output[[paste0("bf_dag_edges_", safe)]] <- renderDT({
+              d <- entry$dag
+              el <- build_dag_edge_list(d$adj, labels_map, d$arc_str, d$boot)
+              datatable(el, rownames = FALSE, options = list(pageLength = 10, dom = "ftp"), class = "compact stripe hover")
             })
           }
-
-          if (!is.null(entry$bridge)) {
-            out_id <- paste0("bf_bridge_", safe)
-            output[[out_id]] <- renderPlot({
-              br    <- entry$bridge$bridge
-              nodes <- unname(results_nodes_for(preset_name))
-              build_bridge_ladder(
-                br = br,
-                measures = c("bridge.strength", "bridge.expected.influence.1step"),
-                nodes = nodes,
-                sort_by = "alpha", sort_dir = "asc",
-                mode = "z", mode_ei = "z",
-                text_size = 10, point_size = 2, line_width = 0.6,
-                community_membership = entry$bridge$membership,
-                community_labels     = entry$bridge$labels
-              )
-            })
-          }
-
-          if (!is.null(entry$predictability)) {
-            out_id <- paste0("bf_pred_", safe)
-            output[[out_id]] <- renderPlot({
-              build_predictability_ladder(entry$predictability, text_size = 10, point_size = 2, line_width = 0.6)
-            })
-          }
-
-          if (!is.null(entry$stability) && !is.null(entry$stability$accuracy)) {
-            out_id <- paste0("bf_acc_", safe)
-            output[[out_id]] <- renderPlot({
-              draw_ci_plot(entry$stability$accuracy, text_size = 9)
-            })
+          if (!is.null(entry$nct)) {
+            res <- entry$nct; meta <- entry$nct_meta
+            output[[paste0("bf_nct_perm_", safe)]] <- renderPlot(plot_nct_permutations(res), height = 300)
+            output[[paste0("bf_nct_nets_", safe)]] <- renderPlot(
+              plot_nct_networks(res, labels = labels_map, titles = c(sprintf("%s (n = %d)", meta$label1, meta$n1),
+                                                                     sprintf("%s (n = %d)", meta$label2, meta$n2)),
+                                settings = net_settings()), height = 440)
+            if (isTRUE(meta$tested_edges))
+              output[[paste0("bf_nct_edges_", safe)]] <- renderDT({
+                tb <- nct_edge_table(res, labels_map)
+                validate(need(!is.null(tb), "No edge-level results were returned."))
+                datatable(tb, rownames = FALSE, options = list(pageLength = 10, dom = "ftp"), class = "compact stripe hover")
+              })
+            if (isTRUE(meta$tested_cent))
+              output[[paste0("bf_nct_cent_", safe)]] <- renderDT({
+                tb <- nct_centrality_table(res, labels_map)
+                validate(need(!is.null(tb), "No centrality-invariance results were returned."))
+                datatable(tb, rownames = FALSE, options = list(pageLength = 10, dom = "ftp"), class = "compact stripe hover")
+              })
           }
         })
       }
