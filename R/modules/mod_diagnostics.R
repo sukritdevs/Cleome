@@ -6,7 +6,7 @@ diagnosticsUI <- function(id) {
   ns <- NS(id)
 
   tagList(
-    h4("Step 2 — Data Diagnostics", class = "mb-3"),
+    page_header("diagnostics"),
 
     uiOutput(ns("no_data_msg")),
 
@@ -42,9 +42,7 @@ diagnosticsUI <- function(id) {
         icon = bsicons::bs_icon("grid-fill"),
         div(class = "p-3", uiOutput(ns("cormat_ui")))
       )
-    ),
-    next_step_card("Estimate Network", "estimate",
-                   "Use EBICglasso, Ising, or MGM to estimate your psychological network.")
+    )
   )
 }
 
@@ -68,7 +66,7 @@ diagnosticsServer <- function(id, rv) {
     output$no_data_msg <- renderUI({
       if (is.null(rv$data))
         div(class = "alert alert-secondary", bsicons::bs_icon("info-circle"),
-            " Load data in Step 1 to see diagnostics.")
+            " Load data in Import to see diagnostics.")
     })
 
     # ── Sample size banner (replaces big value boxes) ─────────────────────────
@@ -108,11 +106,7 @@ diagnosticsServer <- function(id, rv) {
           div(
             class = "mt-1 small text-muted",
             "Ratio guidance: < 3 = critical, 3–5 = low, 5–10 = borderline, 10–20 = adequate, ≥ 20 = excellent. ",
-            "See ",
-            tags$a("Epskamp et al. (2018)", target = "_blank",
-                   href = "https://doi.org/10.3758/s13428-017-0862-1"), " and ",
-            tags$a("Fried & Cramer (2017)", target = "_blank",
-                   href = "https://doi.org/10.1080/00273171.2016.1277625"), "."
+            "See Epskamp, Borsboom, & Fried (2018) and Fried & Cramer (2017)."
           )
         )
       }
@@ -199,14 +193,12 @@ diagnosticsServer <- function(id, rv) {
       test_note <- if (s$n <= 50) {
         div(class = "alert alert-secondary small py-2 mt-2",
             tags$b("Normality test: "), "Shapiro-Wilk (SW) — optimal power for N ≤ 50. ",
-            tags$a("Razali & Wah (2011)",
-                   href = "https://doi.org/10.1080/10629360600870576", target = "_blank"), ".")
+            "Razali & Wah (2011)", ".")
       } else if (s$n <= 2000) {
         div(class = "alert alert-secondary small py-2 mt-2",
             tags$b("Normality test: "), "Anderson-Darling (AD) — more sensitive to tail departures than SW; ",
             "preferred for N 50–2000 and for Likert/symptom distributions (Stephens, 1974). ",
-            tags$a("Razali & Wah (2011)",
-                   href = "https://doi.org/10.1080/10629360600870576", target = "_blank"),
+            "Razali & Wah (2011)",
             ". Note: at N > 200, even trivially small departures become statistically significant — ",
             "assess practical significance via Q-Q plot and skewness magnitude, not p-value alone.")
       } else {
@@ -471,7 +463,7 @@ diagnosticsServer <- function(id, rv) {
           tags$b("Why look at this? "),
           "The correlation matrix shows how all your variables relate to each other ",
           tags$em("before"), " network estimation. It helps you spot highly correlated clusters, ",
-          "potential issues with floor/ceiling effects, and decide which correlation type to use in Step 3. ",
+          "potential issues with floor/ceiling effects, and decide which correlation type to use in Estimate. ",
           "Note: high raw correlations do ", tags$em("not"), " mean you will see strong network edges — ",
           "EBICglasso controls for all other variables."
         ),
@@ -671,8 +663,7 @@ dist_warnings <- function(s) {
       text = tagList(
         paste0("Shapiro-Wilk (N ≤ 50): p = ", round(s$sw_p, 4),
           " — significant departure from normality. SW has optimal power for small samples ("),
-        tags$a("Razali & Wah, 2011", target = "_blank",
-               href = "https://doi.org/10.1080/10629360600870576"),
+        "Razali & Wah, 2011",
         "). At N > 2000, SW detects trivially small departures — interpret Q-Q plot shape instead."
       ),
       text_short = paste0("SW p=", round(s$sw_p, 3)))))
@@ -683,8 +674,7 @@ dist_warnings <- function(s) {
         paste0("Anderson-Darling (N > 50): p = ", round(s$ad_p, 4),
           " — departure from normality. AD weights tail departures more heavily than SW, making it ",
           "appropriate for Likert-type and symptom data (Stephens, 1974; "),
-        tags$a("Razali & Wah, 2011", target = "_blank",
-               href = "https://doi.org/10.1080/10629360600870576"),
+        "Razali & Wah, 2011",
         paste0("). At N > 200 even trivially small departures become significant — assess practical ",
           "significance via Q-Q plot and skewness magnitude.")
       ),

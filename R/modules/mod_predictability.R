@@ -55,7 +55,7 @@ build_predictability_ladder <- function(r2, text_size = 11, point_size = 2,
 predictabilityUI <- function(id) {
   ns <- NS(id)
   tagList(
-    h4("Step 9 — Predictability (R²)", class = "mb-3"),
+    page_header("predictability"),
     uiOutput(ns("gate_msg")),
     uiOutput(ns("pred_content"))
   )
@@ -68,7 +68,7 @@ predictabilityServer <- function(id, rv) {
     output$gate_msg <- renderUI({
       if (is.null(rv$network_object))
         div(class = "alert alert-info", icon("info-circle"),
-            " Estimate a network in Step 3 first.")
+            " Estimate a network in Estimate first.")
     })
 
     output$pred_content <- renderUI({
@@ -251,7 +251,8 @@ predictabilityServer <- function(id, rv) {
       filename = function() table_filename(rv, "predictability", "Predictability_R2", "csv"),
       content  = function(file) {
         r2 <- pred_result()
-        write.csv(data.frame(Node = names(r2), R2 = round(r2, 4)), file, row.names = FALSE)
+        write.csv(data.frame(Label = relabel_nodes(names(r2), node_label_map(rv)), Variable = names(r2), R2 = round(r2, 4)),
+                  file, row.names = FALSE)
       }
     )
   })

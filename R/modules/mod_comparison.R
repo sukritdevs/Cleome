@@ -1950,6 +1950,188 @@ comparisonServer <- function(id, rv) {
       }
     )
 
+    # ── All-Pairs NCT (multi-group / k-group extension) ──────────────────────
+    # NCT() itself only ever compares two networks — this runs it once for
+    # every pair of the k groups defined in Step "Split data by group — all N
+    # groups", then Holm-corrects each test family (global strength, network
+    # structure) ACROSS ALL PAIRS, so a fixed alpha = .05 still controls the
+    # overall false-positive rate instead of being applied C(k,2) separate
+    # times as if each pairwise test were the only one being run.
+    output$multi_nct_ui <- renderUI({
+      mats <- net_matrices_multi(); labels <- group_labels_multi()
+      if (length(mats) < 2) return(div(class = "text-muted p-3", "Run the multi-group comparison first."))
+
+      if (!requireNamespace("NetworkComparisonTest", quietly = TRUE)) {
+        return(div(class = "alert alert-warning",
+                   "Install the ", tags$code("NetworkComparisonTest"),
+                   " package to run pairwise NCTs across groups."))
+      }
+
+      n_pairs <- choose(length(labels), 2)
+
+      tagList(
+        div(class = "alert alert-light border mb-3 small",
+            tags$b("All-Pairs NCT: "), "runs the Network Comparison Test (",
+            tags$a("van Borkulo et al., 2022", href = REFS$van_borkulo_nct[2], target = "_blank"),
+            ") once for every pair of your ", length(labels), " groups (",
+            n_pairs, " pair", if (n_pairs != 1) "s" else "",
+            "), then applies a Holm correction across ALL pairs tested for each of the two ",
+            "test families (global strength invariance, network structure invariance) — controlling the ",
+            "overall false-positive rate the same way as running ", n_pairs,
+            " separate 2-group comparisons and correcting across them by hand, without the manual work."),
+        div(class = "d-flex gap-3 align-items-center mb-2",
+            numericInput(ns("multi_nct_it"), "Permutations per pair:", 1000, min = 100, max = 5000, step = 100),
+            actionButton(ns("run_multi_nct"), "Run All-Pairs NCT",
+                         class = "btn-primary", icon = icon("play"))
+        ),
+        uiOutput(ns("multi_nct_progress_ui")),
+        uiOutput(ns("multi_nct_results_ui"))
+      )
+    })
+
+    # Async (future/promises) — same pattern as mod_stability.R's bootstrap
+    # handlers (FUTURE_PLANS.md: "extending the async pattern app-wide").
+    # This loop runs NetworkComparisonTest::NCT() once per group pair, each
+    # with `it` permutations — for more than a couple of groups this can
+    # take minutes, during which the ENTIRE app used to be unresponsive
+    # (this observer previously ran synchronously with no future() call at
+    # all — the uiOutput("multi_nct_progress_ui") hook below existed in the
+    # UI but had no matching renderUI, i.e. silently rendered nothing, since
+    # there was never an async operation for it to report progress on).
+    # Everything read from reactiveVals (mats/datas/labels/gamma/it/pairs) is
+    # resolved to plain values BEFORE entering future({...}) — future's
+    # worker process cannot see reactive state, only the plain R objects
+    # captured in its closure. All reactiveVal WRITES (multi_nct_res(),
+    # multi_nct_error(), notifications, log_decision()) happen in the
+    # %...>%/%...!% continuations, which run back on the main process, never
+    # inside future({...}) itself.
+    observeEvent(input$run_multi_nct, {
+      mats   <- net_matrices_multi()
+      datas  <- raw_data_multi()
+      labels <- group_labels_multi()
+      req(length(labels) >= 2)
+      gamma <- input$gamma %||% 0.5
+      it    <- input$multi_nct_it %||% 1000
+
+      pairs <- utils::combn(labels, 2, simplify = FALSE)
+
+      multi_nct_running(TRUE)
+      multi_nct_error(NULL)
+      multi_nct_start_time(Sys.time())
+      shinyjs::disable("run_multi_nct")
+      showNotification(
+        sprintf("Running NCT for %d pair(s) — this may take a while.", length(pairs)),
+        id = "multi_nct_msg", duration = NULL, type = "message"
+      )
+
+      future({
+        clean_nct <- function(df) {
+          df <- df[complete.cases(df), , drop = FALSE]
+          df[apply(df, 1, function(r) all(is.finite(r))), , drop = FALSE]
+        }
+        rows <- lapply(pairs, function(pr) {
+          d1 <- clean_nct(datas[[pr[1]]]); d2 <- clean_nct(datas[[pr[2]]])
+          if (nrow(d1) < 10 || nrow(d2) < 10) {
+            stop(sprintf("Pair '%s' vs '%s': fewer than 10 complete cases in one or both groups.", pr[1], pr[2]))
+          }
+          res <- NetworkComparisonTest::NCT(
+            d1, d2, gamma = gamma, it = it, binary.data = FALSE,
+            test.edges = FALSE, progressbar = FALSE
+          )
+          data.frame(
+            Group_1 = pr[1], Group_2 = pr[2],
+            glstrinv_real = res$glstrinv.real, glstrinv_pval = res$glstrinv.pval,
+            nwinv_real    = res$nwinv.real,    nwinv_pval    = res$nwinv.pval,
+            stringsAsFactors = FALSE
+          )
+        })
+        do.call(rbind, rows)
+      }, seed = TRUE) %...>% (function(result) {
+        removeNotification("multi_nct_msg")
+        multi_nct_running(FALSE)
+        multi_nct_start_time(NULL)
+        shinyjs::enable("run_multi_nct")
+
+        summary_df <- build_pairwise_nct_summary(
+          result$Group_1, result$Group_2,
+          result$glstrinv_real, result$glstrinv_pval,
+          result$nwinv_real, result$nwinv_pval
+        )
+        multi_nct_res(summary_df)
+
+        n_sig_gs <- sum(summary_df$Global_Strength_p_Holm < 0.05, na.rm = TRUE)
+        n_sig_ns <- sum(summary_df$Network_Structure_p_Holm < 0.05, na.rm = TRUE)
+        log_decision(
+          rv, step = "Network Comparison", decision = "k-group comparison method",
+          choice = sprintf(
+            "All-pairs Network Comparison Test across %d groups (%d pairs, %d permutations each), Holm-corrected across all pairs within each test family.",
+            length(labels), nrow(summary_df), it
+          ),
+          rationale = sprintf(
+            "Extends NCT (inherently pairwise) to k groups by testing every pair and correcting across the whole family, rather than treating each pairwise test as if it were the only one run. %d/%d pairs significant for global strength, %d/%d for network structure after Holm correction.",
+            n_sig_gs, nrow(summary_df), n_sig_ns, nrow(summary_df)
+          ),
+          citation_keys = c("van_borkulo_nct", "holm_correction")
+        )
+        showNotification("All-pairs NCT complete.", type = "message")
+      }) %...!% (function(e) {
+        removeNotification("multi_nct_msg")
+        multi_nct_running(FALSE)
+        multi_nct_start_time(NULL)
+        shinyjs::enable("run_multi_nct")
+        multi_nct_error(conditionMessage(e))
+        showNotification(paste("All-pairs NCT error:", conditionMessage(e)), type = "error", duration = NULL)
+      })
+      NULL
+    })
+
+    multi_nct_timer <- reactiveTimer(1500)
+
+    output$multi_nct_progress_ui <- renderUI({
+      multi_nct_timer()
+      if (!multi_nct_running()) return(NULL)
+      t_start <- multi_nct_start_time()
+      if (is.null(t_start)) return(NULL)
+      elapsed <- round(as.numeric(difftime(Sys.time(), t_start, units = "secs")))
+      div(
+        class = "alert alert-info d-flex align-items-center gap-2 py-2 mt-2",
+        tags$span(class = "spinner-border spinner-border-sm flex-shrink-0"),
+        div(
+          tags$b("All-pairs NCT running"),
+          tags$span(class = "ms-2 text-muted small", sprintf("%ds elapsed", elapsed)),
+          div(class = "progress mt-1", style = "height:3px;",
+              div(class = "progress-bar progress-bar-striped progress-bar-animated bg-info",
+                  role = "progressbar", style = "width:100%;"))
+        )
+      )
+    })
+
+    output$multi_nct_results_ui <- renderUI({
+      err <- multi_nct_error()
+      if (!is.null(err)) return(div(class = "alert alert-danger mt-2", tags$b("Error: "), err))
+      df <- multi_nct_res()
+      if (is.null(df)) return(NULL)
+
+      tagList(
+        DTOutput(ns("multi_nct_table")),
+        div(class = "mt-2",
+            downloadButton(ns("dl_multi_nct_csv"), "CSV", class = "btn-sm btn-outline-secondary")),
+        div(class = "alert alert-light border small mt-3",
+            "\"_p_Holm\" columns are corrected across ALL pairs shown, separately for each test family — ",
+            "compare these (not the raw \"_p\" columns) against alpha = .05.")
+      )
+    })
+
+    output$multi_nct_table <- renderDT({
+      req(multi_nct_res())
+      datatable(multi_nct_res(), rownames = FALSE, options = list(dom = "t", paging = FALSE))
+    })
+
+    output$dl_multi_nct_csv <- downloadHandler(
+      filename = function() plain_filename("All_Pairs_NCT_Summary", "csv"),
+      content  = function(file) write.csv(multi_nct_res(), file, row.names = FALSE)
+    )
+
     # ── Bridge EI (or other measure) comparison, 2-group ─────────────────────
     output$bridge_compare_ui <- renderUI({
       res <- bridge_compare_res()
@@ -1957,12 +2139,13 @@ comparisonServer <- function(id, rv) {
         return(div(class = "alert alert-warning", "Install the ", tags$code("networktools"), " package to run this comparison."))
       if (is.null(rv$community_membership))
         return(div(class = "text-muted p-3", bsicons::bs_icon("info-circle"),
-                   " Run Step 7 (Communities) first to fix a partition, then enable Bridge Comparison in the Methods panel and re-run."))
+                   " Run Communities first to fix a partition, then enable Bridge Comparison in the Methods panel and re-run."))
       if (is.null(res)) {
         err <- bridge_compare_error()
         if (!is.null(err)) return(err)
         return(div(class = "text-muted p-3",
-                   "Bridge comparison was not run. Enable it in the Methods panel and re-run the comparison."))
+                   "Bridge comparison was not run. Check that \"Bridge centrality comparison…\" is ",
+                   "checked in the Methods panel, then click \"Run Comparison\" again."))
       }
 
       measure_sel <- input$bc_view_measure %||% "Bridge Expected Influence (1-step)"
@@ -1978,7 +2161,7 @@ comparisonServer <- function(id, rv) {
 
         div(class = "alert alert-light border mb-3", style = "font-size:0.85rem;",
             tags$b("How to read: "), "Each row is one node's selected measure, computed relative to the fixed ",
-            "community partition from Step 7 (same partition applied to both groups). ",
+            "community partition from Communities (same partition applied to both groups). ",
             "Points show the bootstrap estimate; bars are 95% bootstrap CIs (percentile method). ",
             tags$b("p (Holm)"), " is a permutation test on the group difference — labels shuffled ",
             format(res$n_perm, big.mark = ","), " times (", res$n_perm_ok, " succeeded), Holm-corrected across ",
