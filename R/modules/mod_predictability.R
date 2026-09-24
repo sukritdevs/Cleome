@@ -86,9 +86,21 @@ predictabilityServer <- function(id, rv) {
             selectInput(ns("pred_type"), "R² display:",
                         choices = c("Ladder plot"          = "bar",
                                     "Overlay on network"    = "overlay")),
+            tags$b("Node ordering:"),
+            selectInput(ns("pred_sort_by"), "Sort by:",
+                        choices = c("R² value"               = "value",
+                                    "Alphabetical"            = "alpha",
+                                    "Original variable order" = "original"),
+                        selected = "value"),
+            radioButtons(ns("pred_sort_dir"), NULL,
+                         choices  = c("Highest at top ↑" = "asc",
+                                      "Lowest at top ↓"  = "desc"),
+                         selected = "asc", inline = TRUE),
+            tags$hr(),
             sliderInput(ns("pred_point_size"), "Point size:", 0.5, 5, 2, 0.5),
             sliderInput(ns("pred_line_width"), "Line width:", 0.2, 2.0, 0.7, 0.1),
             sliderInput(ns("pred_text_size"),  "Text size:", 6, 18, 11, 1),
+            colourInput(ns("pred_line_colour"), "Line colour:", value = "#3498db"),
             tags$hr(),
             actionButton(ns("run_pred"), "Compute Predictability",
                          class = "btn-primary w-100", icon = icon("play"))
@@ -100,7 +112,7 @@ predictabilityServer <- function(id, rv) {
               div(class = "alert alert-info small p-2 mb-2",
                   bsicons::bs_icon("info-circle"),
                   " ", tags$b("Overlay on network:"),
-                  " R² values are stored and used in Step 4 to size nodes
+                  " R² values are stored and used in Visualise to size nodes
                     proportionally (select ‘Size nodes by: Predictability R²’).
                     High R² nodes are strongly predicted by their neighbours.")
             ),
@@ -110,33 +122,9 @@ predictabilityServer <- function(id, rv) {
               downloadButton(ns("dl_pred_png"), "PNG", class = "btn-sm btn-outline-secondary"),
               downloadButton(ns("dl_pred_csv"), "CSV", class = "btn-sm btn-outline-secondary")
             ),
-            card(
-              class = "mt-3 border-0 bg-light",
-              card_body(
-                class = "small p-3",
-                tags$p(
-                  tags$b("What R² means here: "),
-                  "For each variable, R² tells you how well its value can be
-                   predicted from all other variables in the network. R² = 0.60 means
-                   the other variables explain 60% of this variable's variation."
-                ),
-                tags$p(
-                  "Introduced by ",
-                  tags$a("Haslbeck & Fried (2017)",
-                         href = "https://doi.org/10.1371/journal.pone.0172915", target = "_blank"),
-                  ": mean network R² > 0.30 indicates a well-connected network where symptoms
-                   are mutually predictive; < 0.10 suggests sparse connections or measurement issues."
-                ),
-                div(class = "alert alert-warning py-2 mb-0",
-                    bsicons::bs_icon("exclamation-triangle"),
-                    " High R² ≠ correct model. It means the node is strongly connected
-                      to others. R² is in-sample and not comparable across studies.")
-              )
-            )
+            uiOutput(ns("pred_interpret"))
           )
-        ),
-        next_step_card("Network Comparison", "comparison",
-                       "Compare two network structures using the Network Comparison Test.")
+        )
       )
     })
 
@@ -211,22 +199,49 @@ predictabilityServer <- function(id, rv) {
     output$pred_summary <- renderUI({
       r2 <- pred_result()
       if (is.null(r2)) return(if (!is.null(rv$network_object)) skeleton_card(3, 28) else NULL)
+      lbl <- relabel_named_vector(r2, node_label_map(rv))
       layout_columns(
         col_widths = c(4, 4, 4),
-        value_box("Mean R²",    round(mean(r2, na.rm = TRUE), 3), theme = "info"),
-        value_box("Highest R²", paste0(names(which.max(r2)), ": ", round(max(r2, na.rm = TRUE), 3)), theme = "success"),
-        value_box("Lowest R²",  paste0(names(which.min(r2)), ": ", round(min(r2, na.rm = TRUE), 3)), theme = "secondary")
+        value_box("Mean R²",    round(mean(lbl, na.rm = TRUE), 3), theme = "info"),
+        value_box("Highest R²", paste0(names(which.max(lbl)), ": ", round(max(lbl, na.rm = TRUE), 3)), theme = "success"),
+        value_box("Lowest R²",  paste0(names(which.min(lbl)), ": ", round(min(lbl, na.rm = TRUE), 3)), theme = "secondary")
+      )
+    })
+
+    output$pred_interpret <- renderUI({
+      r2 <- pred_result()
+      map <- node_label_map(rv)
+      example <- if (!is.null(r2) && length(r2) > 0) {
+        lbl <- relabel_named_vector(r2, map)
+        sprintf("Mean node predictability was %.2f, meaning that on average %.0f%% of the variance of each node was explained by its neighbouring nodes. Predictability was highest for %s (%.2f) and lowest for %s (%.2f).",
+                mean(lbl, na.rm = TRUE), 100 * mean(lbl, na.rm = TRUE),
+                names(which.max(lbl)), max(lbl, na.rm = TRUE), names(which.min(lbl)), min(lbl, na.rm = TRUE))
+      } else NULL
+      interpret_note(
+        interpret = list(
+          tags$p("For each node, R\u00b2 is the proportion of its variance explained by all the nodes it is connected to. R\u00b2 = 0.30 means its neighbours account for 30% of its variation; the rest is due to factors outside the network (measurement error, unmeasured causes). ",
+                 "It shows how self-contained or externally driven each node is, and how much the network could in principle influence it (Haslbeck & Fried, 2017)."),
+          tags$p("Report it as a companion to centrality, not a replacement. It is an in-sample statistic, so it says nothing about causal direction and should not be compared across studies with different variables or estimation methods. For binary or categorical nodes the accuracy-based measure is shown instead of R\u00b2 (Haslbeck & Waldorp, 2018).")
+        ),
+        report = if (!is.null(example)) tagList(example, tags$div(class = "small text-muted mt-1", "(Filled in from your results; edit before use.)")) else
+          "Mean node predictability was 0.26, meaning that on average 26% of the variance of each node was explained by its neighbours (cf. McNally et al., 2017); predictability was highest for node A (0.36).",
+        ref_keys = c("haslbeck_predictability", "haslbeck_pred_method", "mcnally_ocd_depression_bayesian")
       )
     })
 
     draw_pred_plot <- function() {
       r2 <- pred_result()
       req(r2)
+      map <- node_label_map(rv)
       build_predictability_ladder(
-        r2,
+        relabel_named_vector(r2, map),
         text_size   = input$pred_text_size  %||% 11,
         point_size  = input$pred_point_size %||% 2,
-        line_width  = input$pred_line_width %||% 0.7
+        line_width  = input$pred_line_width %||% 0.7,
+        line_colour = input$pred_line_colour %||% "#3498db",
+        sort_by     = input$pred_sort_by  %||% "value",
+        sort_dir    = input$pred_sort_dir %||% "asc",
+        node_order  = if (is.null(map)) rv$node_names else unname(map)
       )
     }
 

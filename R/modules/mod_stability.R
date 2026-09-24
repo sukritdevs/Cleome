@@ -184,7 +184,9 @@ stabilityServer <- function(id, rv) {
             sidebar = sidebar(
               width = 260,
               sliderInput(ns("n_boots_acc"), "Bootstrap samples (B):",
-                          500, 2000, 1000, 100),
+                          min = if (is_mgm) 100 else 500, max = boot_max,
+                          value = boot_default, step = 100),
+              mgm_speed_note,
               uiOutput(ns("time_est_acc")),
               actionButton(ns("run_accuracy"), "Run Edge Bootstrap",
                            class = "btn-primary w-100", icon = icon("play")),
@@ -223,31 +225,7 @@ stabilityServer <- function(id, rv) {
                 downloadButton(ns("dl_ci_png"),  "PNG",  class = "btn-sm btn-outline-secondary"),
                 downloadButton(ns("dl_ci_csv"),  "CSV",  class = "btn-sm btn-outline-secondary")
               ),
-              card(
-                class = "mt-3 border-0 bg-light",
-                card_body(
-                  class = "small p-3",
-                  tags$p(
-                    tags$b("What this plot shows: "),
-                    "Each row is one network edge. The horizontal bar is the 95% confidence interval
-                     across ", tags$b("B bootstrap samples"), " — the range of edge weights seen when
-                     your data are randomly resampled. Narrow bars = reliable estimate;
-                     wide bars = high uncertainty."
-                  ),
-                  tags$p(
-                    tags$b("Green dots"), " = CI excludes zero (edge is reliably non-zero). ",
-                    tags$b("Grey dots"), " = CI includes zero (edge may not be distinguishable from zero)."
-                  ),
-                  tags$p(
-                    tags$b("Mean CI Width"), " (shown above): values < 0.2 indicate good precision;
-                     0.2–0.4 = moderate uncertainty; > 0.4 = high uncertainty — note in manuscript. ",
-                    tags$a("Epskamp et al. (2018)",
-                           href = "https://doi.org/10.3758/s13428-017-0862-1",
-                           target = "_blank"),
-                    " recommend reporting mean CI width alongside network figures."
-                  )
-                )
-              )
+                uiOutput(ns("acc_interpret"))
             )
           )
         ),
@@ -313,7 +291,9 @@ stabilityServer <- function(id, rv) {
             sidebar = sidebar(
               width = 260,
               sliderInput(ns("n_boots_stab"), "Bootstrap samples (B):",
-                          500, 2000, 1000, 100),
+                          min = if (is_mgm) 100 else 500, max = boot_max,
+                          value = boot_default, step = 100),
+              mgm_speed_note,
               uiOutput(ns("time_est_stab")),
               checkboxGroupInput(
                 ns("stab_measures"),
@@ -354,33 +334,7 @@ stabilityServer <- function(id, rv) {
                 downloadButton(ns("dl_stab_png"), "PNG",  class = "btn-sm btn-outline-secondary"),
                 downloadButton(ns("dl_stab_csv"), "CSV",  class = "btn-sm btn-outline-secondary")
               ),
-              card(
-                class = "mt-3 border-0 bg-light",
-                card_body(
-                  class = "small p-3",
-                  tags$p(
-                    tags$b("What this checks: "),
-                    "Drops an increasing proportion of participants (10%, 20%, … 80%), re-estimates
-                     the network each time, and measures whether centrality rankings remain stable.
-                     The ", tags$b("CS-coefficient"), " (Correlation Stability coefficient) is the
-                     largest proportion of cases that can be dropped while keeping average
-                     rank-order correlation ≥ 0.70. Higher CS = more stable."
-                  ),
-                  tags$p(class = "mb-1", tags$b("CS thresholds (", tags$a("Epskamp et al., 2018",
-                    href = "https://doi.org/10.3758/s13428-017-0862-1", target = "_blank"), "):"),
-                  ),
-                  tags$ul(class = "mb-2",
-                    tags$li(tags$b("CS ≥ 0.50"), " — Excellent: centrality can be interpreted"),
-                    tags$li(tags$b("CS 0.25–0.50"), " — Adequate: interpret cautiously, note limitation"),
-                    tags$li(tags$b("CS < 0.25"), " — Poor: do NOT interpret centrality rankings")
-                  ),
-                  div(class = "alert alert-warning py-2 mb-0 small",
-                      bsicons::bs_icon("exclamation-triangle"),
-                      " CS < 0.25 means your sample is too small or your network too variable
-                        to report stable centrality rankings. This finding itself should be
-                        reported as a limitation.")
-                )
-              )
+                uiOutput(ns("cs_interpret"))
             )
           )
         ),
@@ -566,6 +520,42 @@ stabilityServer <- function(id, rv) {
         div(class = "alert alert-success small mt-2 p-2",
             icon("check"), " Bootstrap complete (B = ", input$n_boots_acc, ")")
       }
+    })
+
+    output$acc_interpret <- renderUI({
+      acc <- stability_accuracy_stats(boot_accuracy())
+      txt <- stability_results_text(acc, NULL, NULL)
+      interpret_note(
+        interpret = list(
+          tags$p("Each row is one edge; the bar spans the 95% bootstrapped confidence interval of its weight when the data are resampled. ",
+                 tags$b("Narrow intervals"), " mean a precisely estimated edge, ", tags$b("wide intervals"), " a poorly estimated one."),
+          tags$p("For regularised networks, judge precision by the ", tags$b("width"), " of the intervals (summarised as their mean and range) rather than by whether an interval includes zero, because regularisation pulls weak edges to exactly zero (Burger et al., 2023). ",
+                 "There is no formal cut-off for an acceptable mean width; compare it with the size of your edges, and be cautious ranking edges whose intervals overlap widely.")
+        ),
+        report = if (!is.null(txt$acc)) tagList(txt$acc, tags$div(class = "small text-muted mt-1", "(Filled in from your bootstrap results; edit before use.)")) else
+          "Edge-weight accuracy was assessed with B = 1,000 non-parametric bootstraps; the mean width of the 95% confidence intervals was X (range a\u2013b) (Epskamp, Borsboom, & Fried, 2018).",
+        ref_keys = c("epskamp_bootnet", "burger_reporting_standards")
+      )
+    })
+
+    output$cs_interpret <- renderUI({
+      cs <- rv$cs_coefficients
+      txt <- stability_results_text(NULL, cs, NULL)
+      interpret_note(
+        interpret = list(
+          tags$p("The bootstrap repeatedly drops a growing share of participants (10% to 80%), re-estimates the network, and checks whether the centrality ordering still agrees with the full-sample ordering. The ",
+                 tags$b("CS-coefficient"), " is the largest share of participants that can be dropped while the average correlation with the original ordering stays at or above 0.70."),
+          tags$ul(
+            tags$li(tags$b("CS \u2265 0.50"), ": good stability, centrality rankings can be interpreted."),
+            tags$li(tags$b("CS 0.25\u20130.49"), ": adequate, interpret cautiously and note it as a limitation."),
+            tags$li(tags$b("CS < 0.25"), ": do not interpret the centrality ranking; report the low stability itself as a finding.")
+          ),
+          tags$p("Report a CS-coefficient for every centrality measure you interpret (Epskamp, Borsboom, & Fried, 2018; Burger et al., 2023).")
+        ),
+        report = if (!is.null(txt$cs)) tagList(txt$cs, tags$div(class = "small text-muted mt-1", "(Filled in from your bootstrap results; edit before use.)")) else
+          "Centrality stability was good for strength (CS = 0.75) and expected influence (CS = 0.75), exceeding the recommended minimum of 0.25 and preferred value of 0.50 (Epskamp, Borsboom, & Fried, 2018).",
+        ref_keys = c("epskamp_bootnet", "burger_reporting_standards", "bringmann_centrality")
+      )
     })
 
     output$accuracy_summary <- renderUI({

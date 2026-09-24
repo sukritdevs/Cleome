@@ -136,6 +136,24 @@ EXPORT_TABLE_SPECS <- list(
       if (!is.na(cc$lo) && !is.na(cc$hi)) out$CI_width <- abs(out[[cc$hi]] - out[[cc$lo]])
       out[, vapply(out, function(x) is.numeric(x) || is.character(x) || is.factor(x), logical(1)), drop = FALSE]
     }),
+  edge_accuracy_summary = list(
+    label = "Edge accuracy summary (mean and range of CI width)", group = "Stability", needs = "Run the edge bootstrap on the Stability page first.",
+    description = "The publication table of bootstrap settings and the mean and range of the 95% CI widths.",
+    available = function(rv) !is.null(rv$boot_accuracy),
+    build = function(rv) {
+      a <- stability_accuracy_stats(rv$boot_accuracy); if (is.null(a)) return(NULL)
+      data.frame(Statistic = c("Bootstrap samples (B)", "Non-zero edges", "Possible edges", "Mean 95% CI width", "Minimum CI width", "Maximum CI width"),
+                 Value = c(a$B, a$n_nonzero, a$n_edges, round(a$mean_width, 4), round(a$min_width, 4), round(a$max_width, 4)), stringsAsFactors = FALSE)
+    }),
+  cs_coefficients = list(
+    label = "Centrality stability (CS-coefficients)", group = "Stability", needs = "Run the case-dropping bootstrap on the Stability page first.",
+    description = "The correlation-stability coefficient for each centrality measure.",
+    available = function(rv) !is.null(rv$cs_coefficients),
+    build = function(rv) {
+      cs <- rv$cs_coefficients
+      data.frame(Measure = .pretty_measure(names(cs)), CS = round(as.numeric(unlist(cs)), 3),
+                 Interpretation = vapply(unlist(cs), function(x) sub(" —.*$", "", cs_interpretation(x)), ""), stringsAsFactors = FALSE)
+    }),
   dag_edges = list(
     label = "DAG edge list", group = "Directed graph", needs = "Estimate a DAG first.",
     description = "Every arrow of the directed graph, with arc strength and direction probability for bootstrap fits.",

@@ -2135,6 +2135,18 @@ importServer <- function(id, rv) {
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
+# TRUE for columns that look like row identifiers (id / subject / participant
+# columns, or a plain 1..n running index) and so should not enter a network.
+looks_like_id_column <- function(name, col) {
+  if (grepl("^(id|subj(ect)?|participant|pid|case|respondent|row|index|timestamp|date)(_?(id|no|num|number))?$",
+            name, ignore.case = TRUE)) return(TRUE)
+  if (is.numeric(col)) {
+    x <- col[!is.na(col)]
+    if (length(x) > 5 && !anyDuplicated(x) && all(x == round(x)) && all(diff(x) == 1)) return(TRUE)
+  }
+  FALSE
+}
+
 auto_detect_types <- function(df) {
   manifest <- list()
   for (v in colnames(df)) {
@@ -2144,7 +2156,10 @@ auto_detect_types <- function(df) {
                else if (is.numeric(col) && n_uniq <= 2) "binary"
                else if (is.numeric(col))           "ordinal"
                else                                 "categorical"
-    manifest[[v]] <- list(type = type, label = v, include = FALSE,
+    # Numeric, non-identifier columns are included by default so a freshly
+    # loaded dataset is immediately analysable; users can untick anything.
+    manifest[[v]] <- list(type = type, label = v,
+                          include = is.numeric(col) && n_uniq > 1 && !looks_like_id_column(v, col),
                           n_unique = n_uniq, group = "")
   }
   manifest

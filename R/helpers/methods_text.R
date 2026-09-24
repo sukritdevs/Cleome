@@ -136,6 +136,22 @@ methods_sections <- function(rv) {
   # ── Accuracy and stability ──────────────────────────────────────────────────
   b_acc  <- tryCatch(length(rv$boot_accuracy$boots), error = function(e) 0L)
   b_stab <- tryCatch(length(rv$boot_stability$boots), error = function(e) 0L)
+  if (b_acc > 0 || b_stab > 0) {
+    parts <- character()
+    if (b_acc > 0) {
+      st <- tryCatch(stability_accuracy_stats(rv$boot_accuracy), error = function(e) NULL)
+      parts <- c(parts, sprintf("Edge-weight accuracy was assessed with non-parametric case bootstrapping (B = %s), summarised by the mean and range of the width of the 95%% bootstrapped confidence intervals%s (Epskamp, Borsboom, & Fried, 2018; Burger et al., 2023).",
+                                .mt_int(b_acc), if (!is.null(st)) sprintf(" (mean = %.3f, range %.3f–%.3f)", st$mean_width, st$min_width, st$max_width) else ""))
+    }
+    if (b_stab > 0) {
+      cs <- rv$cs_coefficients
+      cs_txt <- if (!is.null(cs) && length(cs) > 0)
+        sprintf(" The CS-coefficients were %s.", .mt_list(sprintf("%.2f for %s", unlist(cs), tolower(.pretty_measure(names(cs)))))) else ""
+      parts <- c(parts, sprintf("Centrality stability was assessed with case-dropping subset bootstrapping (B = %s); the correlation-stability (CS) coefficient is the largest proportion of cases that can be dropped while the correlation between the original and subset centrality orderings stays at or above .70, with values of at least .25 required and .50 preferred.%s",
+                                .mt_int(b_stab), cs_txt))
+    }
+    add("Accuracy and stability", paste(parts, collapse = " "), c("epskamp_bootnet", "burger_reporting_standards"))
+  }
 
   # ── Comparison ──────────────────────────────────────────────────────────────
   cmp <- ap$comparison
