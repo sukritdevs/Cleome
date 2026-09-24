@@ -84,9 +84,9 @@ draw_ci_plot <- function(b, show_only_nonzero = TRUE, text_size = 10,
 
   if (!is.na(cc$lo) && !is.na(cc$hi)) {
     if (isTRUE(show_ci))
-      p <- p + geom_errorbarh(
+      p <- p + geom_errorbar(
         aes(xmin = .data[[cc$lo]], xmax = .data[[cc$hi]]),
-        height = 0.3, color = "#2c3e50", linewidth = 0.5
+        orientation = "y", width = 0.3, color = "#2c3e50", linewidth = 0.5
       )
     if (isTRUE(show_point))
       p <- p +
@@ -122,7 +122,7 @@ stabilityUI <- function(id) {
   ns <- NS(id)
 
   tagList(
-    h4("Step 5 — Stability and Accuracy", class = "mb-3"),
+    page_header("stability"),
 
     uiOutput(ns("no_network_msg")),
     uiOutput(ns("stability_content"))
@@ -138,7 +138,7 @@ stabilityServer <- function(id, rv) {
     output$no_network_msg <- renderUI({
       if (is.null(rv$network_object))
         div(class = "alert alert-info", icon("info-circle"),
-            " Estimate a network in Step 3 first.")
+            " Estimate a network in Estimate first.")
     })
 
     output$stability_content <- renderUI({
@@ -158,6 +158,18 @@ stabilityServer <- function(id, rv) {
       # independent uiOutput (stale_banner, below) so this structural
       # renderUI stays stable across bootstrap runs.
       req(rv$network_object)
+
+      # MGM bootstraps re-fit a nodewise regularised regression for every
+      # variable on every resample — far slower than a single glasso — so
+      # start MGM users at a lower default B and tell them why.
+      is_mgm      <- isTRUE((rv$network_method %||% "") == "mgm")
+      boot_default <- if (is_mgm) 200 else 1000
+      boot_max     <- if (is_mgm) 1000 else 2000
+      mgm_speed_note <- if (is_mgm) div(
+        class = "small text-warning mt-1",
+        bsicons::bs_icon("hourglass-split"),
+        " MGM bootstraps re-fit a regularised regression per node per resample and are substantially slower than GGM methods — start with fewer samples and increase once you know the runtime."
+      ) else NULL
 
       tagList(
         uiOutput(ns("stale_banner")),
@@ -378,12 +390,10 @@ stabilityServer <- function(id, rv) {
           "Stability Dashboard",
           icon = bsicons::bs_icon("speedometer2"),
           uiOutput(ns("summary_dashboard")),
-          downloadButton(ns("dl_stability_report"), "Download Stability Report (HTML)",
+          downloadButton(ns("dl_stability_report"), "Download publication-ready report (HTML)",
                          class = "btn-primary mt-3")
         )
-      ),  # end navset_card_tab
-      next_step_card("Centrality Analysis", "centrality",
-                     "Run centrality measures (Strength, Expected Influence) on your network.")
+      )  # end navset_card_tab
       )  # end tagList
     })
 
@@ -595,7 +605,7 @@ stabilityServer <- function(id, rv) {
 
     output$dl_ci_png <- downloadHandler(
       filename = function() fig_filename(rv, "edge_accuracy", "Edge_Accuracy_CI", "png"),
-      content  = function(file) {
+      content  = safe_download(function(file) {
         b <- boot_accuracy()
         req(b)
         # Use the SAME text size the user has live on screen (was previously
@@ -611,11 +621,11 @@ stabilityServer <- function(id, rv) {
           show_ci           = isTRUE(input$show_ci_bars    %||% TRUE)
         )
         grDevices::dev.off()
-      }
+      }, "Edge accuracy figure")
     )
     output$dl_ci_csv <- downloadHandler(
       filename = function() table_filename(rv, "edge_accuracy", "Edge_Accuracy_CI", "csv"),
-      content  = function(file) write.csv(summary(boot_accuracy()), file, row.names = FALSE)
+      content  = safe_download(function(file) write.csv(summary(boot_accuracy()), file, row.names = FALSE), "Edge accuracy table")
     )
 
     # ── Edge difference tests ─────────────────────────────────────────────────
@@ -685,7 +695,7 @@ stabilityServer <- function(id, rv) {
 
     output$dl_diff_png <- downloadHandler(
       filename = function() fig_filename(rv, "edge_difference", "Edge_Difference_Test", "png"),
-      content  = function(file) {
+      content  = safe_download(function(file) {
         b <- boot_accuracy(); req(b)
         grDevices::png(file, width = 12, height = 11, units = "in", res = 300)
         # Same bug the live plot had — plot(b, plot="difference", ...)
@@ -700,7 +710,7 @@ stabilityServer <- function(id, rv) {
         )
         if (!is.null(result) && inherits(result, "ggplot")) print(result)
         grDevices::dev.off()
-      }
+      }, "Edge difference figure")
     )
 
     # ── Case-dropping progress timer ─────────────────────────────────────────
@@ -738,6 +748,14 @@ stabilityServer <- function(id, rv) {
       n_boots    <- input$n_boots_stab
       n_cores    <- rv$n_cores %||% 1L
       stab_stats <- input$stab_measures
+
+      # Same pre-flight check as the Edge Accuracy tab's identical guard
+      # above — see its comment for why. MGM is a bootnetResult now, so only
+      # Ising and BGGM remain unsupported.
+      if (isTRUE((rv$network_method %||% "") %in% c("ising", "bggm"))) {
+        stab_error_diag(diagnose_bootstrap_failure(net_obj, NULL, method = rv$network_method))
+        return(invisible(NULL))
+      }
 
       shinyjs::disable("run_stability")
       stab_running(TRUE)
@@ -790,7 +808,7 @@ stabilityServer <- function(id, rv) {
         stab_running(FALSE)
         stab_start_time(NULL)
         shinyjs::enable("run_stability")
-        stab_error_diag(diagnose_bootstrap_failure(net_obj, conditionMessage(e)))
+        stab_error_diag(diagnose_bootstrap_failure(net_obj, conditionMessage(e), method = rv$network_method))
         showNotification(paste("Stability bootstrap error:", conditionMessage(e)), type = "error", duration = NULL)
       })
       NULL
@@ -856,7 +874,7 @@ stabilityServer <- function(id, rv) {
 
     output$dl_stab_png <- downloadHandler(
       filename = function() fig_filename(rv, "stability", "Centrality_Stability", "png"),
-      content  = function(file) {
+      content  = safe_download(function(file) {
         req(boot_stability())
         measures <- input$stab_measures
         color_map <- c(
@@ -878,15 +896,15 @@ stabilityServer <- function(id, rv) {
           plot.new(); text(0.5, 0.5, "Stability plot failed.", cex = 1.2)
         })
         grDevices::dev.off()
-      }
+      }, "Stability figure")
     )
     output$dl_stab_csv <- downloadHandler(
       filename = function() table_filename(rv, "stability", "Centrality_Stability_CS_Coefficients", "csv"),
-      content  = function(file) {
+      content  = safe_download(function(file) {
         cs <- rv$cs_coefficients
         if (!is.null(cs))
           write.csv(data.frame(Measure = names(cs), CS = unlist(cs)), file, row.names = FALSE)
-      }
+      }, "Stability table")
     )
 
     # ── Summary dashboard ─────────────────────────────────────────────────────
