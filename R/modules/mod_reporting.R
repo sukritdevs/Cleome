@@ -72,16 +72,19 @@ methods_estimation_sentence <- function(rv) {
 #' decision log (what the user actually did/chose) exactly as apa_export.R
 #' already does, and is silently omitted (not shown as an empty sentence)
 #' when that step hasn't been run yet.
-methods_paragraph_text <- function(rv) {
-  p      <- rv$estimation_params %||% list()
-  n      <- p$n %||% "?"
-  pvar   <- p$p %||% "?"
-  r_ver  <- paste(R.version$major, R.version$minor, sep = ".")
-  qg_ver <- tryCatch(as.character(packageVersion("qgraph")), error = function(e) "?")
-  bn_ver <- tryCatch(as.character(packageVersion("bootnet")), error = function(e) "?")
-
-  est_sent <- methods_estimation_sentence(rv)
-
+#' Extracted from methods_paragraph_text() so BOTH the plain-text (.txt
+#' download) version AND the on-screen HTML draft (output$methods_text_ui
+#' below) read the same underlying sentences instead of maintaining two
+#' independently hand-written copies. Before this refactor, the on-screen
+#' draft silently omitted the missing-data/centrality/community/bridge/NCT
+#' sentences entirely (it only ever rendered the estimation-method and
+#' bootstrap sentences), so the paragraph a researcher actually read and
+#' copied out of the app was measurably less complete than the one they'd
+#' get from the ".txt" download or the Word export — exactly the kind of
+#' drift this project's "single source of truth" pattern exists to prevent.
+#' Returns a named list of plain-text sentence fragments (each already
+#' leading with its own space, or NULL if that step hasn't been run yet).
+methods_extra_sentences <- function(rv) {
   # Centrality measure scaling (raw / z-standardised / both) — Burger et al.
   # (2023) specifically flag failing to report whether centrality indices
   # were standardised, and recommend reporting raw Expected Influence
@@ -125,64 +128,45 @@ methods_paragraph_text <- function(rv) {
                             rv$mice_m %||% "?")
     )
     miss_labels[[rv$missing_method %||% "pairwise"]] %||%
-      "Missing data were handled using the method selected in Step 1."
+      "Missing data were handled using the method selected in Import."
   }
 
-  # Bootstrap accuracy / stability — read the ACTUAL resample count from the
-  # bootnet object itself (length(boots)) rather than assuming a fixed B, so
-  # this sentence never drifts out of sync with what was actually run; per
-  # Burger et al. (2023), the exact B used must be reported, not a generic
-  # "bootstrapping was performed."
-  boot_sent <- if (!is.null(rv$boot_accuracy)) {
-    b_acc <- rv$boot_accuracy
-    n_boot_acc <- tryCatch(length(b_acc$boots), error = function(e) NA_integer_)
-    acc_txt <- sprintf(
-      "Edge weight accuracy was assessed using non-parametric case bootstrapping (B = %s; Epskamp et al., 2018).",
-      if (!is.na(n_boot_acc)) n_boot_acc else "not recorded"
-    )
-
-    cs <- rv$cs_coefficients
-    cs_txt <- if (!is.null(cs) && length(cs) > 0) {
-      cs_parts <- sprintf("%s (CS = %.2f, %s)", names(cs), unlist(cs),
-                           ifelse(unlist(cs) >= 0.50, "excellent stability",
-                                  ifelse(unlist(cs) >= 0.25, "adequate stability", "below the 0.25 threshold — rankings not interpreted")))
-      sprintf(
-        " Centrality stability was evaluated using case-dropping subset bootstrapping (Epskamp et al., 2018). The correlation-stability (CS) coefficient — the maximum proportion of cases that can be dropped while maintaining a Spearman correlation of >= .70 with the full-sample centrality ordering — was: %s.",
-        paste(cs_parts, collapse = "; ")
-      )
-    } else {
-      " Centrality stability (CS-coefficients) had not yet been assessed at the time this paragraph was generated; Burger et al. (2023) recommend reporting CS-coefficients for every centrality measure discussed in the Results."
-    }
-
-    paste0(acc_txt, cs_txt)
-  } else {
-    " Edge weight accuracy and centrality stability had not yet been assessed at the time this paragraph was generated — Burger et al. (2023) recommend both be reported alongside any centrality results."
-  }
-
-  pkg_sent <- paste0(
-    "All analyses were conducted in R (v", r_ver, "; R Core Team, 2024) using the ",
-    "qgraph (v", qg_ver, "; Epskamp et al., 2012) and bootnet (v", bn_ver, "; Epskamp et al., 2018) ",
-    "packages, implemented via Cleome, a network analysis tool."
+  list(
+    missing_data = miss_sent,
+    centrality   = centrality_sent,
+    community    = community_sent,
+    bridge       = bridge_sent,
+    nct          = nct_sent
   )
+}
 
-  refs <- paste(
-    "\nREFERENCES",
-    "Epskamp, S., Borsboom, D., & Fried, E. I. (2018). Estimating psychological networks and their accuracy: A tutorial paper. Behavior Research Methods, 50(1), 195-212. https://doi.org/10.3758/s13428-017-0862-1",
-    "Epskamp, S., Cramer, A. O. J., Waldorp, L. J., Schmittmann, V. D., & Borsboom, D. (2012). qgraph: Network visualizations of relationships in psychometric data. Journal of Statistical Software, 48(4), 1-18. https://doi.org/10.18637/jss.v048.i04",
-    "Epskamp, S., & Fried, E. I. (2018). A tutorial on regularized partial correlation networks. Psychological Methods, 23(4), 617-634. https://doi.org/10.1080/00273171.2018.1454823",
-    "Foygel, R., & Drton, M. (2010). Extended Bayesian information criteria for Gaussian graphical models. Advances in Neural Information Processing Systems, 23. https://proceedings.neurips.cc/paper/2010/hash/072b030ba126b2f4b2374f342be9ed44-Abstract.html",
-    "Friedman, J., Hastie, T., & Tibshirani, R. (2008). Sparse inverse covariance estimation with the graphical lasso. Biostatistics, 9(3), 432-441. https://doi.org/10.1093/biostatistics/kxm045",
-    sep = "\n"
-  )
+# methods_paragraph_text() and methods_sections() live in R/helpers/methods_text.R
 
-  paste0(
-    "Psychological network analysis was employed to examine the structure of associations among ",
-    pvar, " variables (N = ", n, "). ", miss_sent, " ", est_sent, " ",
-    boot_sent,
-    centrality_sent %||% "", community_sent %||% "", bridge_sent %||% "", nct_sent %||% "",
-    " ",
-    pkg_sent,
-    refs
+# build_full_report_html() lives in R/helpers/full_report.R (the PDF export renders the same HTML)
+
+#' Write a minimal, genuinely openable one-page PDF explaining a failure,
+#' using only base-R grDevices (always available — no extra package needed,
+#' unlike the PDF export feature itself). Used as the fallback content for
+#' output$dl_full_report_pdf so a pagedown/Chrome failure still produces a
+#' file the downloadHandler can send and the user can open, following the
+#' same "still write something to `file`" convention used by the Word and
+#' HTML report handlers elsewhere in this file (a downloadHandler that sends
+#' no file at all typically shows up to the user as an unexplained "failed -
+#' no file" browser error, which is worse than a one-page PDF that just says
+#' what went wrong).
+.write_pdf_fallback_message <- function(file, msg) {
+  grDevices::pdf(file, width = 8.5, height = 11)
+  on.exit(grDevices::dev.off(), add = TRUE)
+  graphics::plot.new()
+  raw_lines <- unlist(strsplit(msg, "\n"))
+  wrapped <- unlist(lapply(raw_lines, function(l) {
+    if (nchar(l) == 0) "" else strwrap(l, width = 80)
+  }))
+  n <- max(length(wrapped), 1)
+  graphics::text(
+    x = 0.02,
+    y = seq(0.95, by = -min(0.06, 0.9 / n), length.out = length(wrapped)),
+    labels = wrapped, adj = c(0, 1), cex = 0.9
   )
 }
 

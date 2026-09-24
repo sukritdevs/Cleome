@@ -279,7 +279,7 @@ communitiesServer <- function(id, rv) {
     observeEvent(input$import_group_defs, {
       gd <- rv$group_defs
       if (is.null(gd) || length(gd) == 0) {
-        showNotification("No variable groups defined in Step 1.", type = "warning"); return()
+        showNotification("No variable groups defined in Import.", type = "warning"); return()
       }
       new_defs <- lapply(gd, function(g) list(name = g$name, color = g$color))
       comm_defs(new_defs)
@@ -293,6 +293,7 @@ communitiesServer <- function(id, rv) {
           if (nchar(grp) > 0 && grp %in% group_names) grp else ""
         }), nodes)
         rv$manual_communities <- auto_assign
+        bump_assign()
         n_assigned <- sum(sapply(auto_assign, nchar) > 0)
         showNotification(
           paste0("Imported ", length(new_defs), " communities; auto-assigned ",

@@ -663,7 +663,7 @@ estimationServer <- function(id, rv) {
           log_decision(
             rv, step = "Network Estimation", decision = "Estimation method",
             choice = paste0(method_label, if (use_pooling && !is.null(rv$mi_pooled_sd)) " — pooled across imputed datasets (Rubin's Rule 1)" else ""),
-            rationale = "Method chosen based on variable measurement level and missing-data strategy from Step 1.",
+            rationale = "Method chosen based on variable measurement level and missing-data strategy from Import.",
             citation_keys = method_citations,
             warning = if (input$method == "ebicglasso")
               "EBICglasso can produce false positives at low N and shrinks edge weight magnitudes; bootstrap stability analysis is recommended before interpretation."

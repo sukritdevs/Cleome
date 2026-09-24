@@ -41,7 +41,40 @@ pkgs_cran <- c(
   # Normality tests (Anderson-Darling, Lilliefors/KS)
   "nortest",
   # Async / parallel bootstrap
-  "future", "promises"
+  "future", "promises",
+  # Simulation-based sample-size / power analysis (Power Check tab); normal
+  # CRAN package. The app runs fine without it — that tab just falls back to
+  # the quick N:p ratio heuristic and shows install instructions.
+  "powerly",
+  # Relative importance (LMG) decomposition, used internally by
+  # bootnet::estimateNetwork(default = "relimp") for the Relative Importance
+  # Network tab. The app runs fine without it — that tab shows install
+  # instructions instead of the "Fit" button.
+  "relaimpo",
+  # PDF export of the Full Analysis Report (Step 11), via
+  # pagedown::chrome_print(), which drives a locally installed Chrome/Edge/
+  # Chromium browser through the Chrome DevTools Protocol to print the same
+  # HTML report to PDF. Deliberately NOT using rmarkdown's LaTeX-based PDF
+  # output (would need a full TinyTeX/LaTeX install — much heavier and more
+  # failure-prone to provision on a non-technical user's machine than "a
+  # browser is already installed," which is true almost universally). The
+  # 'pagedown' package itself is small and installs from CRAN with no
+  # compilation; the ONLY runtime requirement is that Chrome, Edge, or
+  # Chromium is present on the machine running the app — if it isn't, the
+  # PDF button shows a clear error and points the user at the always-working
+  # HTML report (printable to PDF from any browser's own Print dialog) as a
+  # fallback that needs no extra software at all.
+  "pagedown",
+  # End-to-end UI test runner (tests/testthat/test-shinytest2-workflow.R),
+  # via shinytest2::AppDriver driving a headless Chrome/Chromium through
+  # chromote. Installed unconditionally (not left as a dev-only Suggests::
+  # extra) so `Rscript tests/testthat.R` exercises the real browser-driven
+  # workflow tests on any machine that ran this script, instead of silently
+  # skipping them. It still needs a Chrome/Edge/Chromium binary on the
+  # machine (same requirement as 'pagedown' above) — if none is found, those
+  # specific tests self-skip with a clear reason rather than erroring the
+  # whole suite; everything else is unaffected either way.
+  "shinytest2"
 )
 
 installed <- rownames(installed.packages())

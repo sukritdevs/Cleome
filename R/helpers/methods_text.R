@@ -17,6 +17,9 @@ methods_sections <- function(rv) {
   # ── Sample and variables ────────────────────────────────────────────────────
   n <- p$n %||% (if (!is.null(rv$data)) nrow(rv$data) else NA)
   pv <- p$p %||% (if (net) ncol(rv$weight_matrix) else NA)
+
+  # ── Missing data ────────────────────────────────────────────────────────────
+  miss <- methods_extra_sentences(rv)$missing_data
   if (!is.null(miss) && !is.null(rv$data)) add("Missing data", trimws(miss), c("little_rubin", "van_buuren_mice", "doove_cart"))
 
   # ── Estimation ──────────────────────────────────────────────────────────────
