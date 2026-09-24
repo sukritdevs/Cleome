@@ -1018,72 +1018,50 @@ reportingServer <- function(id, rv) {
 
     output$dl_all_zip <- downloadHandler(
       filename = function() plain_filename("Cleome Results", "zip"),
-      content  = function(file) {
-        tmp_dir <- file.path(tempdir(), paste0("nat_all_", format(Sys.time(), "%H%M%S")))
-        dir.create(tmp_dir, showWarnings = FALSE)
-        files <- c()
+      content  = safe_download(function(file) {
+        root <- file.path(tempdir(), paste0("nat_all_", format(Sys.time(), "%H%M%S")))
+        for (d in c("Reports", "Tables", "Figures", "Code")) dir.create(file.path(root, d), recursive = TRUE, showWarnings = FALSE)
+        on.exit(unlink(root, recursive = TRUE), add = TRUE)
+        listing <- character()
+        note <- function(path, what) listing <<- c(listing, sprintf("%-60s %s", path, what))
 
-        # Methods text
+        # Reports
         if (!is.null(rv$estimation_params)) {
-          p_file <- file.path(tmp_dir, plain_filename("Methods_Paragraph", "txt"))
-          writeLines(methods_text_plain(), p_file)
-          files <- c(files, p_file)
+          f <- file.path("Reports", plain_filename("Methods draft", "txt")); writeLines(methods_text_plain(), file.path(root, f)); note(f, "structured Methods draft with references")
         }
-        # R script
         if (!is.null(rv$weight_matrix)) {
-          r_file <- file.path(tmp_dir, plain_filename("Replication_Script", "R"))
-          writeLines(r_script(), r_file)
-          files <- c(files, r_file)
+          f <- file.path("Reports", plain_filename("Full analysis report", "html"))
+          tryCatch({ writeLines(build_full_report_html(rv, unname(REPORT_SECTION_CHOICES)), file.path(root, f)); note(f, "full report with tables and figures") },
+                   error = function(e) NULL)
         }
-        # Weight matrix
-        if (!is.null(rv$weight_matrix)) {
-          wm <- as.data.frame(round(rv$weight_matrix, 4))
-          rownames(wm) <- colnames(wm) <- rv$node_names %||% colnames(wm)
-          wm_file <- file.path(tmp_dir, table_filename(rv, "weight_matrix", "Weight_Matrix", "csv"))
-          write.csv(wm, wm_file)
-          files <- c(files, wm_file)
+        if (!is.null(rv$boot_accuracy) || !is.null(rv$boot_stability)) {
+          f <- file.path("Reports", plain_filename("Stability report", "html"))
+          tryCatch({
+            writeLines(stability_report_html(rv$estimation_params %||% list(), rv$boot_accuracy, rv$boot_stability, rv$cs_coefficients,
+                                             tryCatch(length(rv$boot_stability$boots), error = function(e) NULL)), file.path(root, f), useBytes = TRUE)
+            note(f, "publication-ready accuracy and stability report")
+          }, error = function(e) NULL)
         }
-        # Centrality
-        if (!is.null(rv$centrality_df)) {
-          cen_file <- file.path(tmp_dir, table_filename(rv, "centrality", "Centrality", "csv"))
-          write.csv(round(rv$centrality_df, 4), cen_file, row.names = FALSE)
-          files <- c(files, cen_file)
+        if (!is.null(rv$weight_matrix) && requireNamespace("officer", quietly = TRUE)) {
+          f <- file.path("Reports", plain_filename("APA report", "docx"))
+          tryCatch({ print(build_apa_report_docx(rv), target = file.path(root, f)); note(f, "APA-formatted Word report") }, error = function(e) NULL)
         }
-        # Communities
-        if (!is.null(rv$community_membership)) {
-          m     <- rv$community_membership
-          nodes <- rv$node_names %||% paste0("V", seq_along(m))
-          comm_file <- file.path(tmp_dir, table_filename(rv, "communities", "Community_Membership", "csv"))
-          write.csv(data.frame(Variable = nodes, Community = rv$community_labels[m]),
-                    comm_file, row.names = FALSE)
-          files <- c(files, comm_file)
+        # Tables
+        for (k in names(EXPORT_TABLE_SPECS)) {
+          df <- export_table_build(rv, k)
+          if (!is.null(df)) { f <- file.path("Tables", export_table_filename(rv, k, "csv")); utils::write.csv(df, file.path(root, f), row.names = FALSE); note(f, EXPORT_TABLE_SPECS[[k]]$label) }
         }
-        # Bridge
-        if (!is.null(rv$bridge_result)) {
-          br   <- rv$bridge_result
-          nodes <- rv$node_names %||% names(br[[1]])
-          br_df <- data.frame(Node = nodes,
-                              Bridge_Strength = br[["Bridge Strength"]] %||% NA,
-                              Bridge_EI_1step = br[["Bridge Expected Influence (1-step)"]] %||% NA)
-          br_file <- file.path(tmp_dir, table_filename(rv, "bridge", "Bridge_Centrality", "csv"))
-          write.csv(round(br_df, 4), br_file, row.names = FALSE)
-          files <- c(files, br_file)
-        }
-        # Predictability R²
-        if (!is.null(rv$r2_values)) {
-          r2 <- rv$r2_values
-          r2_file <- file.path(tmp_dir, table_filename(rv, "predictability", "Predictability_R2", "csv"))
-          write.csv(data.frame(Node = names(r2), R2 = round(r2, 4)), r2_file, row.names = FALSE)
-          files <- c(files, r2_file)
-        }
-        # Session info
-        si_file <- file.path(tmp_dir, plain_filename("Session_Info", "txt"))
-        writeLines(capture.output(sessionInfo()), si_file)
-        files <- c(files, si_file)
+        # Figures
+        figs <- tryCatch(write_report_figures(rv, file.path(root, "Figures")), error = function(e) character(0))
+        for (fp in figs) note(file.path("Figures", basename(fp)), "figure")
+        # Code and environment
+        if (!is.null(rv$weight_matrix)) { f <- file.path("Code", plain_filename("Replication script", "R")); writeLines(r_script(), file.path(root, f)); note(f, "reproduces every analysis run") }
+        f <- file.path("Code", plain_filename("Session info", "txt")); writeLines(capture.output(sessionInfo()), file.path(root, f)); note(f, "R and package versions")
 
-        zip::zip(file, files = basename(files), root = tmp_dir)
-        unlink(tmp_dir, recursive = TRUE)
-      }
+        writeLines(c("Cleome results", paste("Generated:", format(Sys.time(), "%Y-%m-%d %H:%M")), paste("Dataset:", rv$data_name %||% "(unnamed)"), "", "Contents:", listing),
+                   file.path(root, "README.txt"))
+        zip::zip(file, files = list.files(root, recursive = TRUE), root = root)
+      }, "Download all results")
     )
 
     output$dl_bundle <- downloadHandler(

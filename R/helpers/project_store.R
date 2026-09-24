@@ -67,6 +67,21 @@ unique_project_slug <- function(base_slug, existing_slugs) {
   }
 }
 
+#' Read the manifest data.frame from `dir`, or an empty one (correct
+#' columns, zero rows) if it doesn't exist yet or is unreadable/corrupt.
+read_project_manifest <- function(dir) {
+  path <- file.path(dir, "manifest.rds")
+  empty <- data.frame(Name = character(0), Slug = character(0),
+                       SavedAt = as.POSIXct(character(0)), SizeBytes = numeric(0),
+                       stringsAsFactors = FALSE)
+  if (!file.exists(path)) return(empty)
+  tryCatch({
+    m <- readRDS(path)
+    if (!is.data.frame(m) || !all(c("Name", "Slug", "SavedAt", "SizeBytes") %in% colnames(m))) return(empty)
+    m
+  }, error = function(e) empty)
+}
+
 write_project_manifest <- function(manifest, dir) {
   saveRDS(manifest, file.path(dir, "manifest.rds"))
   invisible(manifest)
@@ -82,6 +97,11 @@ upsert_project_manifest <- function(manifest, slug, name, saved_at, size_bytes) 
                          SizeBytes = size_bytes, stringsAsFactors = FALSE)
   manifest <- rbind(manifest, new_row)
   manifest[order(manifest$SavedAt, decreasing = TRUE), , drop = FALSE]
+}
+
+#' Pure: remove the row for `slug`, if present (no-op otherwise).
+remove_project_from_manifest <- function(manifest, slug) {
+  manifest[manifest$Slug != slug, , drop = FALSE]
 }
 
 #' Save a plain-list rv snapshot as a named project. If a project with this
@@ -109,6 +129,34 @@ save_project_snapshot <- function(snapshot, name, dir = project_store_dir()) {
   write_project_manifest(manifest, dir)
 
   invisible(list(slug = slug, path = path))
+}
+
+#' Load a previously saved project's snapshot by slug. Returns NULL (rather
+#' than erroring) if the slug isn't found or the file can't be read, so
+#' callers can show a friendly notification instead of crashing.
+load_project_snapshot <- function(slug, dir = project_store_dir()) {
+  path <- file.path(dir, paste0(slug, ".rds"))
+  if (!file.exists(path)) return(NULL)
+  tryCatch(readRDS(path), error = function(e) NULL)
+}
+
+#' Delete a saved project's .rds file and remove it from the manifest.
+#' @return TRUE if a file was actually removed, FALSE if the slug wasn't found.
+delete_project <- function(slug, dir = project_store_dir()) {
+  path <- file.path(dir, paste0(slug, ".rds"))
+  removed <- if (file.exists(path)) unlink(path) == 0 else FALSE
+
+  manifest <- read_project_manifest(dir)
+  manifest <- remove_project_from_manifest(manifest, slug)
+  write_project_manifest(manifest, dir)
+
+  removed
+}
+
+#' The list of saved projects, most-recently-saved first, ready for direct
+#' use by a listing UI.
+list_saved_projects <- function(dir = project_store_dir()) {
+  read_project_manifest(dir)
 }
 
 
