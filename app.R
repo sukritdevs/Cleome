@@ -594,8 +594,214 @@ server <- function(input, output, session) {
   }, ignoreInit = TRUE)
 
   observeEvent(input$delete_autosave, {
-    tryCatch(file.remove(.autosave_path), error = function(e) NULL)
+    removeModal()
+    tryCatch(file.remove(autosave_path()), error = function(e) NULL)
   }, ignoreInit = TRUE)
+
+  # ── Named projects ─────────────────────────────────────────────────────────
+  projects_version <- reactiveVal(0L)
+
+  save_project_as <- function(name) {
+    snap <- reactiveValuesToList(rv)
+    snap$shown_alerts <- NULL
+    snap$project_name <- name
+    tryCatch({
+      save_project_snapshot(snap, name, dir = project_store_dir())
+      rv$project_name <- name
+      saved_sig(isolate(state_sig()))
+      projects_version(projects_version() + 1L)
+      TRUE
+    }, error = function(e) {
+      showNotification(paste("Could not save project:", conditionMessage(e)), type = "error", duration = NULL)
+      FALSE
+    })
+  }
+
+  show_projects_modal <- function() {
+    showModal(modalDialog(
+      title = tags$span(bsicons::bs_icon("folder2-open"), " Projects"),
+      size = "l", easyClose = TRUE,
+      div(
+        class = "d-flex gap-2 mb-2 align-items-start",
+        textInput("new_project_name", NULL, value = rv$project_name %||% "",
+                  placeholder = 'Project name (e.g. "Depression Study")', width = "100%"),
+        actionButton("save_project_btn", "Save current session", class = "btn-primary text-nowrap",
+                     icon = icon("floppy-disk"))
+      ),
+      div(class = "small text-muted mb-2",
+          "Projects keep your data, settings and every result, and survive app restarts. ",
+          "Saving under an existing name overwrites that project."),
+      div(class = "small text-muted mb-3",
+          bsicons::bs_icon("hdd"), " Saved projects are stored on this computer in ",
+          tags$code(project_store_dir()), "."),
+      div(
+        class = "p-3 mb-3 rounded", style = "border:1px dashed var(--cl-border-strong); background:var(--cl-surface-2);",
+        div(class = "fw-semibold mb-1", bsicons::bs_icon("file-earmark-arrow-down"), " Keep a copy as a file"),
+        div(class = "small text-muted mb-2",
+            "Download the current project as a single .cleome file to back it up, move it to another computer or share it. ",
+            "Open it again later with the upload box below."),
+        div(class = "d-flex gap-3 flex-wrap align-items-start",
+            downloadButton("dl_current_project", "Download current project (.cleome)", class = "btn-outline-primary btn-sm"),
+            fileInput("upload_project_file", NULL, buttonLabel = "Open a project file\u2026", placeholder = ".cleome",
+                      accept = c(".cleome", ".rds"), width = "320px"))
+      ),
+      tags$hr(),
+      uiOutput("saved_projects_table"),
+      footer = modalButton("Close")
+    ))
+  }
+
+  observeEvent(input$open_projects_modal, show_projects_modal(), ignoreInit = TRUE)
+
+  observeEvent(input$quick_save, {
+    if (is.null(rv$data)) {
+      showNotification("Nothing to save yet — import data first.", type = "warning", duration = 4)
+      return()
+    }
+    if (is.null(rv$project_name)) {
+      show_projects_modal()
+    } else if (save_project_as(rv$project_name)) {
+      showNotification(sprintf('Saved "%s".', rv$project_name), type = "message", duration = 3)
+    }
+  }, ignoreInit = TRUE)
+
+  observeEvent(input$save_project_btn, {
+    name <- trimws(input$new_project_name %||% "")
+    if (nchar(name) == 0) {
+      showNotification("Enter a project name before saving.", type = "warning", duration = 5)
+      return()
+    }
+    if (save_project_as(name)) {
+      showNotification(sprintf('Saved as "%s".', name), type = "message", duration = 4)
+    }
+  }, ignoreInit = TRUE)
+
+  output$saved_projects_table <- renderUI({
+    projects_version()
+    projects <- tryCatch(list_saved_projects(project_store_dir()), error = function(e) NULL)
+    if (is.null(projects) || nrow(projects) == 0) {
+      return(div(class = "text-muted small", "No saved projects yet — name and save your current session above."))
+    }
+    register_project_downloads(projects)
+    tags$table(
+      class = "table table-sm table-hover align-middle",
+      tags$thead(tags$tr(tags$th("Name"), tags$th("Saved"), tags$th("Size"), tags$th(""))),
+      tags$tbody(lapply(seq_len(nrow(projects)), function(i) {
+        p <- projects[i, ]
+        tags$tr(
+          tags$td(tags$b(p$Name)),
+          tags$td(class = "small text-muted", format(p$SavedAt, "%Y-%m-%d %H:%M")),
+          tags$td(class = "small text-muted", sprintf("%.1f MB", p$SizeBytes / 1024^2)),
+          tags$td(class = "text-end",
+            tags$button(type = "button", class = "btn btn-sm btn-outline-primary me-1",
+                        onclick = sprintf("Shiny.setInputValue('project_action', 'load:%s', {priority: 'event'});", p$Slug),
+                        "Open"),
+            downloadButton(paste0("dl_proj_", p$Slug), "File", class = "btn-sm btn-outline-secondary me-1"),
+            tags$button(type = "button", class = "btn btn-sm btn-outline-danger",
+                        onclick = sprintf("Shiny.setInputValue('project_action', 'askdelete:%s', {priority: 'event'});", p$Slug),
+                        "Delete"))
+        )
+      }))
+    )
+  })
+
+  observeEvent(input$project_action, {
+    parts  <- strsplit(input$project_action, ":", fixed = TRUE)[[1]]
+    action <- parts[1]
+    slug   <- paste(parts[-1], collapse = ":")
+
+    if (action == "load") {
+      snap <- load_project_snapshot(slug, dir = project_store_dir())
+      if (is.null(snap)) {
+        showNotification("Could not open that project — it may have been deleted.", type = "error", duration = 8)
+        return()
+      }
+      apply_snapshot(snap)
+      lst <- tryCatch(list_saved_projects(project_store_dir()), error = function(e) NULL)
+      nm  <- if (!is.null(lst)) lst$Name[match(slug, lst$Slug)] else NA
+      rv$project_name <- if (!is.na(nm)) nm else snap$project_name
+      saved_sig(isolate(state_sig()))
+      removeModal()
+      showNotification("Project opened.", type = "message", duration = 4)
+    } else if (action == "askdelete") {
+      lst <- tryCatch(list_saved_projects(project_store_dir()), error = function(e) NULL)
+      nm  <- if (!is.null(lst)) lst$Name[match(slug, lst$Slug)] else slug
+      showModal(modalDialog(
+        title = "Delete project?",
+        sprintf('"%s" will be permanently deleted. This cannot be undone.', nm),
+        footer = tagList(
+          actionButton("confirm_delete_project", "Delete", class = "btn-danger"),
+          actionButton("cancel_delete_project", "Keep it", class = "btn-secondary")
+        )
+      ))
+      session$userData$pending_delete <- slug
+    } else if (action == "delete") {
+      ok <- tryCatch(delete_project(slug, dir = project_store_dir()), error = function(e) FALSE)
+      if (isTRUE(ok)) {
+        showNotification("Project deleted.", type = "message", duration = 4)
+        projects_version(projects_version() + 1L)
+      } else {
+        showNotification("Could not delete that project.", type = "warning", duration = 6)
+      }
+    }
+  }, ignoreInit = TRUE)
+
+  observeEvent(input$confirm_delete_project, {
+    slug <- session$userData$pending_delete
+    session$userData$pending_delete <- NULL
+    ok <- tryCatch(delete_project(slug, dir = project_store_dir()), error = function(e) FALSE)
+    showNotification(if (isTRUE(ok)) "Project deleted." else "Could not delete that project.",
+                     type = if (isTRUE(ok)) "message" else "warning", duration = 4)
+    projects_version(projects_version() + 1L)
+    show_projects_modal()
+  }, ignoreInit = TRUE)
+  observeEvent(input$cancel_delete_project, show_projects_modal(), ignoreInit = TRUE)
+
+  # ── Project files: download the current project / open one from disk ───────
+  output$dl_current_project <- downloadHandler(
+    filename = function() sprintf("%s (%s).cleome", rv$project_name %||% "Cleome project", format(Sys.Date(), "%Y-%m-%d")),
+    content = function(file) {
+      snap <- reactiveValuesToList(rv)
+      snap$shown_alerts <- NULL
+      saveRDS(project_file_wrap(snap, rv$project_name), file)
+    }
+  )
+
+  observeEvent(input$upload_project_file, {
+    up <- input$upload_project_file
+    req(up)
+    res <- project_file_read(up$datapath)
+    if (!is.null(res$error)) {
+      showNotification(res$error, type = "error", duration = 8)
+      return()
+    }
+    apply_snapshot(res$snapshot)
+    nm <- res$name
+    rv$project_name <- if (!is.null(nm) && nzchar(nm)) nm else tools::file_path_sans_ext(up$name)
+    saved_sig(isolate(state_sig()))
+    removeModal()
+    showNotification(sprintf('Opened project "%s".', rv$project_name), type = "message", duration = 5)
+  }, ignoreInit = TRUE)
+
+  # One download handler per stored project (registered when the list renders)
+  registered_project_dl <- character()
+  register_project_downloads <- function(projects) {
+    for (i in seq_len(nrow(projects))) local({
+      sl <- projects$Slug[i]; nm <- projects$Name[i]
+      id <- paste0("dl_proj_", sl)
+      if (!(id %in% registered_project_dl)) {
+        registered_project_dl <<- c(registered_project_dl, id)
+        output[[id]] <- downloadHandler(
+          filename = function() sprintf("%s.cleome", nm),
+          content = function(file) {
+            snap <- load_project_snapshot(sl, dir = project_store_dir())
+            req(snap)
+            saveRDS(project_file_wrap(snap, nm), file)
+          }
+        )
+      }
+    })
+  }
 
   output$autosave_indicator <- renderUI({
     tags$span(
