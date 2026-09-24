@@ -73,6 +73,24 @@ test_that("build_community_apa_df() maps membership indices to labels per node",
   expect_equal(df, expected)
 })
 
+test_that("build_stability_cs_apa_df() applies the .50/.25 interpretation thresholds exactly", {
+  df <- build_stability_cs_apa_df(c(strength = 0.60, closeness = 0.30, betweenness = 0.10))
+  expected <- data.frame(
+    Measure        = c("strength", "closeness", "betweenness"),
+    CS_Coefficient = c("0.60", "0.30", "0.10"),
+    Interpretation = c("Good", "Acceptable", "Insufficient (< .25)"),
+    stringsAsFactors = FALSE
+  )
+  # ifelse() preserves the names attribute of `vals` onto the Interpretation
+  # column, which data.frame() then adopts as row.names (a genuine base-R
+  # quirk, not a bug in build_stability_cs_apa_df()) - row names carry no
+  # information we want to lock down here, so both sides are stripped of
+  # row.names before comparing.
+  rownames(df) <- NULL
+  rownames(expected) <- NULL
+  expect_equal(df, expected)
+})
+
 test_that("build_stability_cs_apa_df() returns NULL for empty/NULL input", {
   expect_null(build_stability_cs_apa_df(NULL))
   expect_null(build_stability_cs_apa_df(numeric(0)))
@@ -216,4 +234,3 @@ test_that(".apa_desc_to_title() converts an underscore slug to a Title Case stri
   expect_equal(.apa_desc_to_title("Estimated_Network"), "Estimated Network")
   expect_equal(.apa_desc_to_title(NULL), "Figure")
 })
-
