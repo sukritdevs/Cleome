@@ -698,109 +698,33 @@ reportingServer <- function(id, rv) {
       methods_paragraph_text(rv)
     })
 
-    # HTML version (for display in app, with hyperlinked citations)
+    # On-screen draft: one run-in-headed paragraph per analysis that has been run.
+    # Author-year citations are hyperlinked automatically (www/js/tooltips.js).
     output$methods_text_ui <- renderUI({
-      p      <- rv$estimation_params %||% list()
-      method <- p$method %||% "EBICglasso"
-      n      <- p$n %||% "?"
-      pvar   <- p$p %||% "?"
-      gamma  <- p$gamma %||% 0.5
-      r_ver  <- paste(R.version$major, R.version$minor, sep = ".")
-      qg_ver <- tryCatch(as.character(packageVersion("qgraph")), error = function(e) "?")
-      bn_ver <- tryCatch(as.character(packageVersion("bootnet")), error = function(e) "?")
-
-      ref <- function(txt, url) tags$a(txt, href = url, target = "_blank")
-
-      est_html <- switch(method,
-        ebicglasso = tagList(
-          "Networks were estimated using the Extended Bayesian Information Criterion graphical LASSO (EBICglasso; ",
-          ref("Friedman et al., 2008", "https://doi.org/10.1093/biostatistics/kxm045"), "; ",
-          ref("Foygel & Drton, 2010", "https://proceedings.neurips.cc/paper/2010/hash/072b030ba126b2f4b2374f342be9ed44-Abstract.html"),
-          paste0(") with EBIC hyperparameter γ = ", gamma, ", the value recommended by "),
-          ref("Epskamp and Fried (2018)", "https://doi.org/10.1080/00273171.2018.1454823"),
-          " for psychological network analysis. EBICglasso applies L₁ regularisation to partial correlations, ",
-          "enforcing sparsity by shrinking weak connections to exactly zero, thus retaining only edges that survive ",
-          "penalisation when all other variables are controlled for."
-        ),
-        pcor = tagList(
-          "Networks were estimated as unregularized partial correlation networks. Non-significant edges were pruned using Holm-corrected p-values (",
-          ref("Holm, 1979", "https://doi.org/10.2307/4615733"), "), controlling the family-wise error rate across all tested edges (",
-          ref("Williams & Rast, 2020", "https://doi.org/10.1111/bmsp.12186"), ")."
-        ),
-        ising = tagList(
-          "Networks were estimated using the Ising model (",
-          ref("van Borkulo et al., 2014", "https://doi.org/10.1371/journal.pone.0112375"),
-          ") via nodewise logistic regression with LASSO regularisation (IsingFit), appropriate for binary symptom-present/absent data. The AND rule was applied such that an edge was retained only when both nodewise regressions agreed on its presence."
-        ),
-        mgm = tagList(
-          "Networks were estimated using a mixed graphical model (",
-          ref("Haslbeck & Waldorp, 2020", "https://doi.org/10.3758/s13428-015-0594-5"),
-          ") to accommodate variables of mixed measurement levels within a unified framework."
-        ),
-        bggm = tagList(
-          "Networks were estimated using a Bayesian Gaussian Graphical Model (",
-          ref("Williams et al., 2020", "https://doi.org/10.1177/2515245920930289"),
-          ") implemented in the BGGM package, yielding posterior inclusion probabilities for each edge."
-        ),
-        tags$span("Psychological network analysis was conducted.")
-      )
-
-      boot_html <- if (!is.null(rv$boot_accuracy)) {
-        tagList(
-          "Edge weight accuracy was assessed via non-parametric case bootstrapping (B = 1,000) and centrality stability via case-dropping subset bootstrapping (",
-          ref("Epskamp et al., 2018", "https://doi.org/10.3758/s13428-017-0862-1"),
-          "). The case-stability (CS) coefficient was computed to indicate the proportion of data removable while maintaining a Spearman correlation of ≥ 0.70 with the full-sample centrality order."
-        )
-      } else NULL
-
-      pkg_html <- tagList(
-        "All analyses were conducted in R (v", r_ver, "; R Core Team, 2024) using the ",
-        ref(paste0("qgraph (v", qg_ver, "; Epskamp et al., 2012)"),
-            "https://doi.org/10.18637/jss.v048.i04"),
-        " and ",
-        ref(paste0("bootnet (v", bn_ver, "; Epskamp et al., 2018)"),
-            "https://doi.org/10.3758/s13428-017-0862-1"),
-        " packages, implemented via Cleome, a network analysis tool."
-      )
-
-      refs_list <- tags$ul(
-        tags$li(ref("Epskamp et al. (2018) — bootnet", "https://doi.org/10.3758/s13428-017-0862-1")),
-        tags$li(ref("Epskamp et al. (2012) — qgraph", "https://doi.org/10.18637/jss.v048.i04")),
-        tags$li(ref("Epskamp & Fried (2018) — EBICglasso tutorial", "https://doi.org/10.1080/00273171.2018.1454823")),
-        tags$li(ref("Foygel & Drton (2010) — Extended BIC for GGMs", "https://proceedings.neurips.cc/paper/2010/hash/072b030ba126b2f4b2374f342be9ed44-Abstract.html")),
-        tags$li(ref("Friedman et al. (2008) — graphical LASSO", "https://doi.org/10.1093/biostatistics/kxm045"))
-      )
-
+      secs <- methods_sections(rv)
+      if (length(secs) == 0) {
+        return(div(class = "alert alert-info",
+                   "Nothing to describe yet. Import data and run an analysis, and the Methods draft will be written from what you did."))
+      }
+      keys <- methods_reference_keys(secs)
       tagList(
         div(
-          class = "card border-0 bg-light p-3 mb-2",
-          div(
-            class = "d-flex justify-content-between align-items-start mb-2",
-            tags$b("Draft Methods Paragraph — edit before submission:"),
-            copy_button("pn-methods-prose-text", "methods text", "Copy")
-          ),
-          div(
-            id    = "pn-methods-prose-text",
-            class = "methods-prose",
-            tags$p(
-              paste0("Psychological network analysis was employed to examine the structure of associations among ",
-                     pvar, " variables (N = ", n, "). "),
-              est_html
-            ),
-            if (!is.null(boot_html)) tags$p(boot_html),
-            tags$p(pkg_html)
-          )
-        ),
-        card(
-          class = "mt-3",
-          card_header(tags$b("References")),
-          card_body(refs_list)
+          class = "d-flex justify-content-between align-items-start mb-2",
+          tags$b("Draft Methods \u2014 edit before submission"),
+          copy_button("pn-methods-prose-text", "methods text", "Copy")
         ),
         div(
-          class = "alert alert-warning small mt-2",
-          icon("exclamation-triangle"),
-          " Machine-generated draft. Verify all package versions, confirm parameter values, and add your own theoretical framing before submission."
-        )
+          id = "pn-methods-prose-text", class = "methods-prose",
+          lapply(secs, function(s) tags$p(tags$b(paste0(s$heading, ".")), " ", s$text))
+        ),
+        tags$h6(class = "mt-4", "References"),
+        tags$ul(class = "small",
+                lapply(intersect(keys, names(REFS)), function(k) {
+                  r <- REFS[[k]]
+                  tags$li(if (is.na(r[2])) r[1] else tags$a(sub(" \u2014 ", ". ", r[1]), href = r[2], target = "_blank", rel = "noopener"))
+                })),
+        div(class = "alert alert-warning small mt-2", icon("exclamation-triangle"),
+            " Machine-generated draft. Verify all package versions, confirm parameter values, and add your own theoretical framing before submission.")
       )
     })
 

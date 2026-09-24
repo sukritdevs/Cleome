@@ -121,3 +121,27 @@ methods_sections <- function(rv) {
 
   secs
 }
+
+#' All REFS keys cited by a set of sections.
+methods_reference_keys <- function(secs) unique(unlist(lapply(secs, `[[`, "keys")))
+
+#' Plain-text reference lines for a set of REFS keys.
+methods_reference_lines <- function(keys) {
+  keys <- intersect(keys, names(REFS))
+  lab <- vapply(keys, function(k) REFS[[k]][1], "")
+  keys <- keys[order(tolower(lab))]
+  vapply(keys, function(k) {
+    r <- REFS[[k]]
+    paste0(sub(" — ", ". ", r[1]), if (!is.na(r[2])) paste0(" ", r[2]) else "")
+  }, "")
+}
+
+#' Full plain-text Methods draft (run-in headings, references at the end).
+methods_paragraph_text <- function(rv) {
+  secs <- methods_sections(rv)
+  if (length(secs) == 0) return("Run an analysis first: the Methods draft is built from what you have done.")
+  body <- vapply(secs, function(s) sprintf("%s. %s", s$heading, s$text), "")
+  refs <- methods_reference_lines(methods_reference_keys(secs))
+  paste0(paste(body, collapse = "\n\n"), "\n\nREFERENCES\n", paste(refs, collapse = "\n"))
+}
+

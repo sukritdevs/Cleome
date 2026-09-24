@@ -1,3 +1,21 @@
+
+# data frame -> APA table string (numbers formatted, text escaped)
+.fr_table <- function(df, number, title, note = NULL, digits = 3) {
+  if (is.null(df) || nrow(df) == 0) return("")
+  fmt <- function(x) if (is.numeric(x)) ifelse(is.na(x), "—", formatC(x, format = "f", digits = digits)) else html_esc(as.character(x))
+  rows <- lapply(seq_len(nrow(df)), function(i) vapply(df, function(col) fmt(col)[i], ""))
+  apa_table_string(number, title, headers = html_esc(colnames(df)), rows = rows, note = note)
+}
+
+.fr_para <- function(text) paste0("<p>", linkify_citations(text), "</p>")
+
+build_full_report_html <- function(rv, sections, figures = TRUE) {
+  p    <- rv$estimation_params %||% list()
+  secs <- as.character(sections %||% character(0))
+  method_lbl <- switch(as.character(p$method %||% ""), ebicglasso = "EBICglasso", pcor = "Partial correlations", ising = "Ising model",
+                       mgm = "Mixed graphical model", cor = "Correlation network", bggm = "Bayesian GGM", as.character(p$method %||% "not recorded"))
+
+  specs <- if (isTRUE(figures) && length(secs) > 0) tryCatch(build_report_figure_specs(rv), error = function(e) list()) else list()
   spec_keys <- vapply(specs, function(s) s$key, "")
   fig <- function(key) {
     i <- match(key, spec_keys)
@@ -6,3 +24,61 @@
     tryCatch(html_figure(sprintf("Figure %d", i), s$caption, png_data_uri(s$draw, width = s$width %||% 7, height = s$height %||% 6)),
              error = function(e) "")
   }
+  tno <- 0L; nt <- function() { tno <<- tno + 1L; sprintf("Table %d", tno) }
+  ref_keys <- character(0)
+  labels_of <- function(raw) relabel_nodes(raw, node_label_map(rv))
+
+  head <- c(
+    "<!DOCTYPE html><html><head>",
+    '<meta charset="UTF-8">',
+    '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    "<title>Cleome — Network Analysis Report</title>",
+    paste0("<style>", REPORT_CSS, "</style>"),
+    "</head><body>",
+    "<h1>Network Analysis Report</h1>",
+    sprintf('<div class="meta">%s &middot; %s &middot; N = %s, %s variables</div>',
+            html_esc(rv$data_name %||% "Dataset"), format(Sys.Date(), "%d %B %Y"), html_esc(p$n %||% "?"), html_esc(p$p %||% "?"))
+  )
+  body <- character()
+
+  # ── Methods ────────────────────────────────────────────────────────────────
+  if ("methods" %in% secs) {
+    ms <- tryCatch(methods_sections(rv), error = function(e) list())
+    body <- c(body, "<h2>Methods</h2>",
+              if (length(ms) == 0) "<p><i>No analyses have been run yet.</i></p>"
+              else vapply(ms, function(s) sprintf("<p><b>%s.</b> %s</p>", html_esc(s$heading), linkify_citations(s$text)), ""))
+    ref_keys <- c(ref_keys, methods_reference_keys(ms))
+  }
+
+  # ── Network summary ────────────────────────────────────────────────────────
+  if ("summary" %in% secs) {
+    wm <- rv$weight_matrix
+    rows <- list(c("Estimation method", html_esc(method_lbl)),
+                 c("Sample size (<i>N</i>)", html_esc(p$n %||% "?")), c("Number of nodes", html_esc(p$p %||% "?")))
+    if (!is.null(wm)) {
+      k <- ncol(wm); pairs <- k * (k - 1) / 2; nz <- sum(wm[upper.tri(wm)] != 0, na.rm = TRUE)
+      mabs <- if (nz > 0) mean(abs(wm[upper.tri(wm)][wm[upper.tri(wm)] != 0])) else NA_real_
+      rows <- c(rows, list(c("Non-zero edges / possible edges", sprintf("%d / %d", nz, pairs)),
+                           c("Network density", sprintf("%.2f", nz / max(pairs, 1))),
+                           c("Mean absolute edge weight", if (is.na(mabs)) "—" else sprintf("%.3f", mabs))))
+    }
+    body <- c(body, "<h2>Network Summary</h2>",
+              apa_table_string(nt(), "Summary of the Estimated Network", c("Statistic", "Value"), rows,
+                               note = "Density is the proportion of possible edges that are non-zero."),
+              fig("network"))
+    ref_keys <- c(ref_keys, "epskamp_qgraph")
+  }
+
+  # ── Software (always) ──────────────────────────────────────────────────────
+  v <- function(pkg) tryCatch(as.character(utils::packageVersion(pkg)), error = function(e) NA_character_)
+  pk <- c("qgraph", "bootnet", "EGAnet", "networktools", "mgm", "igraph", "NetworkComparisonTest", "bnlearn")
+  used <- vapply(pk, function(x) !is.na(v(x)), TRUE)
+  sw <- data.frame(Software = c("R", pk[used]), Version = c(paste(R.version$major, R.version$minor, sep = "."), vapply(pk[used], v, "")), stringsAsFactors = FALSE)
+  body <- c(body, "<h2>Software Versions</h2>", .fr_table(sw, nt(), "Software Used"))
+
+  refs <- if (length(ref_keys) > 0) html_reference_list(unique(ref_keys)) else ""
+  c(head, body, refs,
+    sprintf('<p class="draft">Generated with Cleome on %s. Machine-generated draft: verify every value and add your own interpretation before submission.</p>', format(Sys.Date(), "%d %B %Y")),
+    "</body></html>")
+}
+
