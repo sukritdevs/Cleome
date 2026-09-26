@@ -1,0 +1,113 @@
+#' @include helpers_download_naming.R
+NULL
+
+#' Root nodes (zero in-degree, i.e. nothing points TO them, but at least one
+#' edge points FROM them) and terminal nodes (zero out-degree, at least one
+#' edge points TO them) in a DAG adjacency matrix. Requiring the "at least
+#' one edge in the other direction" half excludes a fully isolated node
+#' (no edges at all) from being misreported as both root AND terminal. A
+#' node whose only edge is a PC "Undirected (ambiguous)" pair — which sets
+#' BOTH adj[i,j] and adj[j,i] to 1 — correctly ends up with in-degree >= 1
+#' AND out-degree >= 1 from that single pair, so it is never classified as
+#' either root or terminal from an edge whose direction isn't actually known.
+#'
+#' @return NULL if `adj` is missing/empty, otherwise
+#'   list(root = character vector of labels, terminal = character vector of
+#'   labels) — either may be length-0 (e.g. a DAG with no genuine sources
+#'   or sinks, which can happen in a dense/highly cyclic-looking bootstrap-
+#'   averaged network).
+.dag_root_terminal_nodes <- function(adj, labels = NULL) {
+  if (is.null(adj) || nrow(adj) == 0) return(NULL)
+  nodes <- colnames(adj) %||% rownames(adj)
+  lbl   <- labels %||% setNames(nodes, nodes)
+  adjm  <- as.matrix(adj); diag(adjm) <- 0
+  indeg  <- colSums(adjm != 0)
+  outdeg <- rowSums(adjm != 0)
+  root_idx     <- which(indeg == 0 & outdeg > 0)
+  terminal_idx <- which(outdeg == 0 & indeg > 0)
+  list(root = unname(lbl[nodes[root_idx]]), terminal = unname(lbl[nodes[terminal_idx]]))
+}
+
+#' Directed vs. undirected/ambiguous arc counts — the SAME tally
+#' mod_dag.R's finalize_dag_result() already computes for its own status
+#' banner/decision-log text (`n_directed <- sum(adj==1 & t(adj)==0)`;
+#' `n_undirected <- sum(adj==1 & t(adj)==1)/2`), duplicated here rather than
+#' shared across files since it's a two-line, no-dependency computation and
+#' this file is meant to stay independently sourceable (see its own header
+#' comment's design principles).
+.dag_arc_counts <- function(adj) {
+  if (is.null(adj) || nrow(adj) == 0) return(NULL)
+  adjm <- as.matrix(adj); diag(adjm) <- 0
+  list(n_directed = sum(adjm == 1 & t(adjm) == 0), n_undirected = sum(adjm == 1 & t(adjm) == 1) / 2)
+}
+
+# Named RESULT_IMPORTANCE_BURGER2023 (rather than just RESULT_IMPORTANCE) so
+# it reads as ONE named profile rather than the only possible one — per
+# FUTURE_PLANS.md's "Configurable importance tiers" item, a sub-discipline or
+# specific journal may reasonably want a different tiering scheme than Burger
+# et al. (2023)'s. `RESULT_IMPORTANCE` is kept as a plain alias pointing at
+# this same list so every pre-existing reference to the old name (including
+# tests/testthat/test-result_importance.R) keeps working unchanged; new code
+# should prefer calling result_importance_for(key, overrides) with a
+# per-session override list (see rv$importance_tier_overrides, set from the
+# Step 11 "Customise importance tiers" UI in mod_reporting.R) rather than
+# editing this list directly.
+RESULT_IMPORTANCE_BURGER2023 <- list(
+
+  # ── Tier 1 — main text ───────────────────────────────────────────────────
+  network = list(
+    tier = 1L, main_text_stat = NULL,
+    note = "The estimated network plot is the field's standard main-text figure (Epskamp et al., 2018; Burger et al., 2023)."
+  ),
+  centrality = list(
+    tier = 1L, main_text_stat = NULL,
+    note = "Centrality indices (Strength/Expected Influence) are near-universally reported in the main text alongside the network plot (Bringmann et al.; Robinaugh et al. on EI scaling)."
+  ),
+
+  # ── Tier 2 — standard supplementary material ────────────────────────────
+  communities = list(
+    tier = 2L, main_text_stat = NULL,
+    note = "Community membership is typically described briefly in the Method (algorithm/a priori source) with the full membership table in supplementary material."
+  ),
+  bridge = list(
+    tier = 2L, main_text_stat = NULL,
+    note = "Bridge centrality (Jones et al., 2019) is standard supplementary material UNLESS comorbidity/bridge symptoms are the study's specific research question, in which case it belongs in Tier 1 — move it manually if so."
+  ),
+
+  # ── Tier 3 — other results, most to least commonly reported ─────────────
+  edge_difference = list(
+    tier = 3L, main_text_stat = NULL,
+    no_precedent_note = "Pairwise edge-weight difference testing is a useful diagnostic but is not a named element of Burger et al. (2023)'s checklist or common published practice — include only if a specific edge comparison is substantively relevant."
+  ),
+)
+
+RESULT_IMPORTANCE <- RESULT_IMPORTANCE_BURGER2023
+
+#' Look up an item's importance entry, defaulting to Tier 3 with no
+#' main-text statistic and a generic caveat for any key not explicitly
+#' classified above (defensive default — should not normally be hit since
+#' every FIGURE_KEYS/TABLE_KEYS entry has a corresponding classification).
+#'
+#' @param key       One of FIGURE_KEYS/TABLE_KEYS's result keys.
+#' @param overrides Optional named list (e.g. rv$importance_tier_overrides),
+#'   one entry per key the user has manually reclassified. Each entry may be
+#'   a bare tier number (`list(bridge = 1)`) or a partial/full list matching
+#'   RESULT_IMPORTANCE_BURGER2023's own shape (`list(bridge = list(tier = 1L,
+#'   note = "..."))`) — any field NOT supplied in the override falls back to
+#'   the default Burger et al. (2023) entry for that key (or the generic
+#'   Tier-3 fallback if the key isn't classified there either), so a user
+#'   only overriding `tier` still gets a sensible note/main_text_stat rather
+#'   than losing them.
+result_importance_for <- function(key, overrides = NULL) {
+  base <- RESULT_IMPORTANCE_BURGER2023[[key]] %||% list(
+    tier = 3L, main_text_stat = NULL,
+    no_precedent_note = "Not classified against a specific reporting-standards recommendation — reviewed on a case-by-case basis."
+  )
+  ov <- overrides[[key]]
+  if (is.null(ov)) return(base)
+  # A bare number (e.g. from a simple "Tier: [1/2/3]" dropdown) is shorthand
+  # for overriding just the tier and keeping everything else from `base`.
+  if (is.numeric(ov)) ov <- list(tier = as.integer(ov))
+  utils::modifyList(base, ov)
+}
+
