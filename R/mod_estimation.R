@@ -582,6 +582,13 @@ estimationServer <- function(id, rv) {
           missing_arg    = missing_arg
         )
 
+        result <- tryCatch({
+          estimate_network_core(df, input$method, params_list)
+        }, error = function(e) {
+          showNotification(paste("Estimation error:", e$message), type = "error", duration = NULL)
+          NULL
+        })
+
         incProgress(0.4, message = "Finalising…")
 
         if (!is.null(result)) {

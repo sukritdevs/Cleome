@@ -7,7 +7,7 @@
 `%||ne%` <- function(a, b) if (!is.null(a) && !identical(a, "")) a else b
 
 # Community / group colour palette used throughout the app
-APP_PALETTE <- c("#3498db", "#27ae60", "#e74c3c", "#9b59b6", "#e67e22", "#1abc9c")
+APP_PALETTE <- c("#3B4C77", "#27ae60", "#e74c3c", "#9b59b6", "#e67e22", "#1abc9c")
 
 # Colorblind-safe palette (Okabe & Ito, 2008) — used wherever a genuinely
 # colorblind-safe alternative is offered (centrality/bridge ladder plots,
