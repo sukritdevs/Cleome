@@ -316,6 +316,275 @@ bridgeServer <- function(id, rv) {
         mgm_unsigned_note(rv, "Bridge Expected Influence (1-step and 2-step)")
       )
     })
+
+    # ── Run-status badge ───────────────────────────────────────────────────────
+    output$run_status <- renderUI({
+      br <- bridge_result()
+      if (is.null(br)) return(
+        if (!is.null(rv$network_object) && !is.null(rv$community_membership))
+          skeleton_card(3, 22)
+        else NULL
+      )
+      div(class = "alert alert-success small mt-2 py-1 mb-0",
+          bsicons::bs_icon("check-circle"),
+          paste0(" Computed — ", length(br[["Bridge Strength"]]), " nodes"))
+    })
+
+    # ── Compute bridge ─────────────────────────────────────────────────────────
+    # ignoreInit = TRUE: prevents auto-fire when button first appears (value = 0)
+    observeEvent(input$run_bridge, ignoreInit = TRUE, ignoreNULL = TRUE, {
+      req(rv$weight_matrix, rv$community_membership)
+
+      wm   <- rv$weight_matrix
+      comm <- unname(as.character(rv$community_membership))
+
+      if (length(comm) != ncol(wm)) {
+        showNotification(
+          paste0("Community vector length (", length(comm),
+                 ") != network size (", ncol(wm), ")."),
+          type = "error", duration = 10
+        ); return()
+      }
+      if (length(unique(comm)) < 2) {
+        showNotification("Bridge analysis needs at least 2 communities.",
+                         type = "error", duration = 8
+        ); return()
+      }
+
+      withProgress(message = "Computing bridge centrality…", value = 0.5, {
+        result <- tryCatch(
+          networktools::bridge(wm, communities = comm),
+          error = function(e) {
+            showNotification(paste("Bridge error:", e$message),
+                             type = "error", duration = NULL)
+            NULL
+          }
+        )
+        if (!is.null(result)) {
+          bridge_result(result)
+          rv$bridge_result   <- result
+          rv$bridge_est_id   <- rv$estimation_id %||% 0L
+          incProgress(0.5)
+
+          measure_names <- intersect(unlist(BRIDGE_SLOTS, use.names = FALSE), names(result))
+          if (length(measure_names) == 0) measure_names <- setdiff(names(result), c("communities", "call"))
+
+          bridge_mode_label <- function(m) switch(m, raw = "raw", z = "z-standardised",
+                                                   both = "both raw and z-standardised shown")
+          bridge_scale_now    <- input$bridge_scale_mode     %||% "raw"
+          bridge_scale_ei_now <- input$bridge_scale_mode_ei  %||% "both"
+          scale_txt <- paste0(
+            "Bridge Strength/Betweenness/Closeness: ",
+            bridge_mode_label(bridge_scale_now),
+            "; Bridge EI (1-step & 2-step): ",
+            bridge_mode_label(bridge_scale_ei_now)
+          )
+
+          log_decision(
+            rv, step = "Bridge Analysis", decision = "Bridge centrality measure(s)",
+            choice = paste0(paste(measure_names, collapse = ", "),
+                            " (", length(unique(comm)), " communities, ", ncol(wm), " nodes). ",
+                            "Scaling — ", scale_txt),
+            rationale = paste(
+              "Quantifies each node's connections to communities other than its own.",
+              "Bridge Strength and Bridge Expected Influence scaling are controlled",
+              "independently so raw Bridge EI can be reported alongside or instead of",
+              "z-scores (Burger et al., 2023)."
+            ),
+            citation_keys = c("jones_bridge")
+          )
+
+          showNotification(
+            paste0("Bridge centrality computed (",
+                   length(unique(comm)), " communities, ", ncol(wm), " nodes)"),
+            type = "message", duration = 5
+          )
+        }
+      })
+    })
+
+    # Mirrors the current display settings into rv so mod_reporting.R's
+    # figure bundle can reconstruct the EXACT plot shown here instead of a
+    # separately hardcoded look (same reasoning as mod_centrality.R's
+    # identical observer).
+    observe({
+      rv$bridge_display_settings <- list(
+        measures    = c(input$bridge_measures %||%
+                           c("bridge.strength", "bridge.expected.influence.1step"),
+                         if (isTRUE(input$show_bridge_between)) "bridge.betweenness"),
+        # Raw components of `measures` above — see mod_centrality.R's
+        # identical comment on its own raw_measures/raw_advanced_measures.
+        raw_measures        = input$bridge_measures %||%
+                                 c("bridge.strength", "bridge.expected.influence.1step"),
+        show_bridge_between = isTRUE(input$show_bridge_between),
+        mode        = input$bridge_scale_mode     %||% "raw",
+        mode_ei     = input$bridge_scale_mode_ei  %||% "both",
+        sort_by     = input$bridge_sort      %||% "bridge.expected.influence.1step",
+        sort_dir    = input$bridge_sort_dir  %||% "asc",
+        text_size   = input$bridge_text_size  %||% 11,
+        point_size  = input$bridge_point_size %||% 2,
+        line_width  = input$bridge_line_width %||% 0.7,
+        line_colour = input$bridge_line_colour %||% "#000000",
+        cb_safe     = isTRUE(input$bridge_cb_safe %||% FALSE)
+      )
+    })
+
+    # Restores every sidebar control above from a loaded project/autosave —
+    # same reasoning as mod_centrality.R's identical observer.
+    observeEvent(rv$ui_restore_token, {
+      vals <- rv$bridge_display_settings
+      req(vals)
+      restore_ui_state(session, ns, list(
+        bridge_measures      = vals$raw_measures,
+        show_bridge_between  = vals$show_bridge_between,
+        bridge_sort          = vals$sort_by,
+        bridge_sort_dir      = vals$sort_dir,
+        bridge_scale_mode    = vals$mode,
+        bridge_scale_mode_ei = vals$mode_ei,
+        bridge_text_size     = vals$text_size,
+        bridge_point_size    = vals$point_size,
+        bridge_line_width    = vals$line_width,
+        bridge_line_colour   = vals$line_colour,
+        bridge_cb_safe       = vals$cb_safe
+      ), list(
+        bridge_measures      = "checkboxGroup",
+        show_bridge_between  = "checkbox",
+        bridge_sort          = "select",
+        bridge_sort_dir      = "radio",
+        bridge_scale_mode    = "radio",
+        bridge_scale_mode_ei = "radio",
+        bridge_text_size     = "slider",
+        bridge_point_size    = "slider",
+        bridge_line_width    = "slider",
+        bridge_line_colour   = "colour",
+        bridge_cb_safe       = "checkbox"
+      ))
+    }, ignoreInit = TRUE)
+
+    # ── Table ──────────────────────────────────────────────────────────────────
+    output$bridge_table <- renderDT({
+      br <- bridge_result()
+
+      if (is.null(br)) {
+        return(datatable(
+          data.frame(Status = "Click 'Compute Bridge Centrality' to populate."),
+          rownames = FALSE, options = list(dom = "t")
+        ))
+      }
+
+      bs_slot <- BRIDGE_SLOTS[["bridge.strength"]]
+      bs_vals <- br[[bs_slot]]
+      nodes   <- rv$node_names %||% names(bs_vals) %||%
+                 paste0("V", seq_along(bs_vals))
+
+      df <- data.frame(Node = nodes, stringsAsFactors = FALSE)
+
+      col_labels <- c(
+        "bridge.strength"                  = "Bridge Strength",
+        "bridge.expected.influence.1step"  = "Bridge EI (1-step)",
+        "bridge.expected.influence.2step"  = "Bridge EI (2-step)",
+        "bridge.betweenness"               = "Bridge Betweenness",
+        "bridge.closeness"                 = "Bridge Closeness"
+      )
+
+      for (canonical in names(BRIDGE_SLOTS)) {
+        slot_name <- BRIDGE_SLOTS[[canonical]]
+        vals      <- br[[slot_name]]
+        if (!is.null(vals) && is.numeric(vals) && length(vals) == length(nodes))
+          df[[ col_labels[[canonical]] ]] <- round(as.numeric(vals), 4)
+      }
+
+      if (!is.null(rv$community_labels) && !is.null(rv$community_membership) &&
+          length(rv$community_membership) == length(nodes))
+        df$Community <- rv$community_labels[rv$community_membership]
+
+      datatable(
+        df,
+        rownames = FALSE,
+        class    = "compact stripe hover",
+        options  = list(
+          pageLength = 30,
+          dom        = "ft",
+          order      = list(list(1L, "desc"))
+        )
+      )
+    })
+
+    # ── Debug ──────────────────────────────────────────────────────────────────
+    output$bridge_debug <- renderText({
+      br  <- bridge_result()
+      wm  <- rv$weight_matrix
+      cm  <- rv$community_membership
+      paste0(
+        "=== BRIDGE DEBUG ===\n",
+        "rv$network_object:       ", if (is.null(rv$network_object)) "NULL"
+                                     else class(rv$network_object), "\n",
+        "rv$weight_matrix:        ", if (is.null(wm)) "NULL"
+                                     else paste0(nrow(wm), "x", ncol(wm),
+                                                 " matrix, class=", class(wm)[1]), "\n",
+        "rv$community_membership: ", if (is.null(cm)) "NULL"
+                                     else paste0("length=", length(cm),
+                                                 " values=[", paste(cm, collapse=","),
+                                                 "] class=", class(cm)), "\n",
+        "rv$node_names:           ", if (is.null(rv$node_names)) "NULL"
+                                     else paste0("length=", length(rv$node_names),
+                                                 " [", paste(head(rv$node_names, 4),
+                                                             collapse=","), "...]"), "\n\n",
+        "bridge_result():         ", if (is.null(br)) "NULL — not yet computed"
+                                     else paste0("SET — class=", class(br)), "\n",
+        if (!is.null(br)) paste0(
+          "  slot names: ", paste(names(br), collapse=" | "), "\n",
+          "  Bridge Strength:    ", paste(round(br[["Bridge Strength"]], 3),     collapse=" "), "\n",
+          "  Bridge EI (1-step): ", paste(round(br[["Bridge Expected Influence (1-step)"]], 3), collapse=" "), "\n"
+        ) else "",
+        "\n",
+        "input$run_bridge:      ", input$run_bridge %||% "NULL (button not rendered yet)", "\n",
+        "input$bridge_measures: ", paste(input$bridge_measures %||% "NULL", collapse=","), "\n",
+        "input$bridge_scale_mode:", input$bridge_scale_mode %||% "raw", "\n",
+        "input$bridge_scale_mode_ei:", input$bridge_scale_mode_ei %||% "both", "\n"
+      )
+    })
+
+    # Actual rendered panel count — "Both" mode draws TWO panels (raw + z)
+    # for whichever measure(s) use it, so length(measures) alone undercounts
+    # panels whenever "Both" is active (same fix as mod_centrality.R).
+    bridge_dl_panel_count <- function(measures) {
+      sum(vapply(measures, function(m) {
+        is_ei    <- m %in% BRIDGE_EI_MEASURES
+        fam_mode <- if (is_ei) (input$bridge_scale_mode_ei %||% "both") else (input$bridge_scale_mode %||% "raw")
+        if (fam_mode == "both") 2L else 1L
+      }, integer(1)))
+    }
+
+    # ── Downloads ──────────────────────────────────────────────────────────────
+    make_dl_plot <- function() {
+      br <- bridge_result()
+      if (is.null(br)) return(NULL)
+      measures <- c(
+        input$bridge_measures %||%
+          c("bridge.strength", "bridge.expected.influence.1step"),
+        if (isTRUE(input$show_bridge_between)) "bridge.betweenness"
+      )
+      measures <- measures[measures %in% names(BRIDGE_SLOTS)]
+      if (length(measures) == 0) return(NULL)
+      bs_slot <- BRIDGE_SLOTS[["bridge.strength"]]
+      nodes   <- rv$node_names %||% names(br[[bs_slot]]) %||%
+                 paste0("V", seq_along(br[[bs_slot]]))
+      build_bridge_ladder(
+        br = br, measures = measures, nodes = nodes,
+        sort_by      = input$bridge_sort      %||% "bridge.expected.influence.1step",
+        sort_dir     = input$bridge_sort_dir  %||% "asc",
+        mode         = input$bridge_scale_mode     %||% "raw",
+        mode_ei      = input$bridge_scale_mode_ei  %||% "both",
+        text_size    = input$bridge_text_size  %||% 11,
+        point_size   = input$bridge_point_size %||% 2,
+        line_width   = input$bridge_line_width %||% 0.7,
+        line_colour  = input$bridge_line_colour %||% "#000000",
+        cb_safe      = isTRUE(input$bridge_cb_safe %||% FALSE),
+        community_membership = rv$community_membership,
+        community_labels     = rv$community_labels
+      )
+    }
   }
   )
 }
