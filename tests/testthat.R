@@ -7,17 +7,21 @@
 # it from inside tests/ or tests/testthat/ will fail the working-directory
 # check in helper-setup.R.
 #
-# This does not require the app to be installed as a package (it isn't one —
-# see README.md's "Module system"). testthat::test_dir() sources every
-# helper-*.R in tests/testthat/ first (that's helper-setup.R, which loads the
-# same packages and R/ files app.R loads, in the same order), then runs every
-# test-*.R file.
+# Cleome is a golem-structured R package. This driver dev-loads it with
+# pkgload::load_all() (not a full install) before test_dir() runs, so every
+# internal function (module UI/Server pairs, shared helpers) is visible to
+# every test file exactly as it behaves inside the real app, with no `:::`
+# and no manual re-sourcing.
 
 if (!requireNamespace("testthat", quietly = TRUE)) {
   stop("Package 'testthat' is required to run tests. Install it with: install.packages(\"testthat\")")
 }
+if (!requireNamespace("pkgload", quietly = TRUE)) {
+  stop("Package 'pkgload' is required to run tests. Install it with: install.packages(\"pkgload\")")
+}
 
 library(testthat)
+pkgload::load_all(".", quiet = TRUE)
 
 # Mirror all console output (including the pass/fail summary and any error
 # messages) to tests/last_test_run.log, in addition to printing it as usual.

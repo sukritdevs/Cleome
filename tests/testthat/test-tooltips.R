@@ -3,7 +3,7 @@
 # fails if any has neither an exact dictionary entry nor a pattern rule.
 
 collect_control_ids <- function() {
-  files <- list.files(file.path(project_root(), "R/modules"), full.names = TRUE, pattern = "[.]R$")
+  files <- list.files(file.path(project_root(), "R"), full.names = TRUE, pattern = "^mod_.*[.]R$")
   fn_ok <- "Input$|Buttons?$|Group$|Switch|Picker|^actionButton$|^actionLink$|^downloadButton$|colourInput|slider_tip|checkbox|radio|select|numeric|text|Range"
   ids <- character()
   walk <- function(e) {
