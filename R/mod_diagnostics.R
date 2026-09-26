@@ -60,6 +60,49 @@ diagnosticsServer <- function(id, rv) {
       tagList(sprintf("%d of %d", cur, length(vars)), tags$span(class = "d-none d-md-inline", " \u00b7 use \u2190 \u2192 keys"))
     })
 
+    output$distribution_plots <- renderUI({
+      req(input$dist_var)
+      df  <- active_data()
+      col <- df[[input$dist_var]]
+      s   <- compute_dist_stats(col)
+      warns <- dist_warnings(s)
+
+      # Explain which normality test is being used and why
+      test_note <- if (s$n <= 50) {
+        div(class = "alert alert-secondary small py-2 mt-2",
+            tags$b("Normality test: "), "Shapiro-Wilk (SW) — optimal power for N ≤ 50. ",
+            "Razali & Wah (2011)", ".")
+      } else if (s$n <= 2000) {
+        div(class = "alert alert-secondary small py-2 mt-2",
+            tags$b("Normality test: "), "Anderson-Darling (AD) — more sensitive to tail departures than SW; ",
+            "preferred for N 50–2000 and for Likert/symptom distributions (Stephens, 1974). ",
+            "Razali & Wah (2011)",
+            ". Note: at N > 200, even trivially small departures become statistically significant — ",
+            "assess practical significance via Q-Q plot and skewness magnitude, not p-value alone.")
+      } else {
+        div(class = "alert alert-secondary small py-2 mt-2",
+            tags$b("Normality test: "), "Kolmogorov-Smirnov/Lilliefors — used at N > 2000. ",
+            "At very large N, virtually all distributions test as non-normal. ",
+            "Focus on the Q-Q plot shape and |skew| > 2 as practical thresholds rather than p-values.")
+      }
+
+      tagList(
+        layout_columns(
+          col_widths = c(6, 6),
+          card(card_body(class = "p-2", plotOutput(ns("hist_plot"), height = "220px"))),
+          card(card_body(class = "p-2", plotOutput(ns("qq_plot"),   height = "220px")))
+        ),
+        test_note,
+        if (length(warns) > 0)
+          div(
+            class = "mt-2",
+            lapply(warns, function(w)
+              div(class = paste0("alert alert-", w$class, " py-2 mb-1 small"),
+                  tags$i(class = paste0("bi bi-", w$icon, " me-1")), w$text))
+          )
+      )
+    })
+
     output$hist_plot <- renderPlot({
       req(input$dist_var)
       col <- active_data()[[input$dist_var]]
@@ -82,6 +125,52 @@ diagnosticsServer <- function(id, rv) {
         geom_abline(colour = "#e74c3c", linewidth = 1) +
         labs(x = "Theoretical Quantiles", y = "Sample Quantiles") +
         theme_minimal(base_size = 12)
+    })
+
+    # ── Normality summary (all variables at once) ────────────────────────────
+    # The Distributions tab above already lets a researcher inspect one
+    # variable at a time (histogram/Q-Q/compute_dist_stats()'s full set of
+    # numbers). For a p = 10-30 variable dataset, clicking through each one
+    # individually to build a sense of "which variables are the problem
+    # children" is slow — this table puts skewness, kurtosis, and all three
+    # normality-test p-values for every variable side by side in one place,
+    # reusing compute_dist_stats() (already used per-variable above) so the
+    # numbers are guaranteed identical to what the Distributions tab shows.
+    normality_summary_df <- reactive({
+      req(rv$data)
+      df <- active_data()
+      req(ncol(df) > 0)
+
+      rows <- lapply(colnames(df), function(v) {
+        s <- compute_dist_stats(df[[v]])
+
+        # Flag 1 — skewness/kurtosis-based rule of thumb: |skew| <= 2 and
+        # |excess kurtosis| <= 7 is the same "severe" cutoff already used
+        # elsewhere in this module's warning banners (West, Finney &
+        # DiStefano's widely-cited continuous-data convention).
+        sk_ok <- !is.na(s$skew) && !is.na(s$kurt) && abs(s$skew) <= 2 && abs(s$kurt) <= 7
+        flag_skew_kurt <- if (is.na(s$skew) || is.na(s$kurt)) "Unable to assess" else if (sk_ok) "Yes" else "No"
+
+        # Flag 2 — formal-test-based: normal only if EVERY test that could
+        # actually be computed for this variable's N (see compute_dist_stats()
+        # for the N-based applicability of each test) failed to reject H0
+        # (p > .05). A test that returned NA because it wasn't applicable at
+        # this N is excluded rather than counted as a "fail".
+        p_vals <- c(SW = s$sw_p, KS = s$ks_p, AD = s$ad_p)
+        p_avail <- p_vals[!is.na(p_vals)]
+        flag_formal <- if (length(p_avail) == 0) "Unable to assess"
+                       else if (all(p_avail > 0.05)) "Yes" else "No"
+
+        data.frame(
+          Variable  = v, N = s$n,
+          Skewness  = round(s$skew, 3), Kurtosis = round(s$kurt, 3),
+          KS_p      = round(s$ks_p, 4), AD_p = round(s$ad_p, 4), SW_p = round(s$sw_p, 4),
+          Normal_SkewKurtosis = flag_skew_kurt,
+          Normal_FormalTests  = flag_formal,
+          stringsAsFactors = FALSE
+        )
+      })
+      do.call(rbind, rows)
     })
 
     output$normality_summary_ui <- renderUI({
@@ -144,6 +233,19 @@ diagnosticsServer <- function(id, rv) {
                      class = "btn-outline-primary mb-3", icon = icon("search")),
         uiOutput(ns("redundancy_results"))
       )
+    })
+
+    observeEvent(input$run_redundancy, {
+      df <- active_data()
+      withProgress(message = "Running redundancy analysis…", {
+        tryCatch({
+          # Try EGAnet::UVA (v1.0+), fall back to correlation-based detection
+          result <- redundancy_detect(df)
+          rv$goldbricker <- result
+        }, error = function(e) {
+          showNotification(paste("Redundancy error:", e$message), type = "error", duration = NULL)
+        })
+      })
     })
 
     output$redundancy_results <- renderUI({
@@ -271,6 +373,197 @@ diagnosticsServer <- function(id, rv) {
         cor(df, use = "pairwise.complete.obs", method = "pearson")
       })
     })
-  }
+
+    output$cormat_plot <- renderPlot({
+      req(input$cor_method)
+      cor_mat   <- cormat_data()
+      order_arg <- if (input$cor_order == "hclust") "hclust" else "original"
+      corrplot::corrplot(
+        cor_mat,
+        method     = "color",
+        type       = "lower",
+        order      = order_arg,
+        tl.cex     = 0.85,
+        tl.col     = "black",
+        addCoef.col = if (isTRUE(input$cor_show_values)) "black" else NULL,
+        number.cex  = 0.65,
+        col         = corrplot::COL2("RdBu", 200),
+        mar         = c(0, 0, 1, 0)
+      )
+    })
+
+    output$cormat_table <- renderDT({
+      req(input$cor_method)
+      cor_mat <- cormat_data()
+      df_out  <- round(as.data.frame(cor_mat), 3)
+      datatable(
+        df_out,
+        options = list(scrollX = TRUE, pageLength = 30, dom = "t"),
+        class   = "compact stripe hover"
+      ) |>
+        formatStyle(
+          columns    = colnames(df_out),
+          background = styleInterval(
+            c(-0.5, -0.2, 0.2, 0.5),
+            c("#f8b4b4", "#fce8e8", "#ffffff", "#d4edda", "#a8d5a2")
+          )
+        )
+    })
+
+  })
+}
+
+# ── Helpers ───────────────────────────────────────────────────────────────────
+
+redundancy_detect <- function(df) {
+  # Try EGAnet::UVA first (v1.0+), then fall back to simple correlation method
+  result <- tryCatch({
+    res <- EGAnet::UVA(data = df, reduce = FALSE, verbose = FALSE)
+    # Extract pairs from UVA result
+    pairs <- list()
+    if (!is.null(res$redundant)) {
+      rmat <- res$redundant
+      for (i in seq_len(nrow(rmat))) {
+        key <- paste(rmat[i, 1], "-", rmat[i, 2])
+        pairs[[key]] <- if (!is.null(res$wto)) res$wto[rmat[i,1], rmat[i,2]] else NA
+      }
+    }
+    list(pairs = pairs, method = "UVA")
+  }, error = function(e) {
+    # Fallback: simple high-correlation detection
+    cor_mat <- cor(df, use = "pairwise.complete.obs")
+    diag(cor_mat) <- 0
+    idx <- which(abs(cor_mat) > 0.90, arr.ind = TRUE)
+    idx <- idx[idx[,1] < idx[,2], , drop = FALSE]
+    pairs <- list()
+    if (nrow(idx) > 0) {
+      for (k in seq_len(nrow(idx))) {
+        v1 <- colnames(df)[idx[k,1]]
+        v2 <- colnames(df)[idx[k,2]]
+        key <- paste(v1, "-", v2)
+        pairs[[key]] <- cor_mat[idx[k,1], idx[k,2]]
+      }
+    }
+    list(pairs = pairs, method = "correlation")
+  })
+  result
+}
+
+compute_dist_stats <- function(col) {
+  col <- na.omit(col)
+  n   <- length(col)
+  m   <- mean(col)
+  s   <- sd(col)
+  skw <- if (s > 0) (sum((col - m)^3) / n) / (s^3) else NA_real_
+  krt <- if (s > 0) (sum((col - m)^4) / n) / (s^4) - 3 else NA_real_
+  floor_pct   <- 100 * mean(col == min(col))
+  ceiling_pct <- 100 * mean(col == max(col))
+
+  # Shapiro-Wilk: valid 3 ≤ N ≤ 5000; unreliable with very large N (trivial departures become significant)
+  sw_p <- if (n >= 3 && n <= 5000)
+    tryCatch(shapiro.test(col)$p.value, error = function(e) NA_real_)
+  else NA_real_
+
+  # Kolmogorov-Smirnov (Lilliefors): better for N > 5000 (uses estimated mean/sd, not fixed)
+  ks_p <- tryCatch({
+    if (requireNamespace("nortest", quietly = TRUE) && n >= 5) {
+      nortest::lillie.test(col)$p.value
+    } else {
+      ks.test(col, "pnorm", mean = m, sd = s)$p.value
+    }
+  }, error = function(e) NA_real_)
+
+  # Anderson-Darling: more sensitive to tails; preferred for Likert/skewed distributions
+  ad_p <- tryCatch({
+    if (requireNamespace("nortest", quietly = TRUE) && n >= 8)
+      nortest::ad.test(col)$p.value
+    else NA_real_
+  }, error = function(e) NA_real_)
+
+  list(mean = m, sd = s, skew = skw, kurt = krt,
+       floor_pct = floor_pct, ceiling_pct = ceiling_pct,
+       sw_p = sw_p, ks_p = ks_p, ad_p = ad_p, n = n)
+}
+
+dist_warnings <- function(s) {
+  # text fields may be plain strings OR tagList — div() handles both
+  w <- list()
+
+  if (!is.na(s$skew) && abs(s$skew) > 2)
+    w <- c(w, list(list(class = "warning", icon = "exclamation-triangle",
+      text = paste0("Severe skewness (", round(s$skew, 2),
+        ") — |skew| > 2 departs substantially from normality. Consider Spearman correlations ",
+        "or the non-paranormal transformation (Liu et al., 2009). EBICglasso with cor_auto ",
+        "handles ordinal items via polychoric correlations, which is the recommended approach ",
+        "for Likert-scale data."),
+      text_short = paste0("Skew: ", round(s$skew, 2)))))
+
+  # Floor/ceiling: 15–20% cutoff per standard psychometric guidance
+  if (s$floor_pct > 15)
+    w <- c(w, list(list(class = "warning", icon = "exclamation-triangle",
+      text = tagList(
+        paste0("Floor effect: ", round(s$floor_pct, 1),
+          "% of responses at the minimum scale value. Standard psychometric cutoff is 15–20% ("),
+        tags$a("Bowling, 2005", href = "https://www.worldcat.org/isbn/0335214819",
+               target = "_blank"), "; ",
+        tags$a("Terwee et al., 2007", target = "_blank",
+               href = "https://doi.org/10.1016/j.jclinepi.2006.03.012"),
+        "). Floor effects compress distributions and attenuate correlations, leading to underestimated ",
+        "edge weights. Consider: (1) treating the variable as ordinal with polychoric correlations, ",
+        "(2) collapsing scale categories, or (3) excluding the variable if > 50% at floor."
+      ),
+      text_short = paste0("Floor: ", round(s$floor_pct, 1), "%"))))
+
+  if (s$ceiling_pct > 15)
+    w <- c(w, list(list(class = "warning", icon = "exclamation-triangle",
+      text = tagList(
+        paste0("Ceiling effect: ", round(s$ceiling_pct, 1),
+          "% of responses at the maximum scale value. Same concern as floor effects — attenuates ",
+          "correlations and distorts network edges. Common in low-distress samples using symptom scales. ",
+          "Cutoff: > 15% is flagged; > 50% is severe ("),
+        tags$a("Terwee et al., 2007", target = "_blank",
+               href = "https://doi.org/10.1016/j.jclinepi.2006.03.012"), ")."
+      ),
+      text_short = paste0("Ceiling: ", round(s$ceiling_pct, 1), "%"))))
+
+  # Normality tests — method chosen by sample size
+  if (!is.na(s$sw_p) && s$n <= 50 && s$sw_p < 0.05)
+    w <- c(w, list(list(class = "info", icon = "info-circle",
+      text = tagList(
+        paste0("Shapiro-Wilk (N ≤ 50): p = ", round(s$sw_p, 4),
+          " — significant departure from normality. SW has optimal power for small samples ("),
+        "Razali & Wah, 2011",
+        "). At N > 2000, SW detects trivially small departures — interpret Q-Q plot shape instead."
+      ),
+      text_short = paste0("SW p=", round(s$sw_p, 3)))))
+
+  if (!is.na(s$ad_p) && s$n > 50 && s$ad_p < 0.05)
+    w <- c(w, list(list(class = "info", icon = "info-circle",
+      text = tagList(
+        paste0("Anderson-Darling (N > 50): p = ", round(s$ad_p, 4),
+          " — departure from normality. AD weights tail departures more heavily than SW, making it ",
+          "appropriate for Likert-type and symptom data (Stephens, 1974; "),
+        "Razali & Wah, 2011",
+        paste0("). At N > 200 even trivially small departures become significant — assess practical ",
+          "significance via Q-Q plot and skewness magnitude.")
+      ),
+      text_short = paste0("AD p=", round(s$ad_p, 3)))))
+
+  if (!is.na(s$ks_p) && s$n > 2000 && s$ks_p < 0.05)
+    w <- c(w, list(list(class = "info", icon = "info-circle",
+      text = paste0("Kolmogorov-Smirnov/Lilliefors (N = ", s$n, "): p = ", round(s$ks_p, 4),
+        " — at large N, virtually all distributions differ significantly from normality. ",
+        "Focus on skewness magnitude and Q-Q plot shape for substantive decisions."),
+      text_short = paste0("KS p=", round(s$ks_p, 3)))))
+  w
+}
+
+stat_pill <- function(label, value) {
+  div(
+    class = "text-center px-3 py-1 border rounded bg-light",
+    div(class = "text-muted", style = "font-size:0.7rem;", label),
+    div(class = "fw-bold", style = "font-size:0.95rem;", value)
   )
 }
+
+
