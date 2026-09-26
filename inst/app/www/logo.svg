@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Cleome logo">
+  <!--
+    Cleome logo — a network graph in the shape of the cleome (spider) flower
+    the app is named after: five outer nodes ("petals") connected to a
+    central node, with thin cross-edges between neighbouring petals so it
+    reads unambiguously as a network diagram rather than a generic flower
+    icon. Colours match the app's redesigned theme colours (see
+    R/app_ui.R's app_theme / inst/app/www/custom.css's tokens): primary
+    slate-indigo #3B4C77 for edges/centre, ink #1D2530 for the outer node
+    ring, on a transparent background so it sits correctly on both the
+    light and dark sidebar.
+  -->
+  <g fill="none" stroke="#3B4C77" stroke-width="2" stroke-linecap="round">
+    <!-- spokes: centre to each of the five petal nodes -->
+    <line x1="32" y1="32" x2="32" y2="8"/>
+    <line x1="32" y1="32" x2="53.8" y2="19.5"/>
+    <line x1="32" y1="32" x2="45.8" y2="44.5"/>
+    <line x1="32" y1="32" x2="18.2" y2="44.5"/>
+    <line x1="32" y1="32" x2="10.2" y2="19.5"/>
+    <!-- petal-to-neighbour cross edges, thinner and lighter so the spokes
+         still read as the primary structure -->
+    <g stroke="#3B4C77" stroke-opacity="0.45" stroke-width="1.4">
+      <line x1="32" y1="8" x2="53.8" y2="19.5"/>
+      <line x1="53.8" y1="19.5" x2="45.8" y2="44.5"/>
+      <line x1="45.8" y1="44.5" x2="18.2" y2="44.5"/>
+      <line x1="18.2" y1="44.5" x2="10.2" y2="19.5"/>
+      <line x1="10.2" y1="19.5" x2="32" y2="8"/>
+    </g>
+  </g>
+  <!-- outer "petal" nodes -->
+  <g fill="#1D2530">
+    <circle cx="32"   cy="8"    r="5.4"/>
+    <circle cx="53.8" cy="19.5" r="5.4"/>
+    <circle cx="45.8" cy="44.5" r="5.4"/>
+    <circle cx="18.2" cy="44.5" r="5.4"/>
+    <circle cx="10.2" cy="19.5" r="5.4"/>
+  </g>
+  <!-- centre node, drawn last so it sits on top of the spokes -->
+  <circle cx="32" cy="32" r="7.2" fill="#3B4C77"/>
+</svg>
