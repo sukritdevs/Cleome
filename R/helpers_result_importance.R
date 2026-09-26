@@ -63,6 +63,40 @@ RESULT_IMPORTANCE_BURGER2023 <- list(
     tier = 1L, main_text_stat = NULL,
     note = "Centrality indices (Strength/Expected Influence) are near-universally reported in the main text alongside the network plot (Bringmann et al.; Robinaugh et al. on EI scaling)."
   ),
+  weight_matrix = list(
+    tier = 1L,
+    main_text_stat = function(rv) {
+      wm <- rv$weight_matrix
+      if (is.null(wm)) return(NULL)
+      n <- ncol(wm)
+      offdiag <- wm[lower.tri(wm)]
+      n_edges <- sum(abs(offdiag) > 1e-8, na.rm = TRUE)
+      n_possible <- length(offdiag)
+      density <- if (n_possible > 0) n_edges / n_possible else NA_real_
+      rng <- suppressWarnings(range(offdiag[abs(offdiag) > 1e-8], na.rm = TRUE))
+      sprintf(
+        "The estimated network retained %d of %d possible edges (density = %s), with non-zero edge weights ranging from %s to %s.",
+        n_edges, n_possible,
+        if (is.na(density)) "NA" else apa_num_noz(round(density, 2), 2),
+        if (all(is.na(rng))) "NA" else apa_num_noz(round(rng[1], 2), 2),
+        if (all(is.na(rng))) "NA" else apa_num_noz(round(rng[2], 2), 2)
+      )
+    },
+    note = "Burger et al. (2023) recommend reporting network density and the edge-weight range in text; the full edge-weight matrix is standard supplementary material, not a main-text table."
+  ),
+  predictability = list(
+    tier = 1L,
+    main_text_stat = function(rv) {
+      r2 <- rv$r2_values
+      if (is.null(r2) || length(r2) == 0) return(NULL)
+      vals <- as.numeric(r2)
+      sprintf("Average node predictability was R² = %s (range: %s–%s), indicating the mean proportion of each node's variance explained by its neighbours in the network.",
+              apa_num_noz(round(mean(vals, na.rm = TRUE), 2), 2),
+              apa_num_noz(round(min(vals, na.rm = TRUE), 2), 2),
+              apa_num_noz(round(max(vals, na.rm = TRUE), 2), 2))
+    },
+    note = "Haslbeck & Fried (2017) frame mean predictability as a headline summary of how self-contained the network is; the full per-node table is supplementary."
+  ),
 
   # ── Tier 2 — standard supplementary material ────────────────────────────
   communities = list(

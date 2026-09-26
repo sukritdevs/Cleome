@@ -60,6 +60,36 @@ diagnosticsServer <- function(id, rv) {
       tagList(sprintf("%d of %d", cur, length(vars)), tags$span(class = "d-none d-md-inline", " \u00b7 use \u2190 \u2192 keys"))
     })
 
+    output$dist_stats_inline <- renderUI({
+      req(input$dist_var)
+      col   <- active_data()[[input$dist_var]]
+      s     <- compute_dist_stats(col)
+      warns <- dist_warnings(s)
+
+      # Choose which normality test to show based on N
+      norm_pill <- if (s$n <= 50 && !is.na(s$sw_p)) {
+        stat_pill("SW p", round(s$sw_p, 4))
+      } else if (s$n > 50 && !is.na(s$ad_p)) {
+        stat_pill("AD p", round(s$ad_p, 4))
+      } else if (!is.na(s$ks_p)) {
+        stat_pill("KS p", round(s$ks_p, 4))
+      } else NULL
+
+      div(
+        class = "d-flex gap-3 align-items-center flex-wrap",
+        stat_pill("N",        s$n),
+        stat_pill("Mean",     round(s$mean, 2)),
+        stat_pill("SD",       round(s$sd, 2)),
+        stat_pill("Skewness", round(s$skew %||% NA, 2)),
+        stat_pill("Kurtosis", round(s$kurt %||% NA, 2)),
+        norm_pill,
+        if (length(warns) > 0)
+          div(class = "ms-auto",
+              lapply(warns, function(w)
+                span(class = paste0("badge bg-", w$class, " me-1"), w$text_short)))
+      )
+    })
+
     output$distribution_plots <- renderUI({
       req(input$dist_var)
       df  <- active_data()
