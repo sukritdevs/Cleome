@@ -343,6 +343,34 @@ communitiesServer <- function(id, rv) {
       })
     })
 
+    # Render per-node selectInput using defined communities
+    output$node_assignment_rows <- renderUI({
+      assign_epoch()
+      mc_now <- isolate(rv$manual_communities)
+      nodes <- rv$node_names %||% colnames(rv$weight_matrix)
+      defs  <- comm_defs()
+      if (length(defs) == 0)
+        return(div(class = "text-muted small", "Define communities in Import above first."))
+
+      choices <- c("— Unassigned —" = "", setNames(sapply(defs, `[[`, "name"), sapply(defs, `[[`, "name")))
+
+      lapply(nodes, function(v) {
+        cur_val <- mc_now[[v]] %||% ""
+        # get color for current assignment
+        def_match <- Filter(function(d) d$name == cur_val, defs)
+        bg <- if (length(def_match) > 0) hex_alpha(def_match[[1]]$color, 0.15) else "transparent"
+        div(
+          class = "d-flex align-items-center gap-2 mb-1 p-1 rounded",
+          style = paste0("background:", bg, ";"),
+          div(class = "small fw-semibold", style = "min-width:140px; max-width:200px;", v),
+          selectInput(ns(paste0("assign_", v)), label = NULL,
+                      choices  = choices,
+                      selected = cur_val,
+                      width    = "220px")
+        )
+      })
+    })
+
     # Pull the per-variable dropdown values into rv$manual_communities
     sync_assignments <- function() {
       nodes <- isolate(rv$node_names) %||% colnames(isolate(rv$weight_matrix))
@@ -539,6 +567,25 @@ communitiesServer <- function(id, rv) {
               list(ega = ega_res, membership = ega_res$wc)
             },
 
+            louvain = {
+              g <- igraph::graph_from_adjacency_matrix(
+                abs(wm), mode = "undirected", weighted = TRUE, diag = FALSE
+              )
+              raw_runs <- lapply(seq_len(input$louvain_runs %||% 100), function(i)
+                igraph::cluster_louvain(g)$membership)
+              # Louvain community labels are arbitrary/unaligned between
+              # independent runs (label-switching problem) — a naive per-node
+              # mode over raw integer labels does not reconstruct a valid
+              # consensus partition. Align every run to the first run's
+              # labeling via max-overlap matching before pooling.
+              ref_labels   <- raw_runs[[1]]
+              aligned_runs <- lapply(raw_runs, function(run)
+                align_labels_to_reference(run, ref_labels))
+              modal <- apply(do.call(rbind, aligned_runs), 2, function(x)
+                as.integer(names(sort(table(x), decreasing = TRUE)[1])))
+              list(membership = modal)
+            },
+
             leiden = {
               if (!requireNamespace("leiden", quietly = TRUE)) {
                 showNotification(
@@ -608,12 +655,211 @@ communitiesServer <- function(id, rv) {
             spinglass = sprintf("Spinglass (spins=%d)", input$spinglass_spins %||% 25),
             input$algo
           )
+          algo_citations <- switch(input$algo,
+            walktrap  = c("pons_walktrap"),
+            ega       = c("golino_ega"),
+            louvain   = c("blondel_louvain"),
+            leiden    = c("traag_leiden"),
+            infomap   = c("rosvall_infomap"),
+            spinglass = character(0),
+            character(0)
+          )
+          log_decision(
+            rv, step = "Community Detection", decision = "Algorithm",
+            choice = paste0(algo_label, " — ", n_comms, " communities detected"),
+            rationale = "Data-driven community detection on the estimated network.",
+            citation_keys = algo_citations
+          )
+        }, error = function(e) {
+          showNotification(paste("Community detection error:", e$message), type = "error", duration = NULL)
+        })
+      })
+    })
+
+    # ── Bootstrap EGA ─────────────────────────────────────────────────────────
+    observeEvent(input$run_boot_ega, {
+      req(rv$analysis_data)
+      withProgress(message = "Running Bootstrap EGA…", {
+        tryCatch({
+          boot_ega <- EGAnet::bootEGA(
+            rv$analysis_data,
+            iter     = input$ega_boots %||% 1000,
+            type     = "resampling",
+            ncores   = rv$n_cores %||% 1L,
+            verbose  = FALSE
+          )
+          rv$boot_ega <- boot_ega
+          showNotification("Bootstrap EGA complete.", type = "message")
+        }, error = function(e) {
+          showNotification(paste("Bootstrap EGA error:", e$message), type = "error")
+        })
+      })
+    })
+
+    output$detection_status <- renderUI({
+      m <- rv$community_membership
+      if (is.null(m)) return(if (!is.null(rv$network_object)) skeleton_card(4, 22) else NULL)
+
+      n_comms <- length(unique(m))
+      sizes   <- table(m)
+
+      tagList(
+        div(
+          class = "alert alert-success",
+          icon("check"), " ",
+          tags$b(n_comms, " communities detected"),
+          " via ", tags$em(rv$community_source %||% "unknown"),
+          tags$br(),
+          tags$small("Sizes: ",
+                     paste(sapply(seq_along(sizes), function(i)
+                       paste0("C", i, "=", sizes[i])), collapse = " | "))
+        ),
+
+        # Bootstrap EGA stability (if run)
+        if (!is.null(rv$boot_ega)) {
+          card(
+            card_header(tags$b("Bootstrap EGA Item Stability")),
+            card_body(
+              plotOutput(ns("boot_ega_plot"), height = "300px"),
+              div(class = "small text-muted mt-2",
+                  "Items with stability < 0.75 (grey) may not belong reliably
+                   to a single community.")
+            )
+          )
         }
-        )
-      }
       )
-    }
-    )
-  }
-  )
+    })
+
+    output$boot_ega_plot <- renderPlot({
+      req(rv$boot_ega)
+      tryCatch(
+        EGAnet::itemStability(rv$boot_ega),
+        error = function(e) {
+          plot.new(); text(0.5, 0.5, "Item stability plot failed.", cex = 1.2)
+        }
+      )
+    })
+
+    # ── Community results (shared between manual and algorithmic) ─────────────
+    output$community_results <- renderUI({
+      m <- rv$community_membership
+      if (is.null(m)) return(NULL)
+
+      nodes <- rv$node_names %||% paste0("V", seq_along(m))
+
+      comm_df <- data.frame(
+        Variable  = nodes,
+        Community = rv$community_labels[m],
+        ID        = m,
+        stringsAsFactors = FALSE
+      )
+
+      tagList(
+        card(
+          card_header(tags$b("Community Membership")),
+          card_body(
+            div(
+              class = "alert alert-info small py-2 mb-3",
+              bsicons::bs_icon("info-circle"),
+              " Go to Visualise Visualise → 'Color nodes by: Community' to see communities on the network."
+            ),
+            layout_columns(
+              col_widths = c(7, 5),
+              DTOutput(ns("community_table")),
+              div(
+                class = "small text-muted",
+                tags$p("Community assignments are now available for:"),
+                tags$ul(
+                  tags$li("Network visualisation (Visualise) — color nodes by community"),
+                  tags$li("Bridge analysis (Bridge) — cross-community connections")
+                ),
+                downloadButton(ns("dl_community_csv"), "Download CSV",
+                               class = "btn-sm btn-outline-secondary"),
+                div(class = "alert alert-warning small p-2 mt-3",
+                    "Communities reflect statistical clustering — not necessarily meaningful
+                     psychological dimensions or clinical subtypes. Validate against theory.")
+              )
+            )
+          )
+        )
+      )
+    })
+
+    output$community_table <- renderDT({
+      m <- rv$community_membership
+      req(m)
+      nodes   <- rv$node_names %||% paste0("V", seq_along(m))
+      comm_df <- data.frame(
+        Variable  = nodes,
+        Community = rv$community_labels[m],
+        stringsAsFactors = FALSE
+      )
+      datatable(comm_df, rownames = FALSE,
+                options = list(dom = "ft", pageLength = 30),
+                class = "compact stripe")
+    })
+
+  })
 }
+
+
+# Aligns community labels from one Louvain run to a reference run's labels
+# using maximum-overlap (contingency table) matching. Community-detection
+# labels are arbitrary and unaligned between independent runs (the
+# label-switching problem), so simply taking the per-node mode of raw
+# integer labels across runs does not reconstruct a valid consensus
+# partition. This performs a simple greedy max-overlap relabeling: reference
+# communities are matched (largest overlap first) to whichever new-run label
+# overlaps them the most, so that after alignment the labels are comparable
+# across runs and a per-node mode is meaningful.
+align_labels_to_reference <- function(new_labels, ref_labels) {
+  new_labels <- as.integer(new_labels)
+  ref_labels <- as.integer(ref_labels)
+
+  ref_ids <- sort(unique(ref_labels))
+  new_ids <- sort(unique(new_labels))
+
+  tab <- table(
+    factor(ref_labels, levels = ref_ids),
+    factor(new_labels, levels = new_ids)
+  )
+
+  mapping <- setNames(rep(NA_integer_, length(new_ids)), as.character(new_ids))
+  remaining_ref <- as.character(ref_ids)
+  remaining_new <- as.character(new_ids)
+
+  while (length(remaining_new) > 0 && length(remaining_ref) > 0) {
+    sub  <- tab[remaining_ref, remaining_new, drop = FALSE]
+    best <- which(sub == max(sub), arr.ind = TRUE)[1, , drop = FALSE]
+    best_ref <- remaining_ref[best[1, "row"]]
+    best_new <- remaining_new[best[1, "col"]]
+    mapping[best_new] <- as.integer(best_ref)
+    remaining_ref <- setdiff(remaining_ref, best_ref)
+    remaining_new <- setdiff(remaining_new, best_new)
+  }
+
+  # New-run communities with no reference counterpart (e.g. this run found
+  # more communities than the reference run) get fresh labels beyond the
+  # highest reference id, so they are never silently merged into an
+  # unrelated existing community.
+  next_id <- max(ref_ids, na.rm = TRUE) + 1L
+  for (nm in names(mapping)) {
+    if (is.na(mapping[nm])) {
+      mapping[nm] <- next_id
+      next_id <- next_id + 1L
+    }
+  }
+
+  unname(mapping[as.character(new_labels)])
+}
+
+
+hex_alpha <- function(hex, alpha = 0.2) {
+  rgb_vals <- grDevices::col2rgb(hex) / 255
+  sprintf("rgba(%d,%d,%d,%.2f)",
+          round(rgb_vals[1] * 255),
+          round(rgb_vals[2] * 255),
+          round(rgb_vals[3] * 255),
+          alpha)
+}
+
