@@ -288,6 +288,332 @@ communitiesServer <- function(id, rv) {
         showNotification("Imported community definitions from variable groups.", type = "message")
       }
     })
+
+    # Batch assignment
+    observeEvent(input$do_batch_assign, {
+      vars <- input$batch_vars
+      comm <- input$batch_target_comm
+      if (is.null(vars) || length(vars) == 0) {
+        showNotification("Select at least one variable.", type = "warning"); return()
+      }
+      if (is.null(comm) || comm == "") {
+        showNotification("Select a community to assign to.", type = "warning"); return()
+      }
+      mc <- rv$manual_communities
+      if (is.null(mc)) mc <- list()
+      sync_assignments()
+      mc <- rv$manual_communities %||% list()
+      for (v in vars) mc[[v]] <- comm
+      rv$manual_communities <- mc
+      bump_assign()
+      apply_manual_communities()
+      showNotification(
+        paste0("Assigned ", length(vars), " variable(s) to '", comm, "'."),
+        type = "message"
+      )
+    })
+
+    # Import configuration
+    observeEvent(input$load_comm_config, {
+      req(input$load_comm_config)
+      tryCatch({
+        config <- jsonlite::read_json(input$load_comm_config$datapath, simplifyVector = FALSE)
+        if (!is.null(config$community_definitions)) {
+          comm_defs(lapply(config$community_definitions, function(d)
+            list(name = d$name, color = d$color %||% "#3B4C77")))
+        }
+        if (!is.null(config$variable_assignments)) {
+          mc <- as.list(config$variable_assignments)
+          rv$manual_communities <- mc
+          bump_assign()
+        }
+        # Restore labels if present and var_manifest exists
+        if (!is.null(config$var_manifest_labels) && !is.null(rv$var_manifest)) {
+          for (v in names(config$var_manifest_labels)) {
+            if (v %in% names(rv$var_manifest)) {
+              lbl <- config$var_manifest_labels[[v]]
+              if (!is.null(lbl$label)) rv$var_manifest[[v]]$label <- lbl$label
+              if (!is.null(lbl$group)) rv$var_manifest[[v]]$group <- lbl$group
+            }
+          }
+        }
+        showNotification("Configuration imported successfully.", type = "message")
+      }, error = function(e) {
+        showNotification(paste("Import failed:", e$message), type = "error", duration = NULL)
+      })
+    })
+
+    # Pull the per-variable dropdown values into rv$manual_communities
+    sync_assignments <- function() {
+      nodes <- isolate(rv$node_names) %||% colnames(isolate(rv$weight_matrix))
+      mc    <- isolate(rv$manual_communities) %||% list()
+      changed <- FALSE
+      for (v in nodes) {
+        val <- isolate(input[[paste0("assign_", v)]])
+        if (!is.null(val) && !identical(val, mc[[v]] %||% "")) { mc[[v]] <- val; changed <- TRUE }
+      }
+      if (changed) rv$manual_communities <- mc
+      invisible(changed)
+    }
+
+    # Apply manual communities as soon as they are complete and consistent.
+    apply_manual_communities <- function() {
+      nodes <- isolate(rv$node_names) %||% colnames(isolate(rv$weight_matrix))
+      defs  <- comm_defs()
+      if (length(defs) == 0 || is.null(nodes)) return(invisible(FALSE))
+      mc <- isolate(rv$manual_communities) %||% list()
+      labels <- vapply(nodes, function(v) as.character(mc[[v]] %||% ""), "")
+      if (any(!nzchar(labels))) return(invisible(FALSE))
+      unique_comms <- vapply(defs, `[[`, "", "name")
+      membership   <- match(labels, unique_comms)
+      if (anyNA(membership)) return(invisible(FALSE))
+      cols <- setNames(vapply(defs, `[[`, "", "color"), unique_comms)
+
+      unchanged <- identical(isolate(rv$community_source), "manual") &&
+        identical(isolate(rv$community_membership), membership) &&
+        identical(isolate(rv$community_labels), unique_comms) &&
+        identical(isolate(rv$community_colors), cols)
+      if (unchanged) return(invisible(TRUE))
+
+      rv$community_membership <- membership
+      rv$community_labels     <- unique_comms
+      rv$community_colors     <- cols
+      rv$community_source     <- "manual"
+      rv$communities_est_id   <- isolate(rv$estimation_id) %||% 0L
+      rv$manual_communities   <- as.list(setNames(labels, nodes))
+
+      log_decision(
+        rv, step = "Community Detection", decision = "Algorithm",
+        choice = sprintf("Manual (a priori) assignment \u2014 %d communities", length(unique_comms)),
+        rationale = "Communities defined a priori from theory/prior research rather than detected algorithmically.",
+        citation_keys = character(0)
+      )
+      invisible(TRUE)
+    }
+
+    observeEvent(list(assign_inputs_d(), comm_defs()), {
+      if (!identical(input$community_mode, "manual")) return()
+      sync_assignments()
+      apply_manual_communities()
+    }, ignoreInit = TRUE)
+
+    output$manual_status <- renderUI({
+      nodes <- rv$node_names %||% colnames(rv$weight_matrix)
+      mc    <- rv$manual_communities %||% list()
+      n_assigned <- sum(vapply(nodes, function(v) nzchar(as.character(mc[[v]] %||% "")), TRUE))
+      applied <- identical(rv$community_source, "manual") && !is.null(rv$community_membership)
+      if (length(comm_defs()) == 0) {
+        div(class = "small text-muted", "Create at least one community above, then assign variables to it.")
+      } else if (applied && n_assigned == length(nodes)) {
+        div(class = "alert alert-success py-2 mb-0 small",
+            bsicons::bs_icon("check-circle-fill"), " Applied automatically: ",
+            tags$b(length(rv$community_labels)), " communities covering all ", length(nodes), " variables.")
+      } else {
+        div(class = "small text-muted",
+            bsicons::bs_icon("hourglass-split"), sprintf(" %d of %d variables assigned. ", n_assigned, length(nodes)),
+            "Communities are applied automatically as soon as every variable belongs to one.")
+      }
+    })
+
+    # ── ALGORITHMIC COMMUNITY DETECTION ──────────────────────────────────────
+    output$algorithmic_ui <- renderUI({
+      tagList(
+        layout_sidebar(
+          sidebar = sidebar(
+            width = 280,
+            selectInput(
+              ns("algo"),
+              "Algorithm:",
+              choices = c(
+                "Walktrap (recommended)"              = "walktrap",
+                "Exploratory Graph Analysis (EGA)"   = "ega",
+                "Louvain (large networks)"            = "louvain",
+                if (requireNamespace("leiden", quietly = TRUE))
+                  c("Leiden (advanced)" = "leiden"),
+                "Infomap (flow-based, large/dense networks)" = "infomap",
+                "Spinglass (expert — fully connected only)" = "spinglass"
+              ),
+              selected = "walktrap"
+            ),
+            if (!requireNamespace("leiden", quietly = TRUE))
+              div(class = "text-muted small mt-1",
+                  bsicons::bs_icon("info-circle"),
+                  " Leiden community detection unavailable — install the ",
+                  tags$code("leiden"), " package to enable it."),
+            uiOutput(ns("algo_params")),
+            actionButton(ns("run_detection"), "Detect Communities",
+                         class = "btn-primary w-100 mt-2", icon = icon("play")),
+            tags$hr(),
+            # Bootstrap EGA option
+            conditionalPanel(
+              condition = paste0("input['", ns("algo"), "'] == 'ega'"),
+              sliderInput(ns("ega_boots"), "Bootstrap EGA iterations:", 500, 2000, 1000, 100),
+              actionButton(ns("run_boot_ega"), "Run Bootstrap EGA (Stability)",
+                           class = "btn-outline-primary w-100 btn-sm mt-1")
+            )
+          ),
+          div(
+            uiOutput(ns("algo_info")),
+            uiOutput(ns("detection_status"))
+          )
+        )
+      )
+    })
+
+    output$algo_info <- renderUI({
+      switch(input$algo,
+        walktrap = div(class = "alert alert-secondary small p-2 mt-2",
+          tags$b("Walktrap: "), "Simulates random walks through the network — nodes visited
+          together frequently are grouped into a community. Recommended default for psychological networks.",
+          " (", tags$a("Pons & Latapy, 2005", href = "https://doi.org/10.1007/11569596_31",
+                       target = "_blank"), ")"
+        ),
+        ega = tagList(
+          div(class = "alert alert-secondary small p-2 mt-2",
+            tags$b("EGA: "), "Exploratory Graph Analysis estimates dimensions of your scale
+            by applying walktrap to a GGM. Best for questionnaire dimensionality — similar to
+            factor analysis but based on network structure. (",
+            tags$a("Golino & Epskamp, 2017", href = "https://doi.org/10.1371/journal.pone.0174035",
+                   target = "_blank"), ")"
+          ),
+          div(class = "alert alert-warning small p-2",
+              bsicons::bs_icon("flag-fill"),
+              " EGA recovers latent psychological dimensions. It is not the same as
+               finding meaningful symptom clusters — be explicit about which goal you are pursuing.")
+        ),
+        louvain = div(class = "alert alert-secondary small p-2 mt-2",
+          tags$b("Louvain: "), "Fast greedy algorithm suited to large networks (p > 30).
+          Non-deterministic — runs ", code(input$louvain_runs %||% 100), " times and returns
+          the modal solution. (",
+          tags$a("Blondel et al., 2008", href = "https://doi.org/10.1088/1742-5468/2008/10/P10008",
+                 target = "_blank"), ")"
+        ),
+        leiden = div(class = "alert alert-secondary small p-2 mt-2",
+          tags$b("Leiden: "), "Improved version of Louvain that guarantees well-connected
+          communities. Recommended when Louvain gives unstable or fragmented results. (",
+          tags$a("Traag et al., 2019", href = "https://doi.org/10.1038/s41598-019-41695-z",
+                 target = "_blank"), ")"
+        ),
+        infomap = div(class = "alert alert-secondary small p-2 mt-2",
+          tags$b("Infomap: "), "Models information flow (random walks) across the network and
+          finds the community structure that best compresses a description of that flow —
+          a different theoretical basis than Walktrap/Louvain/Leiden's direct optimisation of
+          a modularity-style score, and sometimes better suited to denser or larger networks. Runs ",
+          code(input$infomap_trials %||% 10), " trials and keeps the best (lowest description length). (",
+          tags$a("Rosvall & Bergstrom, 2008", href = "https://doi.org/10.1073/pnas.0706851105",
+                 target = "_blank"), ")"
+        ),
+        NULL
+      )
+    })
+
+    observeEvent(input$run_detection, {
+      req(rv$network_object, rv$weight_matrix)
+      wm    <- rv$weight_matrix
+      nodes <- rv$node_names %||% colnames(wm)
+
+      withProgress(message = "Detecting communities…", {
+        tryCatch({
+          result <- switch(input$algo,
+
+            walktrap = {
+              g <- igraph::graph_from_adjacency_matrix(
+                abs(wm), mode = "undirected", weighted = TRUE, diag = FALSE
+              )
+              igraph::cluster_walktrap(g, steps = input$walktrap_steps %||% 4)
+            },
+
+            ega = {
+              if (isTRUE((rv$network_method %||% "") == "mgm")) {
+                showNotification(
+                  "EGA fits its own Gaussian graphical model from the raw data — it does not use your MGM estimate from Estimate. Walktrap or Louvain operate directly on the MGM weight matrix.",
+                  type = "warning", duration = 10
+                )
+              }
+              ega_res <- EGAnet::EGA(
+                rv$analysis_data %||% as.data.frame(rv$weight_matrix),
+                model  = "glasso",
+                plot.EGA = FALSE,
+                verbose  = FALSE
+              )
+              list(ega = ega_res, membership = ega_res$wc)
+            },
+
+            leiden = {
+              if (!requireNamespace("leiden", quietly = TRUE)) {
+                showNotification(
+                  "Leiden community detection requires the 'leiden' package, which is not installed. Install it with install.packages('leiden') or choose a different algorithm.",
+                  type = "error"
+                )
+                return()
+              }
+              g <- igraph::graph_from_adjacency_matrix(
+                abs(wm), mode = "undirected", weighted = TRUE, diag = FALSE
+              )
+              res <- leiden::leiden(
+                g,
+                resolution_parameter = input$leiden_res %||% 1
+              )
+              list(membership = res)
+            },
+
+            infomap = {
+              g <- igraph::graph_from_adjacency_matrix(
+                abs(wm), mode = "undirected", weighted = TRUE, diag = FALSE
+              )
+              # cluster_infomap() already runs nb.trials internally and keeps
+              # the best (lowest description length) solution itself, unlike
+              # cluster_louvain() above — no separate label-alignment/modal-
+              # voting step is needed here.
+              igraph::cluster_infomap(g, nb.trials = input$infomap_trials %||% 10)
+            },
+
+            spinglass = {
+              g <- igraph::graph_from_adjacency_matrix(
+                abs(wm), mode = "undirected", weighted = TRUE, diag = FALSE
+              )
+              if (!igraph::is.connected(g)) {
+                showNotification(
+                  "Network is not fully connected. Spinglass cannot run. Use Walktrap instead.",
+                  type = "error"
+                )
+                return()
+              }
+              igraph::cluster_spinglass(g, spins = input$spinglass_spins %||% 25)
+            }
+          )
+
+          # Extract membership vector
+          membership <- if (is.list(result) && "membership" %in% names(result)) {
+            result$membership
+          } else if (inherits(result, "communities")) {
+            igraph::membership(result)
+          } else {
+            result
+          }
+          pal <- tryCatch({
+            if (n_comms > 9) {
+              grDevices::colorRampPalette(RColorBrewer::brewer.pal(9, "Pastel1"))(n_comms)
+            } else {
+              RColorBrewer::brewer.pal(max(3, n_comms), "Pastel1")[seq_len(n_comms)]
+            }
+          }, error = function(e) RColorBrewer::brewer.pal(3, "Pastel1")[seq_len(n_comms)])
+
+          algo_label <- switch(input$algo,
+            walktrap  = sprintf("Walktrap (steps=%d)", input$walktrap_steps %||% 4),
+            ega       = "Exploratory Graph Analysis (EGA, glasso model)",
+            louvain   = sprintf("Louvain (%d runs, modal solution)", input$louvain_runs %||% 100),
+            leiden    = sprintf("Leiden (resolution=%s)", input$leiden_res %||% 1),
+            infomap   = sprintf("Infomap (%d trials, best solution)", input$infomap_trials %||% 10),
+            spinglass = sprintf("Spinglass (spins=%d)", input$spinglass_spins %||% 25),
+            input$algo
+          )
+        }
+        )
+      }
+      )
+    }
+    )
   }
   )
 }
