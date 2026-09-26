@@ -84,6 +84,30 @@ RESULT_IMPORTANCE_BURGER2023 <- list(
     },
     note = "Burger et al. (2023) recommend reporting network density and the edge-weight range in text; the full edge-weight matrix is standard supplementary material, not a main-text table."
   ),
+  edge_accuracy = list(
+    tier = 1L,
+    main_text_stat = function(rv) {
+      df <- build_bootstrap_summary_apa_df(rv$boot_accuracy)
+      if (is.null(df)) return(NULL)
+      w <- df$Value[df$Statistic == "Mean 95% CI width"]
+      b <- df$Value[df$Statistic == "Bootstrap resamples (B)"]
+      if (length(w) == 0) return(NULL)
+      sprintf("Bootstrapped edge-weight accuracy (B = %s resamples) yielded a mean 95%% CI width of %s.",
+              if (length(b)) b else "NA", w)
+    },
+    note = "Epskamp et al. (2018) and Burger et al. (2023) treat the bootstrapped accuracy check as mandatory, but conventionally as a one-line summary statistic in text; the full edge-by-edge CI ladder plot/table is supplementary."
+  ),
+  stability = list(
+    tier = 1L,
+    main_text_stat = function(rv) {
+      df <- build_stability_cs_apa_df(rv$cs_coefficients)
+      if (is.null(df)) return(NULL)
+      parts <- sprintf("%s CS = %s (%s)", df$Measure, df$CS_Coefficient, df$Interpretation)
+      paste0("Centrality stability, assessed via case-dropping subset bootstrapping, yielded: ",
+             paste(parts, collapse = "; "), ".")
+    },
+    note = "Epskamp et al. (2018) single out the CS-coefficient as the one stability number that MUST appear in the main text regardless of study focus; the full stability plot is supplementary."
+  ),
   predictability = list(
     tier = 1L,
     main_text_stat = function(rv) {
