@@ -129,6 +129,30 @@ REFS <- list(
     "van Borkulo et al. (2023) — Comparing network structures on three aspects: A permutation test",
     "https://doi.org/10.1037/met0000476"
   ),
+
+  # --- Power / sample-size analysis ---
+  constantin_powerly = c(
+    "Constantin, Schuurman, & Vermunt (2021) — A General Monte Carlo Method for Sample Size Analysis in the Context of Network Models",
+    "https://doi.org/10.31234/osf.io/j5v7u"
+  ),
+
+  # --- Moderated networks ---
+  mgm_moderated = c(
+    "Haslbeck & Waldorp (2020) — mgm: Estimating time-varying mixed graphical models in high-dimensional data",
+    "https://doi.org/10.18637/jss.v093.i08"
+  ),
+
+  # --- Relative importance networks ---
+  groemping_relaimpo = c(
+    "Groemping (2006) — Relative Importance for Linear Regression in R: The Package relaimpo",
+    "https://doi.org/10.18637/jss.v017.i01"
+  ),
+
+  # --- Replication / critical ---
+  forbes_replication = c(
+    "Forbes et al. (2017) — Evidence that psychopathology symptom networks have limited replicability",
+    "https://doi.org/10.1037/abn0000276"
+  ),
   fried_cramer = c(
     "Fried & Cramer (2017) — Moving forward: Challenges and directions for psychopathological network theory and methodology",
     "https://doi.org/10.1177/1745691617705892"
@@ -145,9 +169,21 @@ REFS <- list(
     "Fried et al. (2017) — Mental disorders as networks of problems: A review of recent insights",
     "https://doi.org/10.1007/s00127-016-1319-z"
   ),
+
+  # --- Idiographic / ergodicity ---
+  fisher_idiographic = c(
+    "Fisher et al. (2018) — Lack of group-to-individual generalizability",
+    "https://doi.org/10.1073/pnas.1711978115"
+  ),
   molenaar_ergodicity = c(
     "Molenaar (2004) — A manifesto on psychology as idiographic science: Bringing the person back into scientific psychology, this time forever",
     "https://doi.org/10.1207/s15366359mea0204_1"
+  ),
+
+  # --- Missing data ---
+  van_buuren_mice = c(
+    "van Buuren & Groothuis-Oudshoorn (2011) — mice: Multivariate imputation by chained equations in R",
+    "https://doi.org/10.18637/jss.v045.i03"
   ),
   graham_missing = c(
     "Graham (2009) — Missing data analysis: Making it work in the real world",
@@ -172,6 +208,18 @@ REFS <- list(
   doove_cart = c(
     "Doove et al. (2014) — Recursive partitioning for missing data imputation in the presence of interaction effects",
     "https://doi.org/10.1016/j.csda.2013.10.025"
+  ),
+
+  # --- Network comparison (additional) ---
+  hamaker_clpm = c(
+    "Hamaker et al. (2015) — A critique of the cross-lagged panel model",
+    "https://doi.org/10.1037/a0038889"
+  ),
+
+  # --- Causal discovery / DAG (Step "DAG") ---
+  spirtes_glymour_scheines = c(
+    "Spirtes, Glymour & Scheines (2000) — Causation, Prediction, and Search (2nd ed.)",
+    "https://mitpress.mit.edu/9780262194402/causation-prediction-and-search/"
   ),
   kalisch_buhlmann_pc = c(
     "Kalisch & Bühlmann (2007) — Estimating high-dimensional directed acyclic graphs with the PC-algorithm",
@@ -205,6 +253,18 @@ REFS <- list(
     "Ganai (2025) — Autistic traits, psychosis proneness, and empathy in preadolescents: A network analysis",
     "https://doi.org/10.1038/s41598-025-21992-6"
   ),
+
+  # --- Potential blueprints: reporting-style exemplars ---
+  # Papers explicitly identified (via this project's own manuscript-writing
+  # provenance audit, results_section_blueprint.html) as "tier-1" empirical
+  # exemplars whose specific reporting CONVENTIONS (how a result is phrased,
+  # what's stated in one sentence vs. separated, base-rate framing, etc.) —
+  # not just their methodology — are worth imitating when writing up this
+  # app's output. Distinct from the purely methodological citations above.
+  burger_reporting_standards = c(
+    "Burger, Isvoranu, Lunansky, Haslbeck, Epskamp, Hoekstra, Fried, Borsboom, & Blanken (2023) — Reporting standards for psychological network analyses in cross-sectional data",
+    "https://doi.org/10.1037/met0000471"
+  ),
   cai_depression_anxiety_network = c(
     "Cai, Chen, Li et al. (2024) — A network model of depressive and anxiety symptoms: A statistical evaluation",
     "https://doi.org/10.1038/s41380-023-02369-5"
@@ -233,6 +293,22 @@ REFS <- list(
     "Beard, Millner, Forgeard, Fried et al. (2016) — Network analysis of depression and anxiety symptom relationships in a psychiatric sample",
     "https://doi.org/10.1017/S0033291716002300"
   ),
+
+  # --- DAG-specific reporting exemplars (added alongside the general
+  # symptom-network papers above — same "reporting CONVENTIONS worth
+  # imitating" purpose, but specifically for how a DIRECTED network's
+  # results get phrased: root/upstream node naming, arc-count reporting,
+  # directional-probability framing). Cross-checked against
+  # D:\1 Work\DAST-DAG Research Reports\Directed Network Blueprint.html,
+  # which synthesizes these papers' phrasing patterns in depth — see that
+  # document's companion, the "DAG Results Section" deep-dive, for the full
+  # analysis these citations support. ganai_autism_psychosis_dag and
+  # briganti_bayesian_networks_tutorial already exist above (the
+  # methodological DAG block) and are deliberately not duplicated here.
+  he_adolescent_depanx_network = c(
+    "He, Yang, Liang, Zhang, Zhang, & Chi (2025) — Exploring the co-occurrence of depression and anxiety symptoms among Chinese vocational high school adolescents through a network approach",
+    "https://doi.org/10.3389/fpsyg.2025.1572011"
+  ),
   zhang_gender_pathways_dag = c(
     "Zhang, Xia, Fu, Li, Shi, & Yang (2025) — Gender differences in psychosocial pathways to depression and anxiety: Cross-sectional and Bayesian causal network study",
     "https://doi.org/10.2196/76913"
@@ -252,6 +328,12 @@ REFS <- list(
   mcnally_ocd_depression_bayesian = c(
     "McNally, Mair, Mugno, & Riemann (2017) — Co-morbid obsessive-compulsive disorder and depression: A Bayesian network approach",
     "https://doi.org/10.1017/S0033291716003287"
+  ),
+
+  # --- Added: interpretation, reporting, moderation and relative-importance sources ---
+  burger_raw_centrality_note = c(
+    "Burger et al. (2023) — Reporting standards for psychological network analyses in cross-sectional data",
+    "https://doi.org/10.1037/met0000471"
   ),
   haslbeck_moderated = c(
     "Haslbeck, Borsboom & Waldorp (2021) — Moderated network models",
@@ -312,5 +394,9 @@ REFS <- list(
   jones_networktools = c(
     "Jones (2017) — networktools: Tools for identifying important nodes in networks",
     "https://doi.org/10.32614/CRAN.package.networktools"
+  ),
+  moffa_dag_psychosis = c(
+    "Moffa et al. (2017) — Using directed acyclic graphs in epidemiological research in psychosis: An analysis of the role of bullying in psychosis",
+    "https://doi.org/10.1093/schbul/sbx013"
   )
 )
