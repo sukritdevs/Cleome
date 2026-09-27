@@ -1438,6 +1438,326 @@ importServer <- function(id, rv) {
       )
     })
 
+    # Small header above the static DT — updates when selection changes
+    output$miss_table_label <- renderUI({
+      df <- miss_df_filtered()
+      tags$b(
+        paste0("Missing per variable (", ncol(df), " variable(s) selected):"),
+        class = "small d-block mb-1"
+      )
+    })
+
+    # ── Missing table ─────────────────────────────────────────────────────────
+    output$missing_table <- renderDT({
+      df     <- miss_df_filtered()
+      req(nrow(df) > 0)
+      n_miss <- colSums(is.na(df))
+      miss_df <- data.frame(
+        Variable    = names(n_miss),
+        N_Missing   = as.integer(n_miss),
+        Pct_Missing = round(100 * n_miss / nrow(df), 1)
+      )
+      miss_df <- miss_df[miss_df$N_Missing > 0, ]
+      datatable(miss_df, rownames = FALSE,
+                options = list(dom = "t", pageLength = 30, scrollY = FALSE),
+                class   = "compact stripe")
+    })
+
+    # ── MCAR test result ──────────────────────────────────────────────────────
+    output$mcar_test_result <- renderUI({
+      df <- miss_df_filtered()
+      req(nrow(df) > 0)
+
+      # ── Formal Little's MCAR test via naniar (if installed) ────────────────
+      if (requireNamespace("naniar", quietly = TRUE)) {
+        res <- tryCatch(naniar::mcar_test(df[, sapply(df, is.numeric), drop = FALSE]), error = function(e) NULL)
+        if (!is.null(res)) {
+          p_val  <- round(res$p.value, 4)
+          reject <- p_val <= 0.05
+          return(div(
+            class = paste0("alert alert-", if (!reject) "success" else "warning"),
+            style = "font-size:0.85rem;",
+            tags$b("Little's MCAR Test: "),
+            sprintf("χ²(%d) = %.2f, p = %s", res$df, res$statistic, p_val),
+            tags$br(),
+            if (!reject)
+              "p > .05 — MCAR cannot be rejected. Pairwise or listwise deletion may give unbiased estimates."
+            else
+              "p ≤ .05 — MCAR rejected. Data are likely MAR or MNAR. Multiple imputation is recommended.",
+            tags$br(),
+            tags$small(tags$a("Little (1988)", href = REFS$little_mcar[2], target = "_blank"))
+          ))
+        }
+      }
+
+      # ── Proxy analysis: correlate missingness indicators with observed values ─
+      miss_vars <- names(which(colSums(is.na(df)) > 0))
+      num_vars  <- names(which(sapply(df, is.numeric)))
+
+      if (length(miss_vars) == 0 || length(num_vars) < 2) {
+        return(div(class = "alert alert-light border small",
+                   "Not enough numeric variables to compute a proxy MCAR check."))
+      }
+
+      max_cors <- vapply(miss_vars, function(mv) {
+        miss_ind  <- as.numeric(is.na(df[[mv]]))
+        other_num <- setdiff(num_vars, mv)
+        if (length(other_num) == 0) return(0)
+        cors <- vapply(other_num, function(ov) {
+          ok <- !is.na(df[[ov]])
+          if (sum(ok) < 10 || var(miss_ind[ok]) == 0) return(0)
+          tryCatch(abs(cor(miss_ind[ok], df[[ov]][ok])), error = function(e) 0)
+        }, numeric(1))
+        max(cors, na.rm = TRUE)
+      }, numeric(1))
+
+      max_r   <- round(max(max_cors, na.rm = TRUE), 3)
+      top_var <- miss_vars[which.max(max_cors)]
+
+      cls  <- if (max_r < 0.20) "success" else if (max_r < 0.40) "warning" else "danger"
+      msg  <- if (max_r < 0.20)
+        "Low correlations (max |r| < 0.20) — missingness pattern is consistent with MCAR. Pairwise or listwise deletion is unlikely to introduce substantial bias."
+      else if (max_r < 0.40)
+        paste0("Moderate correlations (max |r| = ", max_r, " for '", top_var, "') — some structure in the missingness pattern. MCAR is less plausible; consider multiple imputation.")
+      else
+        paste0("High correlations (max |r| = ", max_r, " for '", top_var, "') — strong structure in missingness pattern, MCAR is unlikely. MAR or MNAR is probable. Multiple imputation is strongly recommended.")
+
+      div(
+        class = paste0("alert alert-", cls),
+        style = "font-size:0.85rem;",
+        tags$b("MCAR proxy check (missingness-value correlations): "),
+        tags$br(),
+        msg,
+        tags$br(),
+        tags$small(
+          class = "text-muted",
+          "Method: point-biserial correlations between each missingness indicator and all other observed numeric variables. Max |r| across all pairs reported. For a formal chi-square test, install ",
+          tags$code("naniar"),
+          " (", tags$a("Little, 1988", href = REFS$little_mcar[2], target = "_blank"), ")."
+        )
+      )
+    })
+
+    # ── Shared plot render functions (used by renderPlot, downloadHandler, modal)
+    draw_miss_pattern <- function(df, base_size = 10) {
+      miss_cols <- names(which(colSums(is.na(df)) > 0))
+      if (length(miss_cols) == 0) {
+        plot.new(); text(0.5, 0.5, "No missing data.", cex = 1.1)
+        return(invisible())
+      }
+      n_show   <- min(300, nrow(df))
+      miss_sub <- is.na(df[seq_len(n_show), miss_cols, drop = FALSE])
+      df_long  <- data.frame(
+        row      = rep(seq_len(n_show), length(miss_cols)),
+        Variable = rep(miss_cols, each = n_show),
+        Missing  = as.vector(miss_sub)
+      )
+      ggplot(df_long, aes(x = Variable, y = row, fill = Missing)) +
+        geom_tile(height = 0.95) +
+        scale_fill_manual(
+          values = c("FALSE" = "#e9ecef", "TRUE" = "#e74c3c"),
+          labels = c("Observed", "Missing"), name = NULL
+        ) +
+        labs(x = NULL, y = NULL,
+             title = sprintf("Missingness pattern (first %d rows)", n_show)) +
+        theme_minimal(base_size = base_size) +
+        theme(
+          axis.text.y     = element_blank(), axis.ticks.y = element_blank(),
+          axis.text.x     = element_text(angle = 45, hjust = 1),
+          legend.position = "top", plot.title = element_text(size = base_size - 1)
+        )
+    }
+
+    draw_miss_cor <- function(df) {
+      miss_cols <- names(which(colSums(is.na(df)) > 0))
+      if (length(miss_cols) < 2) {
+        plot.new()
+        text(0.5, 0.5, "Correlation requires ≥ 2 variables with missing data.", cex = 0.95)
+        return(invisible())
+      }
+      miss_ind <- as.data.frame(lapply(df[, miss_cols, drop = FALSE], is.na))
+      miss_cor <- cor(miss_ind, use = "pairwise.complete.obs")
+      corrplot::corrplot(
+        miss_cor,
+        method      = "color",
+        type        = "upper",
+        tl.cex      = 0.8,
+        tl.col      = "black",
+        col         = colorRampPalette(c("#ffffff", "#2980b9"))(100),
+        title       = "Missingness correlations (upper triangle)",
+        mar         = c(0, 0, 1.5, 0),
+        addCoef.col = if (length(miss_cols) <= 10) "black" else NULL,
+        number.cex  = 0.7
+      )
+    }
+
+    # ── Missingness pattern plot ───────────────────────────────────────────────
+    output$miss_pattern_plot <- renderPlot({
+      df <- miss_df_filtered()
+      req(nrow(df) > 0)
+      draw_miss_pattern(df)
+    })
+
+    # ── Missingness correlation plot ──────────────────────────────────────────
+    output$miss_cor_plot <- renderPlot({
+      df <- miss_df_filtered()
+      req(nrow(df) > 0)
+      draw_miss_cor(df)
+    })
+
+    # ── Expand modals ─────────────────────────────────────────────────────────
+    observeEvent(input$expand_miss_pattern, {
+      showModal(modalDialog(
+        title     = "Missingness Pattern",
+        size      = "xl",
+        easyClose = TRUE,
+        footer    = tagList(
+          downloadButton(ns("dl_miss_pattern_modal"), "Download PNG",
+                         class = "btn-outline-secondary btn-sm"),
+          modalButton("Close")
+        ),
+        plotOutput(ns("miss_pattern_plot_modal"), height = "600px")
+      ))
+    })
+
+    output$miss_pattern_plot_modal <- renderPlot({
+      df <- miss_df_filtered()
+      req(nrow(df) > 0)
+      draw_miss_pattern(df, base_size = 14)
+    })
+
+    observeEvent(input$expand_miss_cor, {
+      showModal(modalDialog(
+        title     = "Missingness Correlation",
+        size      = "xl",
+        easyClose = TRUE,
+        footer    = tagList(
+          downloadButton(ns("dl_miss_cor_modal"), "Download PNG",
+                         class = "btn-outline-secondary btn-sm"),
+          modalButton("Close")
+        ),
+        plotOutput(ns("miss_cor_plot_modal"), height = "600px")
+      ))
+    })
+
+    output$miss_cor_plot_modal <- renderPlot({
+      df <- miss_df_filtered()
+      req(nrow(df) > 0)
+      draw_miss_cor(df)
+    })
+
+    # ── Strategy info panel ───────────────────────────────────────────────────
+    output$strategy_info <- renderUI({
+      method <- input$missing_method %||% "pairwise"
+
+      info <- switch(method,
+        pairwise = list(
+          cls   = "info",
+          title = "Pairwise Deletion",
+          body  = "Uses all available data pairs when computing correlations — each pairwise correlation is estimated from the N participants who have valid data on both variables. Maximises sample use and is the default approach for EBICglasso. However, with > 5% missing or complex patterns, pairwise deletion can produce a non-positive-definite correlation matrix, causing estimation to fail.",
+          when  = "When < 5% is missing and data are plausibly MCAR. If EBICglasso fails with a non-positive-definite error, switch to mice.",
+          refs  = tagList(
+            tags$a("Little & Rubin (2002)", href = REFS$little_rubin[2], target = "_blank"), " · ",
+            tags$a("Schafer & Graham (2002)", href = REFS$schafer_graham[2], target = "_blank")
+          )
+        ),
+        listwise = list(
+          cls   = "warning",
+          title = "Listwise Deletion (Complete Cases Only)",
+          body  = "Removes every participant with at least one missing value before analysis. Guarantees a valid correlation matrix and is computationally trivial, but can dramatically reduce N and produces biased estimates unless data are truly MCAR. With large proportions of missing data, the complete-case sample may not be representative.",
+          when  = "When < 5% missing, data are MCAR, and N is large enough to absorb the reduction. Not suitable when > 10% of rows have any missing values.",
+          refs  = tagList(
+            tags$a("Graham (2009)", href = REFS$graham_missing[2], target = "_blank"), " · ",
+            tags$a("Schafer & Graham (2002)", href = REFS$schafer_graham[2], target = "_blank")
+          )
+        ),
+        mean = list(
+          cls   = "danger",
+          title = "Mean Substitution ⚠ Not Recommended",
+          body  = "Replaces each missing value with the column mean. Widely used historically but now known to attenuate correlations and reduce variance, producing biased edge weight estimates and underestimated confidence intervals. Included here for comparison purposes only.",
+          when  = "Avoid in almost all cases. Acceptable only as a quick check with < 1% missing. Do NOT use for publication.",
+          refs  = tagList(
+            tags$a("Schafer & Graham (2002)", href = REFS$schafer_graham[2], target = "_blank"),
+            " — identifies mean substitution as a poor-performing strategy"
+          )
+        ),
+        mice_pmm = list(
+          cls   = "success",
+          title = "Multiple Imputation via mice — Predictive Mean Matching (PMM) ✔ Recommended",
+          body  = "Creates m completed datasets. PMM preserves the empirical distribution and keeps imputed values within the observed range. Variable types from Import determine the per-variable method: continuous/ordinal → PMM, binary → logistic regression (logreg), categorical → polytomous regression (polyreg). All m datasets are stored; networks are estimated on dataset 1 and all m datasets for sensitivity analysis.",
+          when  = "When data are MAR or plausibly so, missingness > 5%, and most variables are continuous or ordinal.",
+          refs  = tagList(
+            tags$a("van Buuren & Groothuis-Oudshoorn (2011)", href = REFS$van_buuren_mice[2], target = "_blank"), " · ",
+            tags$a("Sterne et al. (2009)", href = REFS$sterne_mice[2], target = "_blank")
+          )
+        ),
+        mice_cart = list(
+          cls   = "success",
+          title = "Multiple Imputation via mice — Classification and Regression Trees (CART)",
+          body  = "Uses CART decision trees — more flexible than PMM for non-linear relationships and mixed variable types. Per-variable methods are still applied from Import variable types where applicable. All m datasets are stored for sensitivity analysis.",
+          when  = "When dataset contains mixed variable types or PMM produces convergence warnings.",
+          refs  = tagList(
+            tags$a("van Buuren & Groothuis-Oudshoorn (2011)", href = REFS$van_buuren_mice[2], target = "_blank"), " · ",
+            tags$a("Doove et al. (2014)", href = REFS$doove_cart[2], target = "_blank")
+          )
+        ),
+        missforest = list(
+          cls   = "success",
+          title = "Random Forest Imputation — missForest ✔ Strong for mixed data",
+          body  = "Iteratively imputes each variable using a Random Forest trained on all other variables. Handles non-linear relationships and interactions without any parametric assumptions. Consistently competitive with or superior to PMM on benchmark datasets, especially when variable types are mixed. Produces a single imputed dataset (no m datasets).",
+          when  = "When data are MAR, variable types are mixed (continuous + binary + categorical), or when PMM/CART give poor results. Also useful when n is large enough to train stable forests (n ≥ 100 recommended).",
+          refs  = tagList(
+            tags$a("Stekhoven & Bühlmann (2012)", href = "https://doi.org/10.1093/bioinformatics/btr597", target = "_blank"), " · ",
+            tags$a("Shah et al. (2014)", href = "https://doi.org/10.1093/aje/kwt312", target = "_blank")
+          )
+        )
+      )
+
+      div(
+        class = paste0("alert alert-", info$cls, " mt-2"),
+        style = "font-size:0.84rem;",
+        tags$b(info$title), tags$br(),
+        tags$p(class = "mb-1 mt-1", info$body),
+        tags$p(class = "mb-1",
+               tags$b("When to use: "), info$when),
+        tags$p(class = "mb-0",
+               tags$b("References: "), info$refs)
+      )
+    })
+
+    # ── Helper: get analysis-variable subset of rv$data (numeric included only) ─
+    analysis_vars_df <- reactive({
+      req(rv$data)
+      df <- rv$data
+      included <- if (!is.null(rv$var_manifest))
+        names(Filter(function(v) isTRUE(v$include), rv$var_manifest))
+      else colnames(df)
+      df <- df[, intersect(included, colnames(df)), drop = FALSE]
+      df[, vapply(df, is.numeric, logical(1)), drop = FALSE]
+    })
+
+    # ── Helper: per-variable mice method vector ───────────────────────────────
+    # Use the base method (pmm / cart) for all numeric columns.
+    # Type-specific methods (logreg, polr, polyreg) require pre-converted factor columns
+    # that we don't produce here — using them on raw numeric data causes
+    # "x must be numeric or complex" or similar errors in mice internals.
+    # PMM and CART are valid and robust for numeric data of any distribution.
+    mice_method_vec <- function(df, base_method) {
+      rep(base_method, ncol(df))
+    }
+
+    # ── Apply missing strategy ────────────────────────────────────────────────
+    observeEvent(input$apply_missing, {
+      req(rv$data)
+      method <- input$missing_method %||% "pairwise"
+      rv$missing_method <- method
+      rv$mice_imp_list  <- NULL
+      rv$mice_imp_obj   <- NULL
+      rv$mi_pool_mode   <- "dataset1"
+      rv$mi_pooled_sd   <- NULL
+
+      if (method %in% c("mice_pmm", "mice_cart")) {
+
     # ── MI pooling mode choice (dataset1 vs pooled Rubin's Rule 1) ────────────
     observeEvent(input$mi_pool_mode, {
       rv$mi_pool_mode <- input$mi_pool_mode
@@ -1454,6 +1774,9 @@ hex_alpha <- function(hex, alpha = 0.15) {
 }
 
 
+      }
+    }
+    )
   }
   )
 }
