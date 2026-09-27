@@ -1757,11 +1757,216 @@ importServer <- function(id, rv) {
       rv$mi_pooled_sd   <- NULL
 
       if (method %in% c("mice_pmm", "mice_cart")) {
+        base     <- if (method == "mice_pmm") "pmm" else "cart"
+        m_val    <- input$mice_m   %||% 5
+        seed     <- input$mice_seed %||% 123
+        df_mi    <- analysis_vars_df()
+        meth_vec <- mice_method_vec(df_mi, base)
+        nc       <- min(rv$n_cores %||% 1L, m_val)
+
+        n_miss_before <- sum(is.na(df_mi))
+        if (n_miss_before == 0) {
+          showNotification(
+            paste0("No missing values in the ", ncol(df_mi),
+                   " selected numeric variable(s). Imputation skipped."),
+            type = "warning", duration = 8
+          )
+          rv$data_processed <- df_mi
+          return()
+        }
+
+        withProgress(
+          message = sprintf("Multiple imputation — mice (%s, m=%d, %d core(s))…",
+                            base, m_val, nc),
+          {
+            tryCatch({
+              # Attempt parallel; fall back to sequential if it errors
+              imp <- tryCatch({
+                if (nc > 1L && requireNamespace("parallel", quietly = TRUE)) {
+                  cl <- parallel::makeCluster(nc)
+                  on.exit(parallel::stopCluster(cl), add = TRUE)
+                  parallel::clusterEvalQ(cl, library(mice))
+                  parallel::clusterExport(cl, c("df_mi", "meth_vec", "seed"),
+                                          envir = environment())
+                  parts <- parallel::parLapply(cl, seq_len(m_val), function(i) {
+                    mice::mice(df_mi, m = 1L, method = meth_vec,
+                               seed = seed + i, printFlag = FALSE)
+                  })
+                  Reduce(mice::ibind, parts)
+                } else {
+                  stop("sequential")
+                }
+              }, error = function(e_par) {
+                # fallback: sequential
+                mice::mice(df_mi, m = m_val, method = meth_vec,
+                           seed = seed, printFlag = FALSE)
+              })
+
+              imp_list <- lapply(seq_len(m_val), function(i) mice::complete(imp, i))
+              n_miss_after <- sum(is.na(imp_list[[1]]))
+
+              rv$mice_imp_obj   <- imp
+              rv$mice_imp_list  <- imp_list
+              rv$mice_m         <- m_val
+              rv$data_processed <- imp_list[[1]]
+
+              log_decision(
+                rv, step = "Missing Data", decision = "Handling method",
+                choice = sprintf("Multiple imputation (mice, %s, m=%d)",
+                                  if (base == "pmm") "PMM" else "CART", m_val),
+                rationale = "Chosen over deletion methods to reduce bias when data are plausibly MAR (see Patterns & Pre-tests tab).",
+                citation_keys = c("van_buuren_mice", "sterne_mice",
+                                   if (base == "cart") "doove_cart")
+              )
+
+              showNotification(
+                sprintf("✓ mice done: %d missing → %d remaining in dataset 1 | m=%d datasets stored | proceed to Estimate.",
+                        n_miss_before, n_miss_after, m_val),
+                type = "message", duration = 8
+              )
+            }, error = function(e) {
+              showNotification(
+                paste0("mice failed: ", e$message,
+                       "\nTry fewer variables, a different method, or check for constant columns."),
+                type = "error", duration = 15
+              )
+            })
+          }
+        )
+
+      } else if (method == "missforest") {
+        if (!requireNamespace("missForest", quietly = TRUE)) {
+          showNotification(
+            "missForest package not installed. Run: install.packages('missForest')",
+            type = "error", duration = 10
+          )
+          return()
+        }
+        ntree   <- input$mf_ntree   %||% 100
+        maxiter <- input$mf_maxiter %||% 10
+        df_mi   <- analysis_vars_df()
+        nc_mf   <- rv$n_cores %||% 1L
+        use_par <- nc_mf > 1L && requireNamespace("doParallel", quietly = TRUE)
+
+        withProgress(message = paste0("Random Forest imputation (missForest, ",
+                                      if (use_par) nc_mf else 1L, " cores)…"), {
+          tryCatch({
+            if (use_par) {
+              cl_mf <- parallel::makeCluster(nc_mf)
+              doParallel::registerDoParallel(cl_mf)
+              on.exit({
+                doParallel::stopImplicitCluster()
+                parallel::stopCluster(cl_mf)
+              }, add = TRUE)
+              res <- missForest::missForest(df_mi, ntree = ntree, maxiter = maxiter,
+                                            parallelize = "forests", verbose = FALSE)
+            } else {
+              res <- missForest::missForest(df_mi, ntree = ntree, maxiter = maxiter,
+                                            verbose = FALSE)
+            }
+            rv$data_processed  <- res$ximp
+            rv$missforest_oobe <- res$OOBerror
+
+            log_decision(
+              rv, step = "Missing Data", decision = "Handling method",
+              choice = sprintf("Random Forest imputation (missForest, ntree=%d, maxiter=%d)", ntree, maxiter),
+              rationale = "Non-parametric alternative to mice; handles mixed variable types and interactions without a specified imputation model.",
+              citation_keys = character(0)
+            )
+
+            showNotification(
+              paste0("missForest complete. OOB error: ",
+                     paste(round(res$OOBerror, 4), collapse = " / "),
+                     if (use_par) paste0(" (", nc_mf, " cores)") else ""),
+              type = "message"
+            )
+          }, error = function(e) {
+            showNotification(paste("missForest error:", e$message), type = "error", duration = 12)
+          })
+        })
+
+      } else if (method == "mean") {
+        df <- rv$data
+        for (v in names(df)) {
+          if (is.numeric(df[[v]]) && any(is.na(df[[v]])))
+            df[[v]][is.na(df[[v]])] <- mean(df[[v]], na.rm = TRUE)
+        }
+        rv$data_processed <- df
+
+        log_decision(
+          rv, step = "Missing Data", decision = "Handling method",
+          choice = "Mean substitution",
+          rationale = NULL,
+          citation_keys = c("schafer_graham"),
+          warning = "Mean substitution attenuates correlations and underestimates variance/confidence intervals — not recommended for publication (Schafer & Graham, 2002)."
+        )
+
+        showNotification("Mean substitution applied (use with caution).", type = "warning")
+
+      } else {
+        rv$data_processed <- rv$data
+
+        log_decision(
+          rv, step = "Missing Data", decision = "Handling method",
+          choice = if (method == "listwise") "Listwise deletion (complete cases)" else "Pairwise deletion",
+          rationale = if (method == "listwise")
+            "Complete-case analysis: valid under MCAR but reduces N."
+          else
+            "Uses all available pairs; default for EBICglasso when data are plausibly MCAR.",
+          citation_keys = c("little_rubin", "schafer_graham")
+        )
+
+        showNotification(
+          paste0("Strategy '", method, "' applied — pairwise/listwise handled at estimation time."),
+          type = "message"
+        )
+      }
+    })
+
+    output$missing_feedback <- renderUI({
+      req(rv$missing_method)
+      labels <- c(pairwise   = "Pairwise deletion",
+                  listwise   = "Listwise deletion",
+                  mean       = "Mean substitution",
+                  mice_pmm   = "mice PMM",
+                  mice_cart  = "mice CART",
+                  missforest = "missForest")
+      nm <- labels[rv$missing_method] %||% rv$missing_method
+      span(class = "badge bg-success", bsicons::bs_icon("check-circle"), " ", nm, " applied")
+    })
 
     # ── MI pooling mode choice (dataset1 vs pooled Rubin's Rule 1) ────────────
     observeEvent(input$mi_pool_mode, {
       rv$mi_pool_mode <- input$mi_pool_mode
     }, ignoreInit = TRUE)
+
+    # ── Post-imputation results panel ─────────────────────────────────────────
+    output$imp_results_panel <- renderUI({
+      method <- rv$missing_method
+      req(method %in% c("mice_pmm", "mice_cart", "missforest"))
+
+      is_mice <- method %in% c("mice_pmm", "mice_cart")
+      m_done  <- rv$mice_m %||% 1
+
+      card(
+        class = "mt-3",
+        card_header(
+          div(
+            class = "d-flex align-items-center justify-content-between",
+            tags$b("Imputation Results"),
+            downloadButton(
+              ns("dl_imputed_data"),
+              if (!is.null(rv$mice_imp_list) && length(rv$mice_imp_list) > 1)
+                paste0("Download all ", m_done, " datasets (.xlsx)")
+              else
+                "Download imputed data (.csv)",
+              class = "btn-sm btn-outline-secondary"
+            )
+          )
+        ),
+        card_body(
+          class = "p-0",
+          if (is_mice && !is.null(rv$mice_imp_list)) {
 
     # ── Sensitivity analysis across m imputed datasets ────────────────────────
     imp_sens_result <- reactiveVal(NULL)
@@ -1774,7 +1979,9 @@ hex_alpha <- function(hex, alpha = 0.15) {
 }
 
 
-      }
+          }
+        )
+      )
     }
     )
   }
