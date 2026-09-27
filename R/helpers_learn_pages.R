@@ -191,6 +191,162 @@ glossaryUI_inline <- function() {
         def  = "A data-driven method for choosing the minimum bootstrap-strength cutoff above which an arc is retained in the final averaged DAG, rather than relying on an arbitrary fixed percentage.",
         keys = c("scutari_nagarajan_threshold")
       )
+    ),
+
+    "Missing Data" = list(
+      "Missing data mechanisms (MCAR / MAR / MNAR)" = list(
+        def  = "Missing Completely At Random (missingness unrelated to any data), Missing At Random (missingness explained by other observed variables), and Missing Not At Random (missingness related to the unobserved value itself) — the mechanism assumed determines which handling method (listwise deletion vs. multiple imputation) is appropriate.",
+        keys = c("little_mcar", "graham_missing", "little_rubin")
+      ),
+      "Multiple imputation (MICE)" = list(
+        def  = "Multivariate Imputation by Chained Equations — generates several plausible completed datasets by iteratively regressing each incomplete variable on the others, then pools results across the completed datasets (Rubin's rules) to reflect imputation uncertainty.",
+        keys = c("van_buuren_mice", "sterne_mice")
+      ),
+      "CART imputation" = list(
+        def  = "A MICE variant that uses classification/regression trees instead of parametric regression for each variable's imputation model — better able to capture non-linear relationships and interaction effects than default parametric MICE.",
+        keys = c("doove_cart")
+      )
+    ),
+
+    "Assumptions & Critical Perspectives" = list(
+      "Ergodicity" = list(
+        def  = "The assumption that group-level (between-person) statistical patterns generalise to individual-level (within-person, over-time) dynamics. Formally requires the process to be stationary and every individual to share the same dynamics — an assumption frequently violated in psychological data.",
+        keys = c("molenaar_ergodicity", "fisher_idiographic")
+      ),
+      "Idiographic vs. nomothetic" = list(
+        def  = "Idiographic approaches model a single individual's own dynamics over time; nomothetic approaches model group-level patterns across many individuals at one time point (what every cross-sectional network in this app produces). The two do not necessarily generalise to one another (see Ergodicity).",
+        keys = c("molenaar_ergodicity")
+      ),
+      "Cross-lagged panel model critique" = list(
+        def  = "A methodological critique showing that the traditional cross-lagged panel model conflates between-person and within-person effects, motivating within-person-centred alternatives — relevant context for why this app's cross-sectional networks cannot support within-person causal claims.",
+        keys = c("hamaker_clpm")
+      ),
+      "Replicability of network structures" = list(
+        def  = "Empirical work showing that estimated network structures, centrality rankings, and communities can vary considerably across samples/replications of nominally the same construct, motivating routine bootstrap stability checks (Step 5) rather than treating a single estimated network as ground truth.",
+        keys = c("forbes_replication", "fried_cramer")
+      ),
+      "Network theory of psychopathology" = list(
+        def  = "The theoretical framework motivating this whole approach: psychological disorders are conceptualised as causal systems of interacting symptoms (nodes) rather than reflections of a single latent common-cause variable.",
+        keys = c("borsboom_theory", "borsboom_comorbidity", "fried_moving")
+      )
     )
   )
+
+  div(
+    h4("Glossary of Key Terms"),
+    p(class = "text-muted small",
+      "Every definition below is drawn from, or attributed to, the methodological source(s) linked under “See:” — the same reference list used throughout the app (see the References tab for the full list)."),
+    lapply(names(groups), function(section) {
+      terms <- groups[[section]]
+      tagList(
+        h5(class = "mt-4 mb-2 text-primary", section),
+        div(
+          class = "accordion mb-2",
+          id    = paste0("glossary_acc_", gsub("[^a-zA-Z0-9]", "_", section)),
+          lapply(names(terms), function(term) {
+            safe_id <- paste0("g_", gsub("[^a-zA-Z0-9]", "_", section), "_", gsub("[^a-zA-Z0-9]", "_", term))
+            entry <- terms[[term]]
+            div(
+              class = "accordion-item",
+              tags$h2(
+                class = "accordion-header",
+                tags$button(
+                  class = "accordion-button collapsed",
+                  `data-bs-toggle` = "collapse",
+                  `data-bs-target` = paste0("#", safe_id),
+                  tags$b(term)
+                )
+              ),
+              div(
+                id    = safe_id,
+                class = "accordion-collapse collapse",
+                `data-bs-parent` = paste0("#glossary_acc_", gsub("[^a-zA-Z0-9]", "_", section)),
+                div(class = "accordion-body text-secondary",
+                    entry$def,
+                    .glossary_citation_line(entry$keys))
+              )
+            )
+          })
+        )
+      )
+    })
+  )
 }
+
+#' One reference-list <li>, pulled from the centralised REFS list so the
+#' References tab can never drift out of sync with the DOI/URL actually used
+#' elsewhere in the app (Glossary, Decision Log, in-module citations).
+.ref_li <- function(key) {
+  ref <- REFS[[key]]
+  if (is.null(ref)) return(NULL)
+  tags$li(if (is.na(ref[2])) tags$span(ref[1]) else tags$a(ref[1], href = ref[2], target = "_blank", rel = "noopener"))
+}
+
+.ref_card <- function(title, keys) {
+  keys <- intersect(keys, names(REFS))
+  if (length(keys) == 0) return(NULL)
+  card(
+    class = "mt-3",
+    card_header(tags$b(title)),
+    card_body(tags$ul(lapply(keys, .ref_li)))
+  )
+}
+
+referencesUI_inline <- function() {
+  div(
+    h4("Key References & Recommended Reading"),
+    p(class = "text-muted small",
+      "Every reference below is pulled from the same centralised citation list used throughout the app ",
+      "(Glossary, Decision Log, and in-module \"info\" panels), so links here always match what's cited elsewhere."),
+
+    .ref_card("Foundational — Network Theory of Psychopathology", c(
+      "borsboom_theory", "borsboom_comorbidity", "fried_moving", "borsboom_network"
+    )),
+    .ref_card("Network Estimation (GGM / Ising / MGM / Bayesian)", c(
+      "epskamp_tutorial", "epskamp_bootnet", "epskamp_qgraph", "friedman_glasso",
+      "foygel_ebic", "williams_limits", "williams_rast",
+      "van_borkulo_ising", "haslbeck_mgm", "williams_bggm"
+    )),
+    .ref_card("Centrality & Stability", c(
+      "opsahl_centrality", "robinaugh_ei", "bringmann_centrality"
+    )),
+    .ref_card("Community Detection & Bridge Symptoms", c(
+      "pons_walktrap", "blondel_louvain", "traag_leiden",
+      "golino_ega", "christensen_ega_stability", "christensen_goldbricker",
+      "jones_bridge"
+    )),
+    .ref_card("Predictability & Network Comparison (NCT)", c(
+      "haslbeck_predictability", "van_borkulo_nct", "holm_correction"
+    )),
+    .ref_card("DAG / Causal Discovery", c(
+      "spirtes_glymour_scheines", "kalisch_buhlmann_pc", "scutari_bnlearn",
+      "ryan_causal_network", "briganti_bayesian_networks_tutorial",
+      "bebbington_dag_psychosis", "scutari_nagarajan_threshold", "ganai_autism_psychosis_dag"
+    )),
+    .ref_card("Missing Data & Imputation", c(
+      "van_buuren_mice", "graham_missing", "little_rubin", "schafer_graham",
+      "sterne_mice", "little_mcar", "doove_cart"
+    )),
+    .ref_card("Critical Perspectives & Replicability", c(
+      "forbes_replication", "fried_cramer", "williams_limits", "williams_rast"
+    )),
+    .ref_card("Idiographic / Ergodicity / Time-Series Assumptions", c(
+      "fisher_idiographic", "molenaar_ergodicity", "hamaker_clpm"
+    )),
+
+    div(class = "mt-4 mb-2",
+        h5(class = "text-primary", "Potential Blueprints — Reporting-Style Exemplars"),
+        p(class = "text-muted small",
+          "Not methodological sources — these are empirical papers worth imitating for how a result ",
+          "is ", tags$em("phrased"), " (which numbers go in one sentence vs. separated, base-rate framing, ",
+          "hedging language, etc.), identified as tier-1 exemplars during this project's own manuscript ",
+          "reporting-style audit.")),
+    .ref_card("Potential Blueprints", c(
+      "burger_reporting_standards", "cai_depression_anxiety_network", "briganti_network_overview",
+      "tao_nurses_network", "shin_park_stress_network", "li_adolescent_comorbidity_network",
+      "ding_comorbid_treatment_comparison", "beard_depression_anxiety_structure"
+    ))
+  )
+}
+
+
