@@ -203,6 +203,31 @@ importServer <- function(id, rv) {
       load_example_dataset(rv$request_example$key)
     }, ignoreInit = TRUE)
 
+    # ── File upload ───────────────────────────────────────────────────────────
+    observeEvent(input$file, {
+      req(input$file)
+      tryCatch({
+        df <- rio::import(input$file$datapath)
+        df <- as.data.frame(df)
+        rv$data            <- df
+        rv$data_name       <- tools::file_path_sans_ext(input$file$name)
+        rv$var_manifest    <- auto_detect_types(df)
+      epoch(epoch() + 1L)
+        rv$communities_preset <- NULL
+        rv$data_processed  <- NULL
+        rv$mice_imp_list   <- NULL
+        rv$mice_imp_obj    <- NULL
+        rv$missing_method  <- NULL
+        rv$mi_pool_mode    <- "dataset1"
+        rv$mi_pooled_sd    <- NULL
+        group_defs(list())
+        miss_vars_sel(NULL)
+        showNotification(paste("Loaded:", input$file$name), type = "message")
+      }, error = function(e) {
+        showNotification(paste("Error reading file:", e$message), type = "error", duration = 8)
+      })
+    })
+
     # ── Load status ───────────────────────────────────────────────────────────
     output$load_status <- renderUI({
       req(rv$data)
@@ -941,6 +966,70 @@ importServer <- function(id, rv) {
           " Select variables above to assign type, group, and label."
         ))
       }
+
+      lapply(vars_to_show, function(v) {
+        info  <- vm_now[[v]]
+        grp   <- info$group %||% ""
+        color <- group_color(grp, gd)
+
+        div(
+          class    = "var-row rounded mb-1 px-2 py-1",
+          `data-varname` = tolower(v),
+          style    = paste0(
+            "display:grid;",
+            "grid-template-columns:1fr 110px 110px 1fr;",
+            "gap:4px; align-items:center;",
+            "border:1px solid ", if (nchar(grp) > 0) color else "var(--cl-border)", ";",
+            if (nchar(grp) > 0) paste0("border-left:4px solid ", color, ";") else "",
+            "background:var(--cl-surface);",
+            "transition:background 0.15s;"
+          ),
+
+          # ── Variable name + unique count ────────────────────────────────────
+          div(
+            style = "overflow:hidden;",
+            tags$span(
+              class = "fw-semibold small d-block",
+              style = "overflow:hidden; text-overflow:ellipsis; white-space:nowrap;",
+              title = v,
+              v
+            ),
+            if (!is.null(info$n_unique))
+              tags$span(class = "text-muted", style = "font-size:0.70rem;",
+                        paste0(info$n_unique, " unique"))
+          ),
+
+          # ── Type selector ────────────────────────────────────────────────────
+          div(style = "font-size:0.82rem;",
+            selectInput(
+              ns(paste0("type_", v)), label = NULL,
+              choices  = c("continuous", "ordinal", "binary", "categorical"),
+              selected = info$type %||% "continuous",
+              width    = "100%"
+            )
+          ),
+
+          # ── Group selector ───────────────────────────────────────────────────
+          div(style = "font-size:0.82rem;",
+            selectInput(
+              ns(paste0("group_", v)), label = NULL,
+              choices  = group_choices,
+              selected = grp,
+              width    = "100%"
+            )
+          ),
+
+          # ── Custom label ─────────────────────────────────────────────────────
+          div(style = "font-size:0.82rem;",
+            textInput(
+              ns(paste0("label_", v)), label = NULL,
+              value       = info$label %||ne% v,
+              placeholder = v,
+              width       = "100%"
+            )
+          )
+        )
+      })
     })
 
 
@@ -2308,6 +2397,12 @@ auto_detect_types <- function(df) {
                           n_unique = n_uniq, group = "")
   }
   manifest
+}
+
+group_color <- function(group_name, gd) {
+  if (is.null(group_name) || nchar(group_name) == 0 || length(gd) == 0) return("#dee2e6")
+  for (g in gd) if (g$name == group_name) return(g$color)
+  "#dee2e6"
 }
 
 hex_alpha <- function(hex, alpha = 0.15) {
