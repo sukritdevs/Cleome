@@ -664,4 +664,54 @@ diagnose_bootstrap_failure <- function(net_obj, err_msg, method = NULL) {
                tags$b(bsicons::bs_icon("exclamation-triangle-fill"), " Bootstrap failed: "),
                tags$code(err_msg)))
   }
+
+  div(
+    class = "alert alert-danger mt-2",
+    style = "font-size:0.85rem;",
+    tags$b(bsicons::bs_icon("exclamation-triangle-fill"), " Bootstrap failed: "), tags$code(err_msg),
+    tags$hr(class = "my-2"),
+    tags$p(class = "mb-1",
+      tags$b("What this means: "),
+      "bootnet gives up after too many individual bootstrap resamples fail to produce a valid network ",
+      "(usually a non-positive-definite correlation matrix or glasso non-convergence within a resample). ",
+      "This reflects a property of your data, not an app error."),
+    tags$p(class = "mb-1",
+      tags$b(sprintf("Your data: N = %d, %d nodes (%.1f obs/node), %.1f%% missing.", n, p, ratio, pct_missing))),
+    tags$b("Likely cause(s) found:"),
+    tags$ul(class = "mb-1", lapply(issues, tags$li)),
+    tags$p(class = "mb-0 small text-muted",
+      "General remedies: increase sample size, apply multiple imputation instead of pairwise/listwise deletion (Import), ",
+      "exclude near-constant/rare variables (Import → Variable Setup), or increase EBIC gamma (Estimate) for a sparser, ",
+      "more stable model.")
+  )
+}
+
+
+
+# ── Publication-ready stability tables, text and report ───────────────────────
+
+.pretty_measure <- function(m) {
+  map <- c(strength = "Strength", expectedInfluence = "Expected influence (1-step)", betweenness = "Betweenness",
+           closeness = "Closeness", outStrength = "Out-strength", inStrength = "In-strength")
+  ifelse(m %in% names(map), map[m], m)
+}
+
+#' Summary statistics of an edge-accuracy bootstrap (mean/range of 95% CI widths).
+stability_accuracy_stats <- function(b_acc) {
+  if (is.null(b_acc)) return(NULL)
+  summ <- tryCatch(summary(b_acc), error = function(e) NULL)
+  if (is.null(summ)) return(NULL)
+  cc <- ci_cols(summ)
+  if (is.na(cc$lo) || is.na(cc$hi)) return(NULL)
+  type_col <- intersect(c("type", "Type"), colnames(summ))[1]
+  rows <- if (!is.na(type_col)) summ[!is.na(summ[[type_col]]) & summ[[type_col]] == "edge", , drop = FALSE] else summ
+  if (nrow(rows) == 0) return(NULL)
+  nz <- if ("mean" %in% colnames(rows)) !is.na(rows$mean) & abs(rows$mean) > 1e-6 else rep(TRUE, nrow(rows))
+  # CI widths are summarised over the edges that are non-zero in the sample network
+  w <- abs(rows[[cc$hi]] - rows[[cc$lo]])
+  w_nz <- w[nz]
+  if (length(w_nz) == 0) w_nz <- w
+  list(n_edges = nrow(rows), n_nonzero = sum(nz),
+       mean_width = mean(w_nz, na.rm = TRUE), min_width = min(w_nz, na.rm = TRUE), max_width = max(w_nz, na.rm = TRUE),
+       B = length(b_acc$boots))
 }
