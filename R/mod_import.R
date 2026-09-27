@@ -146,6 +146,52 @@ importServer <- function(id, rv) {
     has_manifest <- reactiveVal(FALSE)
     observe(has_manifest(!is.null(rv$var_manifest)))
 
+    # ── Load example ──────────────────────────────────────────────────────────
+    load_example_dataset <- function(choice) {
+      path <- switch(choice,
+        phq9      = app_sys("extdata/phq9_example.rds"),
+        gad7      = app_sys("extdata/gad7_example.rds"),
+        combined  = app_sys("extdata/combined_example.rds"),
+        synthetic = app_sys("extdata/synthetic_example.rds")
+      )
+      if (!nzchar(path) || !file.exists(path)) {
+        showNotification("Example dataset not found. Run data-raw/generate_examples.R first.", type = "error", duration = NULL)
+        return()
+      }
+      df <- readRDS(path)
+      rv$data            <- df
+      rv$data_name       <- attr(df, "scale_name") %||% choice
+      rv$var_manifest    <- auto_detect_types(df)
+      epoch(epoch() + 1L)
+      rv$communities_preset <- attr(df, "communities")
+      rv$data_processed  <- NULL
+      rv$mice_imp_list   <- NULL
+      rv$mice_imp_obj    <- NULL
+      rv$missing_method  <- NULL
+      rv$mi_pool_mode    <- "dataset1"
+      rv$mi_pooled_sd    <- NULL
+      miss_vars_sel(NULL)
+
+      communities <- attr(df, "communities")
+      if (!is.null(communities)) {
+        palette <- APP_PALETTE
+        new_groups <- lapply(seq_along(communities), function(i) {
+          list(name = names(communities)[i],
+               color = palette[((i-1) %% length(palette)) + 1])
+        })
+        group_defs(new_groups)
+        for (grp_name in names(communities)) {
+          for (var in communities[[grp_name]]) {
+            if (!is.null(rv$var_manifest[[var]]))
+              rv$var_manifest[[var]]$group <- grp_name
+          }
+        }
+      } else {
+        group_defs(list())
+      }
+      showNotification(paste("Loaded:", rv$data_name), type = "message")
+    }
+
     observeEvent(input$load_example, {
       req(input$example_choice != "none")
       load_example_dataset(input$example_choice)
