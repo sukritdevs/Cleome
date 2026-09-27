@@ -246,6 +246,84 @@ stabilityServer <- function(id, rv) {
       )
     })
 
+    observeEvent(input$run_accuracy, {
+      req(rv$network_object)
+      net_obj  <- rv$network_object
+      n_boots  <- input$n_boots_acc
+      n_cores  <- rv$n_cores %||% 1L
+
+      # bootnet::bootnet() only works on a genuine bootnetResult object (what
+      # bootnet::estimateNetwork() returns). EBICglasso / pcor / cor / MGM all
+      # produce one; Ising (IsingFit) and BGGM store their raw fit instead and
+      # would fail this call with a cryptic "incorrect number of dimensions".
+      # Checked up front so the UI doesn't enter its "running" state for an
+      # operation that's certain to fail immediately.
+      if (isTRUE((rv$network_method %||% "") %in% c("ising", "bggm"))) {
+        acc_error_diag(diagnose_bootstrap_failure(net_obj, NULL, method = rv$network_method))
+        return(invisible(NULL))
+      }
+
+      shinyjs::disable("run_accuracy")
+      acc_running(TRUE)
+      acc_start_time(Sys.time())
+      acc_error_diag(NULL)
+      showNotification("Edge bootstrap running — this may take several minutes.",
+                       id = "boot_acc_msg", duration = NULL, type = "message")
+
+      future({
+        bootnet::bootnet(
+          net_obj,
+          nBoots     = n_boots,
+          nCores     = n_cores,
+          type       = "nonparametric",
+          statistics = c("edge", "strength", "expectedInfluence"),
+          verbose    = FALSE
+        )
+      }, seed = TRUE) %...>% (function(boot) {
+        removeNotification("boot_acc_msg")
+        boot_accuracy(boot)
+        rv$boot_accuracy <- boot
+        rv$stability_est_id <- rv$estimation_id %||% 0L
+
+        # Set a density-aware STARTING value for the "Plot text size" slider
+        # for this new set of results (many edges -> smaller default so
+        # labels aren't overlapping out of the box), without ever touching
+        # the slider again afterwards. This replaces the old behavior of
+        # silently re-clamping the slider's value on every single render,
+        # which is what made the slider appear broken/unresponsive for any
+        # network with more than ~25 edges (see draw_ci_plot()'s comment).
+        n_edges_new <- tryCatch({
+          s <- summary(boot)
+          tcol <- intersect(c("type", "Type"), colnames(s))[1]
+          if (!is.na(tcol)) sum(!is.na(s[[tcol]]) & s[[tcol]] == "edge") else nrow(s)
+        }, error = function(e) NA_integer_)
+        if (!is.na(n_edges_new)) {
+          suggested <- if (n_edges_new > 60) 6 else if (n_edges_new > 40) 7 else if (n_edges_new > 25) 8.5 else 10
+          updateSliderInput(session, "ci_plot_width", value = suggested)
+        }
+
+        log_decision(
+          rv, step = "Stability/Accuracy", decision = "Bootstrap type",
+          choice = sprintf("Non-parametric case bootstrapping — edge-weight accuracy (B = %d)", n_boots),
+          rationale = "Assesses precision (confidence intervals) of estimated edge weights.",
+          citation_keys = c("epskamp_bootnet")
+        )
+
+        acc_running(FALSE)
+        acc_start_time(NULL)
+        shinyjs::enable("run_accuracy")
+        showNotification("Edge bootstrap complete.", type = "message")
+      }) %...!% (function(e) {
+        removeNotification("boot_acc_msg")
+        acc_running(FALSE)
+        acc_start_time(NULL)
+        shinyjs::enable("run_accuracy")
+        acc_error_diag(diagnose_bootstrap_failure(net_obj, conditionMessage(e), method = rv$network_method))
+        showNotification(paste("Bootstrap error:", conditionMessage(e)), type = "error", duration = NULL)
+      })
+      NULL
+    })
+
     output$accuracy_status <- renderUI({
       if (is.null(boot_accuracy())) {
         div(class = "text-muted small mt-2", "Not run yet.")
@@ -357,6 +435,233 @@ stabilityServer <- function(id, rv) {
         )
       )
     })
+
+    observeEvent(input$run_stability, {
+      req(rv$network_object)
+      net_obj    <- rv$network_object
+      n_boots    <- input$n_boots_stab
+      n_cores    <- rv$n_cores %||% 1L
+      stab_stats <- input$stab_measures
+
+      # Same pre-flight check as the Edge Accuracy tab's identical guard
+      # above — see its comment for why. MGM is a bootnetResult now, so only
+      # Ising and BGGM remain unsupported.
+      if (isTRUE((rv$network_method %||% "") %in% c("ising", "bggm"))) {
+        stab_error_diag(diagnose_bootstrap_failure(net_obj, NULL, method = rv$network_method))
+        return(invisible(NULL))
+      }
+
+      shinyjs::disable("run_stability")
+      stab_running(TRUE)
+      stab_start_time(Sys.time())
+      stab_error_diag(NULL)
+      showNotification("Case-dropping bootstrap running — this may take several minutes.",
+                       id = "boot_stab_msg", duration = NULL, type = "message")
+
+      future({
+        boot <- bootnet::bootnet(
+          net_obj,
+          nBoots     = n_boots,
+          nCores     = n_cores,
+          type       = "case",
+          statistics = stab_stats,
+          verbose    = FALSE
+        )
+        cs <- tryCatch(
+          bootnet::corStability(boot, verbose = FALSE),
+          error = function(e) NULL
+        )
+        list(boot = boot, cs = cs)
+      }, seed = TRUE) %...>% (function(result) {
+        removeNotification("boot_stab_msg")
+        boot_stability(result$boot)
+        rv$boot_stability    <- result$boot
+        rv$cs_coefficients   <- result$cs
+        rv$stability_est_id  <- rv$estimation_id %||% 0L
+
+        cs_txt <- if (!is.null(result$cs) && length(result$cs) > 0) {
+          paste(sprintf("%s = %s", names(result$cs), round(unlist(result$cs), 2)), collapse = ", ")
+        } else "not computed"
+        log_decision(
+          rv, step = "Stability/Accuracy", decision = "Bootstrap type",
+          choice = sprintf("Case-dropping subset bootstrapping — centrality stability (B = %d); CS-coefficients: %s",
+                            n_boots, cs_txt),
+          rationale = "CS-coefficient indicates the proportion of the sample that can be dropped while centrality rankings remain stable (correlation >= 0.70). CS < 0.25 is considered unacceptable stability.",
+          citation_keys = c("epskamp_bootnet"),
+          warning = if (!is.null(result$cs) && any(unlist(result$cs) < 0.25, na.rm = TRUE))
+            "One or more CS-coefficients are below 0.25 — centrality rankings from this network should not be interpreted or reported."
+          else NULL
+        )
+
+        stab_running(FALSE)
+        stab_start_time(NULL)
+        shinyjs::enable("run_stability")
+        showNotification("Case-dropping bootstrap complete.", type = "message")
+      }) %...!% (function(e) {
+        removeNotification("boot_stab_msg")
+        stab_running(FALSE)
+        stab_start_time(NULL)
+        shinyjs::enable("run_stability")
+        stab_error_diag(diagnose_bootstrap_failure(net_obj, conditionMessage(e), method = rv$network_method))
+        showNotification(paste("Stability bootstrap error:", conditionMessage(e)), type = "error", duration = NULL)
+      })
+      NULL
+    })
+
+    output$stability_run_status <- renderUI({
+      if (is.null(boot_stability())) {
+        div(class = "text-muted small mt-2", "Not run yet.")
+      } else {
+        div(class = "alert alert-success small mt-2 p-2",
+            icon("check"), " Stability bootstrap complete.")
+      }
+    })
+
+    output$stability_plot <- renderPlot({
+      b <- boot_stability()
+      req(b)
+      measures <- input$stab_measures
+      color_map <- c(
+        strength            = input$col_strength  %||% "#2980b9",
+        expectedInfluence   = input$col_ei        %||% "#27ae60",
+        betweenness         = input$col_between   %||% "#e74c3c",
+        closeness           = input$col_close     %||% "#8e44ad"
+      )
+      custom_colors <- color_map[intersect(names(color_map), measures)]
+      tryCatch({
+        p <- plot(b, statistics = measures)
+        if (inherits(p, "ggplot")) {
+          print(p + ggplot2::scale_color_manual(values = custom_colors))
+        } else {
+          print(p)
+        }
+      }, error = function(e) {
+        plot.new(); text(0.5, 0.5, "Stability plot failed.", cex = 1.2)
+      })
+    })
+
+  })
+}
+
+# ── Helpers ───────────────────────────────────────────────────────────────────
+
+#' Live, session-aware reporting recommendations for Step 5, modelled on the
+#' same Burger, Sadlon, Vermunt-Andriessen, et al. (2023) reporting-standards
+#' checks used in the Decision Log's compliance tab (mod_decisionlog.R) —
+#' scoped here to the specific items Burger et al. flag around bootstrapped
+#' accuracy/stability. Returns concrete pass/attention guidance rather than a
+#' static block of text, so it stays accurate as the user's session evolves.
+.stability_burger_recommendations <- function(rv, b_acc, cs, input) {
+  items <- list()
+
+  # 1. Number of bootstraps actually used vs. commonly-cited minimums
+  n_boots <- input$n_boots_acc %||% NA
+  items[[length(items) + 1]] <- if (is.null(b_acc)) {
+    list(status = "na", text = "Edge-accuracy bootstrap not yet run — Burger et al. (2023) recommend reporting the exact number of bootstrap resamples used (B), not just that bootstrapping 'was performed'.")
+  } else if (!is.na(n_boots) && n_boots < 1000) {
+    list(status = "warning", text = sprintf("Only B = %d bootstrap resamples were used for edge accuracy. Report this exact number in the manuscript; B = 1,000+ is the more commonly cited convention for stable CI estimates.", n_boots))
+  } else {
+    list(status = "pass", text = sprintf("B = %s bootstrap resamples used for edge accuracy — report this exact number (not just 'bootstrapped') in the Methods section.", n_boots %||% "?"))
   }
+
+  # 2. CS-coefficients reported with correct thresholds
+  items[[length(items) + 1]] <- if (is.null(cs) || length(cs) == 0) {
+    list(status = "na", text = "Case-dropping stability not yet run — Burger et al. (2023) require CS-coefficients to be reported for every centrality measure discussed in the Results, with the 0.25/0.50 thresholds stated explicitly.")
+  } else if (any(unlist(cs) < 0.25, na.rm = TRUE)) {
+    list(status = "warning", text = "At least one CS-coefficient is below 0.25. Per Burger et al. (2023)/Epskamp et al. (2018), rankings for that measure should not be substantively interpreted or reported as if precise — state this limitation explicitly rather than omitting it.")
+  } else {
+    list(status = "pass", text = "All CS-coefficients meet the 0.25 minimum. Report each coefficient with its measure and the 0.70 correlation criterion used to define it (standard bootnet/Epskamp et al. convention).")
+  }
+
+  # 3. Raw AND standardised Expected Influence both considered (mirrors the
+  # Decision Log compliance check — surfaced here too since Step 5/6 are
+  # used together in practice).
+  ei_entries <- Filter(function(e) identical(e$step, "Centrality") && identical(e$decision, "Centrality measure scaling"),
+                        rv$decision_log %||% list())
+  ei_scalings <- unique(vapply(ei_entries, function(e) {
+    if (grepl("Expected Influence.*z-standardised", e$choice %||% "")) "z" else if (grepl("Expected Influence.*raw", e$choice %||% "")) "raw" else NA_character_
+  }, character(1)))
+  ei_scalings <- ei_scalings[!is.na(ei_scalings)]
+  items[[length(items) + 1]] <- if (length(ei_entries) == 0) {
+    list(status = "na", text = "Centrality not yet computed (Centrality) — Burger et al. (2023) recommend reporting raw Expected Influence alongside (not instead of) z-scores.")
+  } else if (all(c("raw", "z") %in% ei_scalings)) {
+    list(status = "pass", text = "Both raw and z-standardised Expected Influence have been examined this session — report both, or explicitly justify reporting only one.")
+  } else {
+    list(status = "warning", text = "Only one Expected Influence scaling has been examined this session. Burger et al. (2023) caution against reporting z-scored EI alone — revisit Centrality to compare both before finalising the manuscript.")
+  }
+
+  # 4. Sample-size-to-edge ratio note (Burger et al. flag chronically
+  # underpowered network estimates as a recurring reporting gap).
+  p <- rv$estimation_params %||% list()
+  if (!is.null(p$n) && !is.null(p$p)) {
+    ratio <- p$n / p$p
+    items[[length(items) + 1]] <- if (ratio < 5) {
+      list(status = "warning", text = sprintf("N/nodes ratio is low (N = %s, nodes = %s → %.1f obs/node). Burger et al. (2023) recommend explicitly stating this ratio and discussing it as a limitation on estimation precision, rather than leaving it implicit.", p$n, p$p, ratio))
+    } else {
+      list(status = "pass", text = sprintf("N/nodes ratio (N = %s, nodes = %s → %.1f obs/node) is reasonable — still worth stating explicitly in Methods.", p$n, p$p, ratio))
+    }
+  }
+
+  icon_for <- function(status) switch(status,
+    pass    = tags$span(class = "text-success", bsicons::bs_icon("check-circle-fill")),
+    warning = tags$span(class = "text-warning", bsicons::bs_icon("exclamation-triangle-fill")),
+    na      = tags$span(class = "text-muted", bsicons::bs_icon("dash-circle")),
+    tags$span(class = "text-muted", bsicons::bs_icon("dash-circle"))
   )
+
+  list(items = lapply(items, function(it) list(status = it$status, icon = icon_for(it$status), text = it$text)))
+}
+
+cs_interpretation <- function(cs) {
+  if (is.null(cs) || is.na(cs)) return("Not computed")
+  if (cs >= 0.50) "Excellent — can be interpreted"
+  else if (cs >= 0.25) "Adequate — interpret with caution"
+  else "Poor — do NOT report these rankings"
+}
+
+# Explains a failed bootnet::bootnet() run in terms of the user's actual data
+# (bootnet's own error, e.g. "N nodes produced errors; first error: Maximum
+# number of errors in bootstraps reached", means too many individual bootstrap
+# resamples failed to produce a valid network — usually a non-positive-definite
+# correlation matrix or glasso non-convergence within a resample).
+diagnose_bootstrap_failure <- function(net_obj, err_msg, method = NULL) {
+  # bootnet::bootnet() only accepts a genuine `bootnetResult` object (what
+  # bootnet::estimateNetwork() itself returns — EBICglasso/pcor/cor AND mgm
+  # here all produce one). Ising and BGGM in this app instead fit and store
+  # the RAW IsingFit::IsingFit()/BGGM::explore() object directly (see
+  # network_estimation_core.R) — not a bootnetResult — which is exactly why
+  # bootnet::bootnet() throws the cryptic, otherwise-unexplained "incorrect
+  # number of dimensions" (it ends up 2-D-indexing that fit object as if it
+  # were the raw data). Caught here up front with a specific explanation
+  # rather than falling through to the generic $data-based diagnosis below,
+  # which can't say anything useful either (net_obj$data is NULL for those
+  # two methods, since they aren't bootnetResult objects).
+  #
+  # Keyed on `method` (which callers already have from rv$network_method),
+  # NOT on inherits(net_obj, "bootnetResult") — this file's own test suite
+  # (test-bootstrap-diagnostics.R) exercises the $data-based diagnosis below
+  # using plain, unclassed list(data = ...) fixtures that were never meant
+  # to carry the real bootnetResult S3 class, and a class-based check broke
+  # every one of those tests despite them having nothing to do with
+  # Ising/BGGM.
+  if (!is.null(method) && method %in% c("ising", "bggm")) {
+    method_lbl <- switch(method %||% "",
+      ising = "Ising Model", bggm = "Bayesian GGM",
+      "this estimation method"
+    )
+    return(div(
+      class = "alert alert-danger mt-2", style = "font-size:0.85rem;",
+      tags$b(bsicons::bs_icon("exclamation-triangle-fill"), " Bootstrap not supported for this network type: "),
+      tags$p(class = "mb-1 mt-1",
+        sprintf("Stability's edge-accuracy and stability bootstraps support networks estimated with EBICglasso, Partial Correlations, the plain Correlation Network method, or Mixed Graphical Model (MGM) — not %s.", method_lbl)),
+      tags$p(class = "mb-0",
+        "Re-estimate the network in Estimate with one of those methods to use this tab, or skip Stability for this network and rely on other robustness checks.")
+    ))
+  }
+
+  if (is.null(df) || !is.data.frame(df) || nrow(df) == 0) {
+    return(div(class = "alert alert-danger mt-2", style = "font-size:0.85rem;",
+               tags$b(bsicons::bs_icon("exclamation-triangle-fill"), " Bootstrap failed: "),
+               tags$code(err_msg)))
+  }
 }
