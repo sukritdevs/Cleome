@@ -1,3 +1,5 @@
+#' @include mod_stability.R
+NULL
 
 # Module 7 — Community Detection
 # Manual definition + Walktrap, EGA, Louvain, Leiden, Spinglass
@@ -84,6 +86,7 @@ communitiesServer <- function(id, rv) {
     # change or an assignment is made in bulk (assign_epoch), never for a
     # single dropdown change.
     assign_epoch <- reactiveVal(0L)
+    bump_assign  <- function() assign_epoch(assign_epoch() + 1L)
 
     output$manual_community_ui <- renderUI({
       assign_epoch()
@@ -305,6 +308,10 @@ communitiesServer <- function(id, rv) {
       }
     })
 
+    observeEvent(input$clear_all_defs, {
+      comm_defs(list())
+    })
+
     # Batch assignment
     observeEvent(input$do_batch_assign, {
       vars <- input$batch_vars
@@ -435,10 +442,20 @@ communitiesServer <- function(id, rv) {
       invisible(TRUE)
     }
 
+    assign_inputs <- reactive({
+      nodes <- rv$node_names %||% colnames(rv$weight_matrix)
+      lapply(nodes, function(v) input[[paste0("assign_", v)]])
+    })
+    assign_inputs_d <- debounce(assign_inputs, 300)
+
     observeEvent(list(assign_inputs_d(), comm_defs()), {
       if (!identical(input$community_mode, "manual")) return()
       sync_assignments()
       apply_manual_communities()
+    }, ignoreInit = TRUE)
+
+    observeEvent(input$community_mode, {
+      if (identical(input$community_mode, "manual")) apply_manual_communities()
     }, ignoreInit = TRUE)
 
     output$manual_status <- renderUI({
@@ -654,6 +671,10 @@ communitiesServer <- function(id, rv) {
           } else {
             result
           }
+
+          n_comms <- max(as.integer(membership), na.rm = TRUE)
+          rv$community_membership <- as.integer(membership)
+          rv$community_labels     <- paste0("Community ", seq_len(n_comms))
           pal <- tryCatch({
             if (n_comms > 9) {
               grDevices::colorRampPalette(RColorBrewer::brewer.pal(9, "Pastel1"))(n_comms)
@@ -661,6 +682,13 @@ communitiesServer <- function(id, rv) {
               RColorBrewer::brewer.pal(max(3, n_comms), "Pastel1")[seq_len(n_comms)]
             }
           }, error = function(e) RColorBrewer::brewer.pal(3, "Pastel1")[seq_len(n_comms)])
+          rv$community_colors     <- setNames(pal, rv$community_labels)
+          rv$community_source     <- input$algo
+          record_analysis(rv, "communities", list(
+            algo = input$algo, walktrap_steps = input$walktrap_steps, louvain_runs = input$louvain_runs,
+            leiden_res = input$leiden_res, infomap_trials = input$infomap_trials, spinglass_spins = input$spinglass_spins))
+          rv$ega_result           <- if (input$algo == "ega") result$ega else NULL
+          rv$communities_est_id   <- rv$estimation_id %||% 0L
 
           algo_label <- switch(input$algo,
             walktrap  = sprintf("Walktrap (steps=%d)", input$walktrap_steps %||% 4),
@@ -685,6 +713,11 @@ communitiesServer <- function(id, rv) {
             choice = paste0(algo_label, " — ", n_comms, " communities detected"),
             rationale = "Data-driven community detection on the estimated network.",
             citation_keys = algo_citations
+          )
+
+          showNotification(
+            paste0("Detected ", length(unique(membership)), " communities via ", input$algo, "."),
+            type = "message"
           )
         }, error = function(e) {
           showNotification(paste("Community detection error:", e$message), type = "error", duration = NULL)
