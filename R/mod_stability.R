@@ -117,6 +117,19 @@ draw_bootnet_difference_plot <- function(b, text_size = 11) {
   p
 }
 
+# ── UI ────────────────────────────────────────────────────────────────────────
+
+stabilityUI <- function(id) {
+  ns <- NS(id)
+
+  tagList(
+    page_header("stability"),
+
+    uiOutput(ns("no_network_msg")),
+    uiOutput(ns("stability_content"))
+  )
+}
+
 # ── Server ────────────────────────────────────────────────────────────────────
 
 stabilityServer <- function(id, rv) {
@@ -350,6 +363,34 @@ stabilityServer <- function(id, rv) {
         value_box("Bootstrap samples", input$n_boots_acc, theme = "secondary")
       )
     })
+
+    # draw_ci_plot() and ci_cols() are now top-level (module-file-level)
+    # functions, defined above stabilityUI() — promoted out of this closure
+    # so mod_reporting.R's figure bundle can call the exact same function
+    # used here instead of a separately-hardcoded re-implementation.
+
+    output$ci_plot <- renderPlot({
+      b <- boot_accuracy()
+      req(b)
+      draw_ci_plot(b,
+        show_only_nonzero = isTRUE(input$show_only_nonzero),
+        text_size         = input$ci_plot_width %||% 10,
+        show_point        = isTRUE(input$show_sig_points %||% TRUE),
+        show_bar          = isTRUE(input$show_mean_bar   %||% TRUE),
+        show_ci           = isTRUE(input$show_ci_bars    %||% TRUE)
+      )
+    },
+    # NOTE: height is a fixed number, not a function(). A server-side
+    # height=function(...) makes Shiny push a computed pixel height to the
+    # client on every render regardless of the UI-side plotOutput()
+    # placeholder — this is what caused the "unexpected state" client
+    # console flood (see mod_centrality.R's centrality_plot for the full
+    # explanation of the mechanism). A fixed height removes that
+    # resize-message channel entirely. Bumped from 950 — with many edges,
+    # a fixed height meant less vertical room per row no matter the text
+    # size slider; draw_ci_plot() now also auto-damps text size for dense
+    # networks, but a taller default canvas reduces how often that kicks in.
+    height = 1300)
 
     # ── Edge difference tests ─────────────────────────────────────────────────
     output$diff_test_banner <- renderUI({

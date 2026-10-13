@@ -1,4 +1,52 @@
 
+# Module 2 — Data Diagnostics
+
+# ── UI ────────────────────────────────────────────────────────────────────────
+
+diagnosticsUI <- function(id) {
+  ns <- NS(id)
+
+  tagList(
+    page_header("diagnostics"),
+
+    uiOutput(ns("no_data_msg")),
+
+    uiOutput(ns("sample_size_banner")),
+
+    navset_card_tab(
+      id = ns("diag_tabs"),
+
+      nav_panel(
+        "Distributions",
+        icon = bsicons::bs_icon("bar-chart-fill"),
+        div(
+          class = "p-3",
+          uiOutput(ns("distribution_ui")),
+          uiOutput(ns("distribution_plots"))
+        )
+      ),
+
+      nav_panel(
+        "Normality Summary",
+        icon = bsicons::bs_icon("table"),
+        div(class = "p-3", uiOutput(ns("normality_summary_ui")))
+      ),
+
+      nav_panel(
+        "Redundancy",
+        icon = bsicons::bs_icon("layers-fill"),
+        div(class = "p-3", uiOutput(ns("redundancy_ui")))
+      ),
+
+      nav_panel(
+        "Correlation Matrix",
+        icon = bsicons::bs_icon("grid-fill"),
+        div(class = "p-3", uiOutput(ns("cormat_ui")))
+      )
+    )
+  )
+}
+
 # ── Server ────────────────────────────────────────────────────────────────────
 
 diagnosticsServer <- function(id, rv) {

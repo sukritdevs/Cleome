@@ -55,6 +55,15 @@ build_predictability_ladder <- function(r2, text_size = 11, point_size = 2,
     )
 }
 
+predictabilityUI <- function(id) {
+  ns <- NS(id)
+  tagList(
+    page_header("predictability"),
+    uiOutput(ns("gate_msg")),
+    uiOutput(ns("pred_content"))
+  )
+}
+
 predictabilityServer <- function(id, rv) {
   moduleServer(id, function(input, output, session) {
     ns <- session$ns
