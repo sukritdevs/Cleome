@@ -1343,6 +1343,272 @@ comparisonServer <- function(id, rv) {
             "compare these (not the raw \"_p\" columns) against alpha = .05.")
       )
     })
+
+    # Slices bridge_compare_res()'s per-measure matrices down to plain
+    # per-node vectors for whichever measure is currently selected.
+    bridge_compare_slice <- function() {
+      res <- bridge_compare_res(); req(res)
+      m <- input$bc_view_measure %||% "Bridge Expected Influence (1-step)"
+      if (!m %in% res$measures) m <- res$measures[1]
+      list(
+        measure = m, nodes = res$nodes, labels = res$labels,
+        A_point = res$A$point[, m], A_lo = res$A$ci_lo[, m], A_hi = res$A$ci_hi[, m],
+        A_n_ok = res$A$n_ok, A_n_boot = res$A$n_boot,
+        B_point = res$B$point[, m], B_lo = res$B$ci_lo[, m], B_hi = res$B$ci_hi[, m],
+        B_n_ok = res$B$n_ok, B_n_boot = res$B$n_boot,
+        diff = res$diff[, m], p_raw = res$p_raw[, m], p_holm = res$p_holm[, m],
+        n_perm = res$n_perm, n_perm_ok = res$n_perm_ok, labA = res$labA, labB = res$labB
+      )
+    }
+
+    # NOTE: matches the manuscript's Figure 11 ("Bridge Expected Influence by
+    # Group, with 95% Bootstrap Confidence Intervals") — point SHAPE encodes
+    # GROUP (circle = A, triangle = B, matching Figure 11's legend), with
+    # significance shown via an asterisk on the node label instead (so shape
+    # is available to encode group, as in the manuscript, rather than
+    # significance). Nodes are sorted by |diff| WITHIN each community first
+    # (per Figure 11's caption: "sorted by the magnitude of the observed
+    # between-group difference within each community"), not globally.
+    # input$bc_standardized toggles a z-scored supplementary companion,
+    # matching the manuscript's Figure 11 -> Supplementary Figure S4 relationship.
+    draw_bridge_compare <- function() {
+      s <- bridge_compare_slice()
+
+      comm_idx    <- map_communities_to_nodes(s$nodes)
+      comm_labels <- rv$community_labels
+      community   <- if (!is.null(comm_idx) && !is.null(comm_labels)) {
+        ifelse(comm_idx >= 1 & comm_idx <= length(comm_labels), comm_labels[comm_idx], "Ungrouped")
+      } else rep("All nodes", length(s$nodes))
+
+      std_mode <- isTRUE(input$bc_standardized)
+      A_pt <- if (std_mode) as.numeric(scale(s$A_point)) else s$A_point
+      B_pt <- if (std_mode) as.numeric(scale(s$B_point)) else s$B_point
+      # CIs are not well-defined after standardizing to a different scale
+      # per group — the standardized view is a point-estimate-only
+      # supplementary companion, matching how the manuscript's S2-S4
+      # standardized figures drop the raw-scale CI machinery.
+      A_lo <- if (std_mode) NA_real_ else s$A_lo
+      A_hi <- if (std_mode) NA_real_ else s$A_hi
+      B_lo <- if (std_mode) NA_real_ else s$B_lo
+      B_hi <- if (std_mode) NA_real_ else s$B_hi
+
+      sig     <- !is.na(s$p_holm) & s$p_holm < 0.05
+      node_lbl <- ifelse(sig, paste0(s$labels, " *"), s$labels)
+
+      ord_df <- data.frame(Node = node_lbl, Community = community,
+                            diff = abs(A_pt - B_pt), stringsAsFactors = FALSE)
+      ord_df <- ord_df[order(ord_df$Community, ord_df$diff), ]
+      node_levels <- unique(ord_df$Node)
+
+      df <- data.frame(
+        Node = factor(node_lbl, levels = node_levels), Community = community,
+        A = A_pt, A_lo = A_lo, A_hi = A_hi,
+        B = B_pt, B_lo = B_lo, B_hi = B_hi
+      )
+      df <- df[order(df$Node), ]
+
+      seg_df  <- data.frame(Node = df$Node, Community = df$Community, x = df$A, xend = df$B)
+      df_long <- data.frame(
+        Node      = rep(df$Node, 2),
+        Community = rep(df$Community, 2),
+        Group     = rep(c(s$labA, s$labB), each = nrow(df)),
+        Value     = c(df$A, df$B), Lo = c(df$A_lo, df$B_lo), Hi = c(df$A_hi, df$B_hi)
+      )
+
+      x_lab <- if (std_mode) paste0(s$measure, " (standardized, z-score)") else s$measure
+      title_lab <- if (std_mode)
+        paste0(s$measure, " by Group (Standardized) — Supplementary companion")
+      else
+        paste0(s$measure, " by Group, with 95% Bootstrap Confidence Intervals")
+
+      p <- ggplot() +
+        geom_segment(data = seg_df, aes(x = x, xend = xend, y = Node, yend = Node),
+                     colour = "grey70", linewidth = 0.6) +
+        {if (!std_mode) geom_errorbarh(data = df_long, aes(y = Node, xmin = Lo, xmax = Hi, colour = Group),
+                                        height = 0.15, alpha = 0.5)} +
+        geom_point(data = df_long, aes(x = Value, y = Node, colour = Group, shape = Group), size = 3) +
+        scale_colour_manual(values = setNames(c(input$cent_col_a %||% "#2980b9", input$cent_col_b %||% "#e74c3c"),
+                                              c(s$labA, s$labB))) +
+        scale_shape_manual(values = setNames(c(16, 17), c(s$labA, s$labB))) +
+        labs(x = x_lab, y = NULL, colour = "Group", shape = "Group",
+             title = title_lab,
+             subtitle = "* = Holm-significant group difference") +
+        theme_minimal(base_size = input$cent_font %||% 12) +
+        theme(legend.position = "top", panel.grid.minor = element_blank())
+
+      if (length(unique(df$Community)) > 1)
+        p <- p + facet_grid(rows = vars(Community), scales = "free_y", space = "free_y")
+      p
+    }
+
+    output$bridge_compare_table <- renderDT({
+      s <- bridge_compare_slice()
+      df <- data.frame(
+        Node = s$labels,
+        A_est = round(s$A_point, 4), A_CI = sprintf("[%.3f, %.3f]", s$A_lo, s$A_hi),
+        B_est = round(s$B_point, 4), B_CI = sprintf("[%.3f, %.3f]", s$B_lo, s$B_hi),
+        Diff  = round(s$diff, 4),
+        p_Holm = round(s$p_holm, 4),
+        Significant = ifelse(is.na(s$p_holm), "—", ifelse(s$p_holm < 0.05, "Yes *", "No")),
+        stringsAsFactors = FALSE
+      )
+      df <- df[order(df$p_Holm, na.last = TRUE), ]
+      datatable(df, rownames = FALSE, class = "compact stripe hover",
+                options = list(pageLength = 15, dom = "ftp"),
+                colnames = c("Node", paste0(s$labA, " est."), paste0(s$labA, " 95% CI"),
+                             paste0(s$labB, " est."), paste0(s$labB, " 95% CI"),
+                             "Difference", "p (Holm)", "Significant?")) |>
+        formatStyle("Significant", backgroundColor = styleEqual("Yes *", "#fef9e7"))
+    })
+
+    centrality_compare_slice <- function() {
+      res <- centrality_compare_res(); req(res)
+      m <- input$cc_view_measure %||% res$measures[1]
+      if (!m %in% res$measures) m <- res$measures[1]
+      list(
+        measure = m, nodes = res$nodes, labels = res$labels,
+        A_point = res$A$point[, m], A_lo = res$A$ci_lo[, m], A_hi = res$A$ci_hi[, m],
+        A_n_ok = res$A$n_ok, A_n_boot = res$A$n_boot,
+        B_point = res$B$point[, m], B_lo = res$B$ci_lo[, m], B_hi = res$B$ci_hi[, m],
+        B_n_ok = res$B$n_ok, B_n_boot = res$B$n_boot,
+        diff = res$diff[, m], p_raw = res$p_raw[, m], p_holm = res$p_holm[, m],
+        n_perm = res$n_perm, n_perm_ok = res$n_perm_ok, labA = res$labA, labB = res$labB
+      )
+    }
+
+    draw_centrality_compare <- function() {
+      s <- centrality_compare_slice()
+      ord       <- order(abs(s$diff))
+      nodes_ord <- s$labels[ord]
+      y_idx     <- seq_along(nodes_ord)
+
+      df <- data.frame(
+        y = y_idx, Node = nodes_ord,
+        A = s$A_point[ord], A_lo = s$A_lo[ord], A_hi = s$A_hi[ord],
+        B = s$B_point[ord], B_lo = s$B_lo[ord], B_hi = s$B_hi[ord],
+        Sig = !is.na(s$p_holm[ord]) & s$p_holm[ord] < 0.05
+      )
+      seg_df  <- data.frame(y = df$y, x = df$A, xend = df$B)
+      df_long <- data.frame(
+        y     = rep(df$y, 2) + rep(c(-0.15, 0.15), each = nrow(df)),
+        Group = rep(c(s$labA, s$labB), each = nrow(df)),
+        Value = c(df$A, df$B), Lo = c(df$A_lo, df$B_lo), Hi = c(df$A_hi, df$B_hi),
+        Sig   = rep(df$Sig, 2)
+      )
+
+      ggplot() +
+        geom_segment(data = seg_df, aes(x = x, xend = xend, y = y, yend = y),
+                     colour = "grey70", linewidth = 0.6) +
+        geom_errorbarh(data = df_long, aes(y = y, xmin = Lo, xmax = Hi, colour = Group),
+                       height = 0.15, alpha = 0.5) +
+        geom_point(data = df_long, aes(x = Value, y = y, colour = Group, shape = Sig), size = 3) +
+        scale_y_continuous(breaks = df$y, labels = df$Node, expand = expansion(add = 0.6)) +
+        scale_colour_manual(values = setNames(c(input$cent_col_a %||% "#2980b9", input$cent_col_b %||% "#e74c3c"),
+                                              c(s$labA, s$labB))) +
+        scale_shape_manual(values = c("TRUE" = 17, "FALSE" = 16), guide = "none") +
+        labs(x = s$measure, y = NULL, colour = NULL,
+             title = paste0("Centrality comparison — ", s$measure),
+             subtitle = "Triangles = Holm-significant group difference") +
+        theme_minimal(base_size = input$cent_font %||% 12) +
+        theme(legend.position = "top", panel.grid.minor = element_blank())
+    }
+
+    output$centrality_compare_table <- renderDT({
+      s <- centrality_compare_slice()
+      df <- data.frame(
+        Node = s$labels,
+        A_est = round(s$A_point, 4), A_CI = sprintf("[%.3f, %.3f]", s$A_lo, s$A_hi),
+        B_est = round(s$B_point, 4), B_CI = sprintf("[%.3f, %.3f]", s$B_lo, s$B_hi),
+        Diff  = round(s$diff, 4),
+        p_Holm = round(s$p_holm, 4),
+        Significant = ifelse(is.na(s$p_holm), "—", ifelse(s$p_holm < 0.05, "Yes *", "No")),
+        stringsAsFactors = FALSE
+      )
+      df <- df[order(df$p_Holm, na.last = TRUE), ]
+      datatable(df, rownames = FALSE, class = "compact stripe hover",
+                options = list(pageLength = 15, dom = "ftp"),
+                colnames = c("Node", paste0(s$labA, " est."), paste0(s$labA, " 95% CI"),
+                             paste0(s$labB, " est."), paste0(s$labB, " 95% CI"),
+                             "Difference", "p (Holm)", "Significant?")) |>
+        formatStyle("Significant", backgroundColor = styleEqual("Yes *", "#fef9e7"))
+    })
+
+    # ── Custom permutation test (ad hoc node-set hypothesis) ─────────────────
+    output$custom_perm_ui <- renderUI({
+      if (is.null(rv$weight_matrix)) {
+        return(div(class = "alert alert-info small",
+                   bsicons::bs_icon("info-circle"),
+                   " Estimate a network in Estimate before running a custom permutation test."))
+      }
+      raw_nodes <- colnames(rv$weight_matrix)
+      disp      <- get_net_labels(raw_nodes)
+      choices   <- setNames(raw_nodes, disp)
+
+      tagList(
+        tags$p(class = "small text-muted mb-2",
+               "Test an arbitrary hypothesis about edge weights within/between two node sets from the ",
+               "currently estimated network (Estimate) — e.g. \"is the average edge weight within an anxiety-item ",
+               "subset different from the average edge weight within a depression-item subset?\" Node-to-set ",
+               "labels are randomly reshuffled (set sizes held fixed) to build a null distribution; this is a ",
+               "bespoke, ad hoc test — not a substitute for NCT or the difference tests above."),
+        layout_columns(col_widths = c(6, 6),
+          pickerInput(ns("custom_set_a"), "Set A (nodes):", choices = choices,
+                      multiple = TRUE, options = list(`live-search` = TRUE, `actions-box` = TRUE)),
+          pickerInput(ns("custom_set_b"), "Set B (nodes):", choices = choices,
+                      multiple = TRUE, options = list(`live-search` = TRUE, `actions-box` = TRUE))
+        ),
+        selectInput(ns("custom_stat"), "Statistic to compare:",
+                    choices = c(
+                      "Mean edge weight within set"                  = "within",
+                      "Mean edge weight between sets"                = "between",
+                      "Difference: within-Set-A minus within-Set-B"  = "diff_within"
+                    ), selected = "diff_within", width = "100%"),
+        uiOutput(ns("custom_within_set_ui")),
+        numericInput(ns("custom_nperm"), "Number of permutations:", 1000, min = 100, max = 20000, step = 100),
+        div(class = "d-grid mt-2",
+            actionButton(ns("run_custom_perm"), "Run Test", class = "btn-outline-primary", icon = icon("play"))),
+        uiOutput(ns("custom_perm_results_ui"))
+      )
+    })
+
+    output$custom_within_set_ui <- renderUI({
+      req(identical(input$custom_stat, "within"))
+      radioButtons(ns("custom_within_set"), "\"Within set\" refers to:",
+                   choices = c("Set A" = "A", "Set B" = "B"), selected = "A", inline = TRUE)
+    })
+
+    output$custom_perm_results_ui <- renderUI({
+      res <- custom_perm_res()
+      if (is.null(res)) return(NULL)
+      sig <- !is.na(res$p_value) && res$p_value < 0.05
+      tagList(
+        tags$hr(),
+        layout_columns(col_widths = c(6, 6),
+          value_box(title = "Observed statistic", value = sprintf("%.4f", res$observed),
+                    showcase = bsicons::bs_icon("calculator"), theme = "secondary"),
+          value_box(title = "Permutation p-value", value = sprintf("p = %.4f", res$p_value),
+                    showcase = bsicons::bs_icon(if (sig) "exclamation-triangle-fill" else "check-circle"),
+                    theme = if (sig) "danger" else "secondary")
+        ),
+        plotOutput(ns("custom_perm_plot"), height = "320px"),
+        div(class = "small text-muted mt-1",
+            sprintf("Null distribution built from %d permutations of node-to-set labels (set sizes fixed at %d and %d nodes). Two-sided p-value = proportion of null-distribution values at least as extreme as the observed statistic (deviation from the null distribution's own mean).",
+                    res$n_perm, res$nA, res$nB))
+      )
+    })
+
+    output$custom_perm_plot <- renderPlot({
+      res <- custom_perm_res(); req(res)
+      df <- data.frame(Value = res$null_vals)
+      ggplot(df, aes(x = Value)) +
+        geom_histogram(bins = 40, fill = "#2980b9", alpha = 0.75, colour = "white") +
+        geom_vline(xintercept = res$observed, colour = "#e74c3c", linewidth = 1, linetype = "dashed") +
+        labs(x = res$stat_label, y = "Count",
+             title = "Null distribution (permuted node-to-set labels)",
+             subtitle = sprintf("Observed value = %.4f (dashed line), p = %.4f", res$observed, res$p_value)) +
+        theme_bw(base_size = 12) +
+        theme(panel.grid.minor = element_blank(), panel.grid.major = element_blank())
+    })
       }
     }
       }
