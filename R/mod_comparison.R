@@ -173,6 +173,288 @@ comparisonServer <- function(id, rv) {
         )
       )
     })
+
+    # ── Config UI ─────────────────────────────────────────────────────────────
+    output$config_ui <- renderUI({
+      req(rv$data, input$comp_type)
+      df   <- rv$data_processed %||% rv$data
+      type <- input$comp_type
+
+      card(
+        class = "mt-2",
+        card_header(tags$b("2. Define your comparison")),
+        card_body(
+
+          if (type == "within") {
+            tagList(
+              tags$p(class = "small text-muted mb-2",
+                     "Select a grouping column. The data will be split on the first two levels and a separate network estimated for each. NCT is available for 2-group comparisons."),
+              selectInput(ns("group_var"), "Grouping variable:",
+                choices = c("— select —" = "none",
+                  setNames(
+                    names(rv$data)[sapply(rv$data, function(x) { u <- length(unique(na.omit(x))); u >= 2 && u <= 20 })],
+                    names(rv$data)[sapply(rv$data, function(x) { u <- length(unique(na.omit(x))); u >= 2 && u <= 20 })]
+                  ))),
+              uiOutput(ns("group_size_info"))
+            )
+
+          } else if (type == "random") {
+            tagList(
+              div(class = "alert alert-warning small py-2",
+                  bsicons::bs_icon("exclamation-triangle"), tags$b(" Limited utility. "), NCT_RANDOM_SPLIT_NOTE),
+              tags$p(class = "small mb-2",
+                     tags$b("What it is good for: "),
+                     "(1) an internal replicability check: if the networks from the two halves have similar edge weights (see the network correlation) and centrality profiles, your structure is unlikely to be a fluke of this particular sample; ",
+                     "(2) a sanity check that NCT is not flagging differences where none can exist; ",
+                     "(3) a rough feel for how much your estimates change when the sample is roughly halved. ",
+                     "Results depend on the particular random split, so re-run with a few different seeds. ",
+                     "It does not replace the bootstrap on the Stability page."),
+              numericInput(ns("rand_seed"), "Random seed:", value = 42, min = 1, step = 1),
+              uiOutput(ns("rand_size_info"))
+            )
+
+          } else if (type == "multigroup") {
+            tagList(
+              tags$p(class = "small text-muted mb-2",
+                     "Select a grouping column with 2–10 levels. A separate network will be estimated for each group, with individual centrality profiles and bridge analysis. NCT is only available for 2-group comparisons."),
+              selectInput(ns("multi_group_var"), "Grouping variable:",
+                choices = c("— select —" = "none",
+                  setNames(
+                    names(rv$data)[sapply(rv$data, function(x) { u <- length(unique(na.omit(x))); u >= 2 && u <= 10 })],
+                    names(rv$data)[sapply(rv$data, function(x) { u <- length(unique(na.omit(x))); u >= 2 && u <= 10 })]
+                  ))),
+              uiOutput(ns("multi_group_size_info"))
+            )
+
+          } else if (type == "cross") {
+            tagList(
+              tags$p(class = "small text-muted mb-2",
+                     "Upload a second dataset to compare against. Variables present in only one dataset will be excluded."),
+              fileInput(ns("file_b"), "Second dataset:",
+                        accept = c(".csv", ".xlsx", ".xls", ".sav", ".dta", ".rds"),
+                        buttonLabel = "Browse…", placeholder = "CSV, Excel, SPSS, Stata, R"),
+              uiOutput(ns("cross_column_info"))
+            )
+
+          } else {  # subnet
+            req(rv$var_manifest)
+            incl_vars  <- names(Filter(function(v) isTRUE(v$include), rv$var_manifest))
+            if (length(incl_vars) < 4) incl_vars <- colnames(rv$data)
+            preset_ch  <- c("— none —" = "", preset_choices(rv))
+            tagList(
+              tags$p(class = "small text-muted mb-2",
+                     "Select two variable subsets to estimate as separate networks within the same sample. NCT is not applicable when variable sets differ."),
+              layout_columns(
+                col_widths = c(8, 4),
+                pickerInput(ns("subnet_a"), "Network A variables:", choices = incl_vars,
+                            selected = head(incl_vars, ceiling(length(incl_vars)/2)),
+                            multiple = TRUE, options = list(`live-search` = TRUE, `actions-box` = TRUE)),
+                selectInput(ns("subnet_a_preset"), "Load from preset:", choices = preset_ch)
+              ),
+              layout_columns(
+                col_widths = c(8, 4),
+                pickerInput(ns("subnet_b"), "Network B variables:", choices = incl_vars,
+                            selected = tail(incl_vars, floor(length(incl_vars)/2)),
+                            multiple = TRUE, options = list(`live-search` = TRUE, `actions-box` = TRUE)),
+                selectInput(ns("subnet_b_preset"), "Load from preset:", choices = preset_ch)
+              ),
+              uiOutput(ns("subnet_info"))
+            )
+          }
+        )
+      )
+    })
+
+    # ── Sub-network mode: "Load from preset" pre-fills the pickers ────────────
+    # These do not replace the manual multi-select — they just set its
+    # selected values, so users can still hand-tweak afterwards.
+    observeEvent(input$subnet_a_preset, {
+      req(nchar(input$subnet_a_preset %||% "") > 0)
+      incl_vars <- names(Filter(function(v) isTRUE(v$include), rv$var_manifest))
+      if (length(incl_vars) < 4) incl_vars <- colnames(rv$data)
+      preset_vars <- resolve_preset_variables(rv, input$subnet_a_preset, available_vars = incl_vars)
+      dropped <- attr(preset_vars, "dropped")
+      if (length(dropped) > 0) {
+        showNotification(
+          sprintf("Preset '%s': %d variable(s) not available and were skipped: %s",
+                  input$subnet_a_preset, length(dropped), paste(dropped, collapse = ", ")),
+          type = "warning", duration = 8
+        )
+      }
+      updatePickerInput(session, "subnet_a", selected = preset_vars)
+    }, ignoreInit = TRUE)
+
+    observeEvent(input$subnet_b_preset, {
+      req(nchar(input$subnet_b_preset %||% "") > 0)
+      incl_vars <- names(Filter(function(v) isTRUE(v$include), rv$var_manifest))
+      if (length(incl_vars) < 4) incl_vars <- colnames(rv$data)
+      preset_vars <- resolve_preset_variables(rv, input$subnet_b_preset, available_vars = incl_vars)
+      dropped <- attr(preset_vars, "dropped")
+      if (length(dropped) > 0) {
+        showNotification(
+          sprintf("Preset '%s': %d variable(s) not available and were skipped: %s",
+                  input$subnet_b_preset, length(dropped), paste(dropped, collapse = ", ")),
+          type = "warning", duration = 8
+        )
+      }
+      updatePickerInput(session, "subnet_b", selected = preset_vars)
+    }, ignoreInit = TRUE)
+
+    output$rand_size_info <- renderUI({
+      req(rv$data)
+      df <- rv$data_processed %||% rv$data
+      if (!is.null(rv$var_manifest)) {
+        incl <- names(Filter(function(v) isTRUE(v$include), rv$var_manifest))
+        df <- df[, intersect(incl, colnames(df)), drop = FALSE]
+      }
+      df <- df[, vapply(df, is.numeric, logical(1)), drop = FALSE]
+      n_ok <- sum(complete.cases(df))
+      div(class = "small text-muted", sprintf("%d complete cases will be split into two halves of about %d each.", n_ok, floor(n_ok / 2)))
+    })
+
+    # ── Cross-dataset info ────────────────────────────────────────────────────
+    output$cross_column_info <- renderUI({
+      req(input$file_b)
+      df_b <- tryCatch(as.data.frame(rio::import(input$file_b$datapath)), error = function(e) NULL)
+      if (is.null(df_b)) return(div(class = "alert alert-danger small mt-1", "Could not read file."))
+      df_a <- rv$data_processed %||% rv$data
+      if (!is.null(rv$var_manifest)) {
+        incl <- names(Filter(function(v) isTRUE(v$include), rv$var_manifest))
+        df_a <- df_a[, intersect(incl, colnames(df_a)), drop = FALSE]
+      }
+      df_a   <- df_a[, sapply(df_a, is.numeric), drop = FALSE]
+      shared <- intersect(colnames(df_a), colnames(df_b))
+      only_a <- setdiff(colnames(df_a), colnames(df_b))
+      only_b <- setdiff(colnames(df_b), colnames(df_a))
+      div(class = "mt-2",
+        layout_columns(col_widths = c(4, 4, 4),
+          div(class = "text-center border rounded p-2",
+              div(class = "text-muted small", "Shared variables"),
+              div(class = "fw-bold fs-5 text-success", length(shared))),
+          div(class = "text-center border rounded p-2",
+              div(class = "text-muted small", "Only in Dataset A"),
+              div(class = "fw-bold fs-5 text-warning", length(only_a))),
+          div(class = "text-center border rounded p-2",
+              div(class = "text-muted small", "Only in Dataset B"),
+              div(class = "fw-bold fs-5 text-warning", length(only_b)))
+        ),
+        if (length(shared) < 3)
+          div(class = "alert alert-danger small mt-2", bsicons::bs_icon("x-circle"),
+              " Fewer than 3 shared variables — need at least 3.")
+        else
+          div(class = "alert alert-success small mt-2", bsicons::bs_icon("check-circle"),
+              sprintf(" %d shared variables will be used.", length(shared)))
+      )
+    })
+
+    # ── Sub-network info ──────────────────────────────────────────────────────
+    output$subnet_info <- renderUI({
+      req(input$subnet_a, input$subnet_b)
+      nA <- length(input$subnet_a); nB <- length(input$subnet_b)
+      ov <- length(intersect(input$subnet_a, input$subnet_b))
+      div(class = "mt-2 small text-muted",
+          sprintf("Network A: %d variables · Network B: %d variables", nA, nB),
+          if (ov > 0) sprintf(" · %d shared", ov) else " · No overlap",
+          if (nA < 3 || nB < 3)
+            div(class = "alert alert-warning mt-1", "Each sub-network needs ≥ 3 variables."))
+    })
+
+    # ── Estimation settings ───────────────────────────────────────────────────
+    output$estimation_ui <- renderUI({
+      req(input$comp_type)
+      card(
+        class = "mt-2",
+        card_header(tags$b("3. Estimation settings")),
+        card_body(
+          tags$p(class = "small text-muted mb-2",
+                 "All networks are estimated using EBICglasso with the same settings for comparability."),
+          sliderInput(ns("gamma"), "EBIC gamma:", 0, 0.5, 0.5, 0.05),
+          div(class = "small text-muted",
+              "γ = 0.5 (conservative, sparser). γ = 0 (less penalisation, more edges). See ",
+              tags$a("Foygel & Drton (2010)", href = REFS$foygel_ebic[2], target = "_blank"), "."),
+          if (!input$comp_type %in% c("subnet", "multigroup")) {
+            div(class = "mt-2",
+                checkboxInput(ns("incl_all_vars"),
+                              "Include ALL numeric variables (ignore Import selection)",
+                              value = FALSE),
+                tags$p(class = "small text-muted",
+                       "By default, only variables marked as included in Import are used."))
+          }
+        )
+      )
+    })
+
+    # ── Variable subset (preset) selector — same pattern as DAG (Step "DAG") ──
+    output$comp_var_preset_ui <- renderUI({
+      req(rv$var_manifest)
+      choices <- c("All included variables" = "__all__", preset_choices(rv))
+      card(
+        class = "mt-2",
+        card_header(tags$b("Variable Subset (optional)")),
+        card_body(
+          class = "p-2",
+          selectInput(ns("comp_var_preset"), label = "Run this comparison on:",
+                      choices = choices, selected = isolate(input$comp_var_preset) %||% "__all__"),
+          div(class = "small text-muted",
+              "Scopes every network in this comparison to a saved variable preset (from Import) ",
+              "instead of all currently included variables. Does not change your Import selections. ",
+              "Applied in addition to (not instead of) the sub-network variable pickers below, when using ",
+              tags$em("Compare two variable subsets"), ".")
+        )
+      )
+    })
+
+    # ── Method checkboxes ─────────────────────────────────────────────────────
+    output$method_checkboxes <- renderUI({
+      req(input$comp_type)
+      is_subnet    <- input$comp_type == "subnet"
+      is_multi     <- input$comp_type == "multigroup"
+      nct_avail    <- requireNamespace("NetworkComparisonTest", quietly = TRUE)
+      nct_eligible <- !is_subnet && !is_multi
+      nt_avail     <- requireNamespace("networktools", quietly = TRUE)
+      comms_ready  <- !is.null(rv$community_membership)
+
+      s <- method_checkbox_state  # isolate() not needed for the value= literals below —
+                                   # reading reactiveValues here only under renderUI's own
+                                   # existing invalidation (comp_type/community_membership),
+                                   # not on every checkbox click, since the checkboxes' own
+                                   # observeEvent()s above already write here without going
+                                   # through this renderUI.
+
+      tagList(
+        if (nct_eligible && nct_avail)
+          checkboxInput(ns("do_nct"), "Network Comparison Test (NCT)", value = isolate(s$do_nct)),
+        if (nct_eligible && !nct_avail)
+          div(class = "text-muted small mb-1",
+              bsicons::bs_icon("x-circle"), " NCT not available — install ",
+              tags$code("NetworkComparisonTest")),
+        if (!nct_eligible)
+          div(class = "text-muted small mb-1",
+              bsicons::bs_icon("info-circle"),
+              if (is_multi) " NCT is only available for 2-group comparisons."
+              else " NCT requires identical variable sets — not available for sub-network comparison."),
+        checkboxInput(ns("do_visual"),     "Visual comparison (network plot grid)",      value = isolate(s$do_visual)),
+        checkboxInput(ns("do_centrality"), "Centrality profile comparison",               value = isolate(s$do_centrality)),
+        if (is_multi)
+          checkboxInput(ns("do_bridge"), "Bridge centrality per group (requires Communities communities)", value = isolate(s$do_bridge)),
+        if (nct_eligible && nt_avail && comms_ready)
+          checkboxInput(ns("do_bridge_compare"),
+                        "Bridge centrality comparison with permutation test (bootstrap CIs + Holm-corrected group difference)",
+                        value = isolate(s$do_bridge_compare)),
+        if (nct_eligible && !nt_avail)
+          div(class = "text-muted small mb-1",
+              bsicons::bs_icon("x-circle"), " Bridge comparison not available — install ",
+              tags$code("networktools")),
+        if (nct_eligible && nt_avail && !comms_ready)
+          div(class = "text-muted small mb-1",
+              bsicons::bs_icon("info-circle"),
+              " Bridge comparison requires a fixed community partition — run Communities first."),
+        if (nct_eligible)
+          checkboxInput(ns("do_centrality_compare"),
+                        "Standard centrality comparison with permutation test (bootstrap CIs + Holm-corrected group difference)",
+                        value = isolate(s$do_centrality_compare))
+      )
+    })
   }
   )
 }
