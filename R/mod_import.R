@@ -130,6 +130,72 @@ refresh_display_labels <- function(rv) {
   invisible(changed)
 }
 
+importUI <- function(id) {
+  ns <- NS(id)
+
+  tagList(
+    page_header("import"),
+
+    layout_columns(
+      col_widths = c(5, 7),
+
+      # ── Left column: loading ───────────────────────────────────────────────
+      tagList(
+
+        # Quick start (example datasets)
+        card(
+          style = "overflow: visible;",
+          card_header(tags$b(bsicons::bs_icon("lightning-charge"), " Quick Start — Example Dataset")),
+          card_body(
+            style = "overflow: visible;",
+            selectInput(
+              ns("example_choice"),
+              label   = "Choose an example:",
+              choices = c(
+                "— select an example —"                   = "none",
+                "PHQ-9 (Depression, N=500)"                = "phq9",
+                "GAD-7 (Anxiety, N=500)"                   = "gad7",
+                "PHQ-9 + GAD-7 (Bridge analysis demo)"     = "combined",
+                "Synthetic — known 2-community structure"   = "synthetic"
+              )
+            ),
+            actionButton(ns("load_example"), "Load Example",
+                         class = "btn-primary w-100", icon = icon("play"))
+          )
+        ),
+
+        div(class = "text-center text-muted my-2 small", "— or upload your own —"),
+
+        card(
+          card_header(tags$b(bsicons::bs_icon("upload"), " Upload Your Data")),
+          card_body(
+            fileInput(
+              ns("file"),
+              label       = NULL,
+              multiple    = FALSE,
+              accept      = c(".csv", ".xlsx", ".xls", ".sav", ".dta", ".rds", ".tsv"),
+              buttonLabel = "Browse…",
+              placeholder = "CSV, Excel, SPSS, Stata, R"
+            ),
+            tags$p(class = "text-muted small mb-0",
+                   "Accepted: .csv .xlsx .sav .dta .rds .tsv")
+          )
+        ),
+
+        uiOutput(ns("load_status")),
+        uiOutput(ns("missing_card"))
+      ),
+
+      # ── Right column: preview + variable setup ─────────────────────────────
+      tagList(
+        uiOutput(ns("preview_card")),
+        uiOutput(ns("var_type_card")),
+        uiOutput(ns("preset_card"))
+      )
+    )
+  )
+}
+
 # ── Server ────────────────────────────────────────────────────────────────────
 
 importServer <- function(id, rv) {
