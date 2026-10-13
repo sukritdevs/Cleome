@@ -455,6 +455,268 @@ comparisonServer <- function(id, rv) {
                         value = isolate(s$do_centrality_compare))
       )
     })
+
+    # ── Method info ───────────────────────────────────────────────────────────
+    output$method_info <- renderUI({
+      req(input$comp_type)
+      is_subnet <- input$comp_type == "subnet"
+      is_multi  <- input$comp_type == "multigroup"
+      nct_avail <- requireNamespace("NetworkComparisonTest", quietly = TRUE)
+      nct_eligible <- !is_subnet && !is_multi
+
+      tagList(
+        tags$hr(),
+        if (!is_subnet && !is_multi && nct_avail) div(class = "mb-3",
+          tags$b("Network Comparison Test (NCT)", class = "small"),
+          tags$p(class = "small text-muted mb-1",
+            "Permutation-based test comparing two networks on: (1) ", tags$b("global strength invariance"),
+            "; (2) ", tags$b("network structure invariance"), "; and (3) ", tags$b("edge-specific invariance"),
+            " (Holm-corrected). Group labels are randomly permuted under the null."),
+          tags$small(tags$a(REFS$van_borkulo_nct[1], href = REFS$van_borkulo_nct[2], target = "_blank"))
+        ),
+        div(class = "mb-3",
+          tags$b("Visual comparison", class = "small"),
+          tags$p(class = "small text-muted mb-1",
+            "Renders all networks using the same edge weight scale so thickness is directly comparable. Spring layout is computed independently per network.")),
+        div(class = "mb-3",
+          tags$b("Centrality profile comparison", class = "small"),
+          tags$p(class = "small text-muted mb-1",
+            if (is_multi)
+              "Computes node strength (and other measures) for each group and displays overlaid bar charts. Spearman rank correlation between every pair of groups is reported."
+            else if (!is_subnet)
+              tags$span("Computes node strength for both networks with the ", tags$b("Spearman rank correlation"),
+                        " of centrality orderings. High ρ (> 0.70) = consistent rankings across groups.")
+            else
+              "Shows strength centrality per network for qualitative inspection (variable sets differ)."
+          )
+        ),
+        if (nct_eligible) div(class = "mb-3",
+          tags$b("Bridge centrality comparison", class = "small"),
+          tags$p(class = "small text-muted mb-1",
+            "Fixes the community partition from Communities (the same partition for both groups — bridge centrality is only ",
+            "interpretable relative to a fixed community structure, ",
+            tags$a(REFS$jones_bridge[1], href = REFS$jones_bridge[2], target = "_blank"),
+            "), computes bridge centrality per group, bootstraps each group's network to get a 95% CI per node, and runs ",
+            "a permutation test (group labels shuffled, bridge-EI difference recomputed per shuffle) exactly parallel to ",
+            "NCT's own approach, Holm-corrected across nodes.")),
+        if (nct_eligible) div(class = "mb-3",
+          tags$b("Standard centrality comparison", class = "small"),
+          tags$p(class = "small text-muted mb-1",
+            "The same bootstrap + permutation-test machinery as bridge centrality above, applied instead to ",
+            "Strength, Expected Influence, Betweenness, and Closeness (all four computed in one run). Bootstraps ",
+            "each group's network for a 95% CI per node per measure, then shuffles group labels to build a ",
+            "Holm-corrected p-value for the group difference — a formal difference test for standard centrality ",
+            "beyond what NCT itself reports. See ",
+            tags$a(REFS$bringmann_centrality[1], href = REFS$bringmann_centrality[2], target = "_blank"), ".")),
+        div(class = "alert alert-warning", style = "font-size:0.82rem;",
+            bsicons::bs_icon("exclamation-triangle-fill"), " ",
+            tags$b("Important: "),
+            "NCT assumes comparable sample sizes, same variables, and equivalent measurement. Comparing networks from different instruments is methodologically questionable even if NCT returns p-values. Cross-sectional networks assume ergodicity — likely violated in psychological contexts. ",
+            tags$a("Fisher et al. (2018)", href = REFS$fisher_idiographic[2], target = "_blank"), ".")
+      )
+    })
+
+    # ── Bridge comparison settings ────────────────────────────────────────────
+    output$bridge_compare_settings_ui <- renderUI({
+      req(isTRUE(input$do_bridge_compare))
+      card(
+        class = "mt-2",
+        card_header(tags$b("Bridge comparison settings")),
+        card_body(
+          div(class = "small text-muted mb-2",
+              "Bridge Strength, Betweenness, and both Expected Influence (1-step / 2-step) are all computed in the ",
+              "same run — pick which one to view after results are ready, no need to re-run for each."),
+          layout_columns(
+            col_widths = c(6, 6),
+            sliderInput(ns("bc_nboot"), "Bootstrap resamples per group (CI):", 100, 1000, 250, 50),
+            sliderInput(ns("bc_nperm"), "Permutations (group-difference test):", 100, 2000, 500, 100)
+          ),
+          div(class = "small mb-2",
+              tags$dl(
+                class = "mb-2",
+                tags$dt("Bootstrap resamples (CI)"),
+                tags$dd("Each group's network is re-estimated on B resampled versions of that group's own data, ",
+                        "and the spread of bridge values across the B refits becomes the confidence interval. ",
+                        tags$a("Efron & Tibshirani (1993)", href = REFS$efron_bootstrap[2], target = "_blank"),
+                        " suggest ≥ 1000 resamples for stable percentile CIs in general, but every resample here ",
+                        "refits a full EBICglasso network, so applied network studies commonly trade some CI ",
+                        "precision for speed — 200–500 is a typical range for exploratory bridge-centrality work ",
+                        "(see ", tags$a("Jones, Ma & McNally, 2021", href = REFS$jones_bridge[2], target = "_blank"),
+                        "). Increase toward 1000 for a final/publication run if time allows."),
+                tags$dt("Permutations (difference test)"),
+                tags$dd("Group labels are shuffled and the bridge-value difference recomputed each time, building ",
+                        "a null distribution the observed difference is compared against. ",
+                        tags$a("van Borkulo et al. (2022)", href = REFS$van_borkulo_nct[2], target = "_blank"),
+                        "'s NCT — the standard permutation-based network-comparison test in this literature — uses ",
+                        "1000 permutations by default; this is the most common value reported in published network ",
+                        "comparisons, though 500 is sometimes used when many networks must be compared.")
+              )),
+          div(class = "small text-muted",
+              "Both loops re-estimate an EBICglasso network each iteration, so this is the slowest option here — ",
+              "expect roughly ", tags$b(textOutput(ns("bc_time_est"), inline = TRUE)), " with current settings.")
+        )
+      )
+    })
+
+    output$bc_time_est <- renderText({
+      req(input$bc_nboot, input$bc_nperm)
+      # ~2 EBICglasso fits per bootstrap iter (one per group), ~2 per permutation
+      secs <- (input$bc_nboot * 2 + input$bc_nperm * 2) * 0.15
+      if (secs < 60) sprintf("%ds", round(secs)) else sprintf("%.1f min", secs / 60)
+    })
+
+    # ── Standard centrality comparison settings ──────────────────────────────
+    output$centrality_compare_settings_ui <- renderUI({
+      req(isTRUE(input$do_centrality_compare))
+      card(
+        class = "mt-2",
+        card_header(tags$b("Standard centrality comparison settings")),
+        card_body(
+          div(class = "small text-muted mb-2",
+              "Strength, Expected Influence, Betweenness, and Closeness are all computed in the ",
+              "same run — pick which one to view after results are ready, no need to re-run for each."),
+          layout_columns(
+            col_widths = c(6, 6),
+            sliderInput(ns("cc_nboot"), "Bootstrap resamples per group (CI):", 100, 1000, 250, 50),
+            sliderInput(ns("cc_nperm"), "Permutations (group-difference test):", 100, 2000, 500, 100)
+          ),
+          div(class = "small mb-2",
+              tags$dl(
+                class = "mb-2",
+                tags$dt("Bootstrap resamples (CI)"),
+                tags$dd("Each group's network is re-estimated on B resampled versions of that group's own data, ",
+                        "and the spread of centrality values across the B refits becomes the confidence interval. ",
+                        tags$a("Efron & Tibshirani (1993)", href = REFS$efron_bootstrap[2], target = "_blank"),
+                        " suggest ≥ 1000 resamples for stable percentile CIs in general, but every resample here ",
+                        "refits a full EBICglasso network, so applied network studies commonly trade some CI ",
+                        "precision for speed — 200–500 is a typical range for exploratory centrality-comparison work ",
+                        "(see ", tags$a("Epskamp et al., 2018", href = REFS$epskamp_bootnet[2], target = "_blank"),
+                        "). Increase toward 1000 for a final/publication run if time allows."),
+                tags$dt("Permutations (difference test)"),
+                tags$dd("Group labels are shuffled and the centrality difference recomputed each time, building ",
+                        "a null distribution the observed difference is compared against. ",
+                        tags$a("van Borkulo et al. (2022)", href = REFS$van_borkulo_nct[2], target = "_blank"),
+                        "'s NCT — the standard permutation-based network-comparison test in this literature — uses ",
+                        "1000 permutations by default; this is the most common value reported in published network ",
+                        "comparisons, though 500 is sometimes used when many networks must be compared.")
+              )),
+          div(class = "small text-muted",
+              "Both loops re-estimate an EBICglasso network each iteration, so this is slow — ",
+              "expect roughly ", tags$b(textOutput(ns("cc_time_est"), inline = TRUE)), " with current settings.")
+        )
+      )
+    })
+
+    output$cc_time_est <- renderText({
+      req(input$cc_nboot, input$cc_nperm)
+      secs <- (input$cc_nboot * 2 + input$cc_nperm * 2) * 0.15
+      if (secs < 60) sprintf("%ds", round(secs)) else sprintf("%.1f min", secs / 60)
+    })
+
+    # ── Run comparison ────────────────────────────────────────────────────────
+    observeEvent(input$run_comparison, {
+      req(rv$data, input$comp_type)
+
+      net_matrix_A(NULL); net_matrix_B(NULL)
+      raw_data_A(NULL);   raw_data_B(NULL)
+      nct_res(NULL);      networks_ready(FALSE)
+      adj_cor_res(NULL)
+      bridge_compare_res(NULL)
+      centrality_compare_res(NULL)
+      bridge_compare_error(NULL)
+      centrality_compare_error(NULL)
+      net_matrices_multi(list()); raw_data_multi(list()); group_labels_multi(character())
+
+      df_full <- rv$data_processed %||% rv$data
+      type    <- input$comp_type
+      gamma   <- input$gamma %||% 0.5
+      record_analysis(rv, "comparison", list(
+        type = type, gamma = gamma,
+        group_var = if (type == "multigroup") input$multi_group_var else input$group_var,
+        do_nct = isTRUE(input$do_nct), nct_iter = 1000, rand_seed = input$rand_seed))
+
+      get_net_cols <- function(df) {
+        use_all <- isTRUE(input$incl_all_vars) || type %in% c("subnet", "multigroup")
+        if (!use_all && !is.null(rv$var_manifest)) {
+          incl <- names(Filter(function(v) isTRUE(v$include), rv$var_manifest))
+          df   <- df[, intersect(incl, colnames(df)), drop = FALSE]
+        }
+
+        # Variable-preset restriction (optional) — mirrors DAG's "Variable
+        # Subset" card. Applied on top of whichever variable set comp_type
+        # already resolved to above, so it composes with subnet/multigroup's
+        # own "use all variables" behaviour rather than replacing it.
+        preset_sel <- input$comp_var_preset %||% "__all__"
+        if (!identical(preset_sel, "__all__") && nchar(preset_sel) > 0) {
+          preset_vars <- resolve_preset_variables(rv, preset_sel, available_vars = colnames(df))
+          dropped     <- attr(preset_vars, "dropped")
+          if (length(dropped) > 0) {
+            showNotification(
+              sprintf("Preset '%s': %d variable(s) not available in the current set and were skipped: %s",
+                      preset_sel, length(dropped), paste(dropped, collapse = ", ")),
+              type = "warning", duration = 8
+            )
+          }
+          if (length(preset_vars) > 0) {
+            df <- df[, intersect(preset_vars, colnames(df)), drop = FALSE]
+          }
+        }
+
+        df[, sapply(df, is.numeric), drop = FALSE]
+      }
+
+      withProgress(message = "Estimating networks…", value = 0, {
+        tryCatch({
+
+          # ── Within (2-group) ────────────────────────────────────────────────
+          if (type == "within") {
+            req(input$group_var, input$group_var != "none")
+            df_net <- get_net_cols(df_full)
+            gv     <- df_full[[input$group_var]]
+            lvs    <- sort(unique(na.omit(gv)))[1:2]
+            g1 <- df_net[!is.na(gv) & gv == lvs[1], , drop = FALSE]
+            g2 <- df_net[!is.na(gv) & gv == lvs[2], , drop = FALSE]
+            if (nrow(g1) < 20 || nrow(g2) < 20)
+              showNotification("One group has < 20 observations — estimates may be unreliable.", type = "warning")
+            incProgress(0.2, "Estimating network A…")
+            nA <- bootnet::estimateNetwork(g1, default = "EBICglasso", tuning = gamma, verbose = FALSE)
+            incProgress(0.5, "Estimating network B…")
+            nB <- bootnet::estimateNetwork(g2, default = "EBICglasso", tuning = gamma, verbose = FALSE)
+            net_matrix_A(nA$graph); net_matrix_B(nB$graph)
+            raw_data_A(g1);         raw_data_B(g2)
+            label_A(paste0("Group: ", lvs[1])); label_B(paste0("Group: ", lvs[2]))
+
+          # ── Random split-half (replicability check) ─────────────────────────
+          } else if (type == "random") {
+            df_net <- get_net_cols(df_full)
+            grp <- nct_prepare_groups(df_net, mode = "random", seed = input$rand_seed %||% 42)
+            if (!is.null(grp$error)) {
+              showNotification(grp$error, type = "error", duration = NULL)
+              return()
+            }
+            incProgress(0.2, "Estimating network for half 1…")
+            nA <- bootnet::estimateNetwork(grp$d1, default = "EBICglasso", tuning = gamma, verbose = FALSE)
+            incProgress(0.5, "Estimating network for half 2…")
+            nB <- bootnet::estimateNetwork(grp$d2, default = "EBICglasso", tuning = gamma, verbose = FALSE)
+            net_matrix_A(nA$graph); net_matrix_B(nB$graph)
+            raw_data_A(grp$d1);     raw_data_B(grp$d2)
+            label_A(sprintf("Random half 1 (n = %d)", grp$n1)); label_B(sprintf("Random half 2 (n = %d)", grp$n2))
+            log_decision(
+              rv, step = "Network Comparison", decision = "Random split-half",
+              choice = sprintf("Sample randomly split into two halves (n = %d and %d, seed = %s).", grp$n1, grp$n2, input$rand_seed %||% 42),
+              rationale = "Internal replicability check of the network structure. Both halves come from the same sample, so a significant NCT result is only expected at the nominal false-positive rate.",
+              citation_keys = c("van_borkulo_nct")
+            )
+
+          # ── Multi-group (N groups) ───────────────────────────────────────────
+          } else if (type == "multigroup") {
+          }
+        }
+        )
+      }
+      )
+    }
+    )
   }
   )
 }
