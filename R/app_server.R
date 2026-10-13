@@ -10,6 +10,18 @@
     }
   }, ignoreInit = TRUE)
 
+  # Triggered by the sidebar, command palette, Home cards and "Go there" buttons.
+  observeEvent(input$pn_navigate_to, {
+    target <- resolve_nav_target(input$pn_navigate_to)
+    if (is.na(target)) {
+      showNotification(sprintf("Unknown page: %s", input$pn_navigate_to), type = "warning")
+      return()
+    }
+    nav_select("main_nav", target)
+    active_page(target)
+    session$sendCustomMessage("cl_active_page", target)
+  }, ignoreInit = TRUE, ignoreNULL = TRUE)
+
   output$sidebar_nav <- renderUI({
     st     <- status()
     active <- active_page()

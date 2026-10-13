@@ -113,5 +113,83 @@ NAV_ALIASES <- c(
   home = "home"
 )
 
+resolve_nav_target <- function(target) {
+  target <- as.character(target %||% "")[1]
+  if (target %in% c("home", names(NAV_ITEMS))) return(target)
+  if (target %in% names(NAV_ALIASES)) return(unname(NAV_ALIASES[[target]]))
+  NA_character_
+}
+
+NAV_NEEDS_HINT <- c(
+  data        = "Import a dataset first.",
+  network     = "Estimate a network first.",
+  communities = "Detect or define communities first (Communities page)."
+)
+
 #' Pages that are pure reference material get no status dot.
 NAV_NO_DOT <- c("glossary", "references")
+
+#' Status of every navigation item, from the shared reactive state.
+#' Returns a named character vector with one of:
+#'   "done" | "stale" | "ready" | "locked"
+nav_status <- function(rv) {
+  has_data    <- !is.null(rv$data)
+  has_network <- !is.null(rv$network_object)
+  has_comm    <- !is.null(rv$community_membership)
+  est_id      <- rv$estimation_id %||% 0L
+
+  is_stale <- function(field) {
+    v <- rv[[field]]
+    !is.null(v) && !identical(as.integer(v), as.integer(est_id))
+  }
+
+  st <- vapply(NAV_ITEMS, function(it) {
+    unlocked <- switch(it$needs,
+      none = TRUE, data = has_data, network = has_network,
+      communities = has_network && has_comm, TRUE)
+    if (!unlocked) "locked" else "ready"
+  }, "")
+
+  mark <- function(value, done, stale = FALSE) {
+    if (isTRUE(done) && st[[value]] != "locked") st[[value]] <<- if (isTRUE(stale)) "stale" else "done"
+  }
+  mark("import",         has_data)
+  mark("estimation",     has_network)
+  mark("stability",      !is.null(rv$boot_accuracy) || !is.null(rv$cs_coefficients), is_stale("stability_est_id"))
+  mark("centrality",     !is.null(rv$centrality_df),       is_stale("centrality_est_id"))
+  mark("communities",    has_comm,                          is_stale("communities_est_id"))
+  mark("bridge",         !is.null(rv$bridge_result),        is_stale("bridge_est_id"))
+  mark("predictability", !is.null(rv$r2_values),            is_stale("predictability_est_id"))
+  mark("dag",            !is.null(rv$dag_object))
+  mark("batch",          length(rv$batch_networks %||% list()) > 0)
+  mark("decisionlog",    length(rv$decision_log %||% list()) > 0)
+  # Pages whose output is a view rather than a stored result count as done once
+  # they have been opened (while unlocked): reviewing IS the task on those pages.
+  visited <- as.character(rv$visited %||% character(0))
+  for (v in c("diagnostics", "visualize", "powercalc", "moderation", "relimp", "comparison", "report")) {
+    mark(v, v %in% visited)
+  }
+  st
+}
+
+#' Consistent page header used at the top of every module page.
+#' Replaces the old numbered `h4("Step N — ...")`.
+page_header <- function(value, title = NULL, desc = NULL) {
+  it <- NAV_ITEMS[[value]]
+  title <- title %||% it$label
+  desc  <- desc  %||% it$desc
+
+  div(
+    class = "cl-page-header",
+    div(
+      class = "cl-page-header-icon",
+      if (!is.null(it)) bsicons::bs_icon(it$icon)
+    ),
+    div(
+      class = "cl-page-header-text",
+      tags$h1(class = "cl-page-title", title),
+      tags$p(class = "cl-page-desc", desc)
+    )
+  )
+}
+
