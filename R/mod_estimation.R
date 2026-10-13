@@ -1,6 +1,77 @@
 #' @include mod_powercalc.R
 NULL
 
+# Module 3 — Network Estimation
+
+# ── UI ────────────────────────────────────────────────────────────────────────
+
+estimationUI <- function(id) {
+  ns <- NS(id)
+
+  tagList(
+    page_header("estimation"),
+
+    layout_columns(
+      col_widths = c(4, 8),
+
+      # ── Left column: method ────────────────────────────────────────────────
+      tagList(
+
+        # Method selector
+        card(
+          card_header(tags$b("Estimation Method")),
+          card_body(
+            class = "p-2",
+            radioButtons(
+              ns("method"),
+              label = NULL,
+              choices = c(
+                "EBICglasso (GGM — recommended)"     = "ebicglasso",
+                "Unregularized Partial Correlations"  = "pcor",
+                "Ising Model (binary data)"            = "ising",
+                "Mixed Graphical Model"                = "mgm",
+                "Correlation Network (exploratory)"    = "cor",
+                if (requireNamespace("BGGM", quietly = TRUE))
+                  c("Bayesian GGM (expert)" = "bggm")
+              ),
+              selected = "ebicglasso"
+            ),
+            if (!requireNamespace("BGGM", quietly = TRUE))
+              div(class = "text-muted small mt-1",
+                  bsicons::bs_icon("info-circle"),
+                  " Bayesian GGM unavailable — install the ",
+                  tags$code("BGGM"), " package to enable it.")
+          )
+        ),
+
+        uiOutput(ns("var_preset_ui"))
+      ),
+
+      # ── Right column: method info + params + run ───────────────────────────
+      tagList(
+        uiOutput(ns("data_source_banner")),
+        uiOutput(ns("method_suggestion")),
+        uiOutput(ns("method_description")),
+        uiOutput(ns("method_params")),
+        card(
+          class = "mt-3",
+          card_body(
+            class = "p-3",
+            layout_columns(
+              col_widths = c(5, 7),
+              actionButton(ns("run_estimation"), "Estimate Network",
+                           class = "btn-primary btn-lg w-100",
+                           icon  = icon("play-circle")),
+              uiOutput(ns("estimation_status"))
+            ),
+            uiOutput(ns("undo_estimation_ui"))
+          )
+        )
+      )
+    )
+  )
+}
+
 # ── Undo last estimation (FUTURE_PLANS.md: "Undo/redo for destructive ───────
 # actions ... beyond the existing stale-result warnings") ──────────────────
 #

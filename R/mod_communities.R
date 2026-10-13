@@ -1,4 +1,20 @@
 
+# Module 7 — Community Detection
+# Manual definition + Walktrap, EGA, Louvain, Leiden, Spinglass
+
+# ── UI ────────────────────────────────────────────────────────────────────────
+
+communitiesUI <- function(id) {
+  ns <- NS(id)
+
+  tagList(
+    page_header("communities"),
+
+    uiOutput(ns("no_network_msg")),
+    uiOutput(ns("communities_content"))
+  )
+}
+
 # ── Server ────────────────────────────────────────────────────────────────────
 
 communitiesServer <- function(id, rv) {

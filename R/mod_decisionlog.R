@@ -131,6 +131,37 @@ NULL
   )
 }
 
+# ── UI ────────────────────────────────────────────────────────────────────────
+
+decisionlogUI <- function(id) {
+  ns <- NS(id)
+  tagList(
+    page_header("decisionlog"),
+
+    div(class = "small text-muted mb-2",
+        "Every substantive methodological choice you make in this session is recorded automatically ",
+        "here as a table, a flow chart, and a checklist against established reporting standards."),
+
+    navset_card_tab(
+      nav_panel(
+        "Decision Flow Chart",
+        icon = bsicons::bs_icon("diagram-2"),
+        uiOutput(ns("flowchart_ui"))
+      ),
+      nav_panel(
+        "Reporting-Standards Compliance",
+        icon = bsicons::bs_icon("clipboard-check"),
+        uiOutput(ns("compliance_ui"))
+      ),
+      nav_panel(
+        "Decision Log",
+        icon = bsicons::bs_icon("list-check"),
+        uiOutput(ns("log_table_ui"))
+      )
+    )
+  )
+}
+
 # ── Server ────────────────────────────────────────────────────────────────────
 
 decisionlogServer <- function(id, rv) {
