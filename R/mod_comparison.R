@@ -1029,8 +1029,322 @@ comparisonServer <- function(id, rv) {
                      selected = isolate(input$highlight_nodes), multiple = TRUE,
                      options = list(placeholder = "None selected"))
     })
-        }
+
+    # Mirrors every Plot settings control on this tab into rv so a saved
+    # project/autosave can restore them.
+    observe({
+      rv$comparison_display_settings <- list(
+        net           = net_now(),
+        same_scale    = isTRUE(input$same_scale),
+        fixed_layout  = isTRUE(input$fixed_layout),
+        cent_col_a    = input$cent_col_a    %||% "#2980b9",
+        cent_col_b    = input$cent_col_b    %||% "#e74c3c",
+        cent_font     = input$cent_font     %||% 12,
+        cent_export_w = input$cent_export_w %||% 10
+      )
+    })
+
+      # Adjacency-matrix correlation is independent of NCT (it only needs the
+      # two estimated networks), so it's shown here even if NCT itself wasn't
+      # run — this box is built once and reused in both the "NCT not run" and
+      # normal branches below.
+      adj_box <- if (!is.null(adj))
+        div(class = "alert alert-light border mb-3", style = "font-size:0.85rem;",
+            tags$b("Adjacency matrix correlation (r): "),
+            tags$span(class = if (!is.na(adj$r) && abs(adj$r) >= 0.70) "text-success fw-bold" else if (!is.na(adj$r) && abs(adj$r) >= 0.40) "text-warning fw-bold" else "text-danger fw-bold",
+                      sprintf("%.3f", adj$r)),
+            tags$span(class = "text-muted ms-1",
+                      sprintf("— Pearson correlation of the %d raw edge weights (lower triangle) between the two networks, a direct network-replicability check. Complements, but is not a substitute for, the invariance tests below.", adj$n_edges))
+        ) else NULL
+    })
+
+    # NCT()'s einv.pvals is a data.frame with columns Var1, Var2, "p-value",
+    # "Test statistic E" — the edge diff already lives in that same
+    # data.frame (there is no separate row-aligned source to pull it from;
+    # res$einv.real is the full symmetric matrix, not row-matched to
+    # einv.pvals, so it must not be used here).
+    nct_edge_df <- function(res) {
+      einv_pvals <- res$einv.pvals
+      if (is.null(einv_pvals) || !is.data.frame(einv_pvals) || nrow(einv_pvals) == 0) return(NULL)
+
+      raw_nodes <- colnames(rv$weight_matrix) %||% colnames(res$nw1)
+      node_lbls <- get_net_labels(raw_nodes)
+      name_map  <- setNames(node_lbls, raw_nodes)
+      relabel   <- function(x) {
+        x <- as.character(x)
+        ifelse(x %in% names(name_map), name_map[x], x)
+      }
+
+      nms     <- names(einv_pvals)
+      pcol    <- grep("^p", nms, ignore.case = TRUE, value = TRUE)
+      pcol    <- if (length(pcol)) pcol[1] else nms[3]
+      statcol <- grep("statistic", nms, ignore.case = TRUE, value = TRUE)
+      statcol <- if (length(statcol)) statcol[1] else nms[length(nms)]
+
+      data.frame(
+        Edge        = paste0(relabel(einv_pvals[[nms[1]]]), " — ", relabel(einv_pvals[[nms[2]]])),
+        Diff_obs    = round(as.numeric(einv_pvals[[statcol]]), 4),
+        p_Holm      = round(as.numeric(einv_pvals[[pcol]]), 4),
+        stringsAsFactors = FALSE
+      )
+    }
+
+    output$nct_edge_table <- renderDT({
+      res <- nct_res(); req(res)
+      df  <- nct_edge_df(res)
+
+      if (is.null(df) || nrow(df) == 0) {
+        return(datatable(data.frame(Reason = c(
+          "No edge-specific test results were returned by NCT.",
+          "Why this happens — most common causes:",
+          "1. test.edges was not enabled or produced no comparable edges.",
+          "2. Both networks have no overlapping non-zero edges to compare.",
+          "3. The installed NetworkComparisonTest version returns edge results under a different structure.",
+          "Note: the Global Strength and Network Structure tests above are still valid and interpretable."
+        )), rownames = FALSE, options = list(dom = "t", ordering = FALSE)))
+      }
+
+      df$Significant <- ifelse(is.na(df$p_Holm), "—", ifelse(df$p_Holm < 0.05, "Yes *", "No"))
+      df <- df[order(df$p_Holm, na.last = TRUE), ]
+      datatable(df, rownames = FALSE, class = "compact stripe hover",
+                options = list(pageLength = 15, dom = "ftp"),
+                colnames = c("Edge", "Observed diff.", "p (Holm)", "Significant?")) |>
+        formatStyle("Significant", backgroundColor = styleEqual("Yes *", "#fef9e7"))
+    })
+
+    # Keep the NCT result table on rv so Report & Export can offer it
+    observeEvent(nct_res(), {
+      res <- nct_res(); req(res)
+      rv$export_nct <- tryCatch({
+        summary_df <- data.frame(
+          Edge   = c("(Global Strength Invariance)", "(Network Structure Invariance)"),
+          Diff_obs = round(c(res$glstrinv.real, res$nwinv.real), 4),
+          p_Holm = round(c(res$glstrinv.pval, res$nwinv.pval), 4),
+          stringsAsFactors = FALSE)
+        edge_df <- nct_edge_df(res)
+        if (!is.null(edge_df)) rbind(summary_df, edge_df) else summary_df
+      }, error = function(e) NULL)
+    }, ignoreNULL = TRUE)
+
+    draw_centrality_plot <- function() {
+      is_multi <- isolate(input$comp_type) == "multigroup"
+      measure  <- input$cent_measure %||% "strength"
+      y_label  <- switch(measure, strength = "Strength (Σ|edges|)", ei = "Expected Influence (Σ edges)",
+                         betweenness = "Betweenness (normalised)", closeness = "Closeness (normalised)", "Centrality")
+      base_sz  <- input$cent_font %||% 12
+
+      if (is_multi) {
+
+    draw_multi_bridge <- function() {
+      req(rv$community_membership)
+      mats   <- net_matrices_multi()
+      labels <- group_labels_multi()
+      measure <- input$bridge_measure %||% "Bridge Strength"
+      comm   <- rv$community_membership
+
+      rows <- do.call(rbind, lapply(labels, function(nm) {
+        mat  <- mats[[nm]]
+        nds  <- colnames(mat)
+        comm_sub <- map_communities_to_nodes(nds) %||% comm[seq_len(min(length(comm), length(nds)))]
+        br <- tryCatch(
+          networktools::bridge(mat, communities = comm_sub, useCommunities = "all", directed = FALSE),
+          error = function(e) NULL
         )
+        if (is.null(br)) return(NULL)
+        vals <- tryCatch(as.numeric(br[[measure]]), error = function(e) NULL)
+        if (is.null(vals) || length(vals) != length(nds)) return(NULL)
+        data.frame(Node = nds, Value = vals, Group = nm, stringsAsFactors = FALSE)
+      }))
+
+      if (is.null(rows) || nrow(rows) == 0) {
+        plot.new(); text(0.5, 0.5, "Bridge centrality could not be computed.", cex = 1.2); return()
+      }
+
+      palette <- multi_group_palette[seq_along(labels)]
+      names(palette) <- labels
+      if (length(labels) >= 1) palette[labels[1]] <- input$cent_col_a %||% palette[labels[1]]
+      if (length(labels) >= 2) palette[labels[2]] <- input$cent_col_b %||% palette[labels[2]]
+
+      ggplot(rows, aes(x = reorder(Node, Value), y = Value, fill = Group)) +
+        geom_col(position = "dodge", alpha = 0.85, width = 0.7) +
+        scale_fill_manual(values = palette) +
+        coord_flip() +
+        labs(x = NULL, y = measure, title = paste0("Bridge Centrality — ", measure), fill = NULL) +
+        theme_minimal(base_size = input$cent_font %||% 12) +
+        theme(legend.position = "top", panel.grid.minor = element_blank())
+    }
+
+    # ── All-Pairs NCT (multi-group / k-group extension) ──────────────────────
+    # NCT() itself only ever compares two networks — this runs it once for
+    # every pair of the k groups defined in Step "Split data by group — all N
+    # groups", then Holm-corrects each test family (global strength, network
+    # structure) ACROSS ALL PAIRS, so a fixed alpha = .05 still controls the
+    # overall false-positive rate instead of being applied C(k,2) separate
+    # times as if each pairwise test were the only one being run.
+    output$multi_nct_ui <- renderUI({
+      mats <- net_matrices_multi(); labels <- group_labels_multi()
+      if (length(mats) < 2) return(div(class = "text-muted p-3", "Run the multi-group comparison first."))
+
+      if (!requireNamespace("NetworkComparisonTest", quietly = TRUE)) {
+        return(div(class = "alert alert-warning",
+                   "Install the ", tags$code("NetworkComparisonTest"),
+                   " package to run pairwise NCTs across groups."))
+      }
+
+      n_pairs <- choose(length(labels), 2)
+
+      tagList(
+        div(class = "alert alert-light border mb-3 small",
+            tags$b("All-Pairs NCT: "), "runs the Network Comparison Test (",
+            tags$a("van Borkulo et al., 2022", href = REFS$van_borkulo_nct[2], target = "_blank"),
+            ") once for every pair of your ", length(labels), " groups (",
+            n_pairs, " pair", if (n_pairs != 1) "s" else "",
+            "), then applies a Holm correction across ALL pairs tested for each of the two ",
+            "test families (global strength invariance, network structure invariance) — controlling the ",
+            "overall false-positive rate the same way as running ", n_pairs,
+            " separate 2-group comparisons and correcting across them by hand, without the manual work."),
+        div(class = "d-flex gap-3 align-items-center mb-2",
+            numericInput(ns("multi_nct_it"), "Permutations per pair:", 1000, min = 100, max = 5000, step = 100),
+            actionButton(ns("run_multi_nct"), "Run All-Pairs NCT",
+                         class = "btn-primary", icon = icon("play"))
+        ),
+        uiOutput(ns("multi_nct_progress_ui")),
+        uiOutput(ns("multi_nct_results_ui"))
+      )
+    })
+
+    # Async (future/promises) — same pattern as mod_stability.R's bootstrap
+    # handlers (FUTURE_PLANS.md: "extending the async pattern app-wide").
+    # This loop runs NetworkComparisonTest::NCT() once per group pair, each
+    # with `it` permutations — for more than a couple of groups this can
+    # take minutes, during which the ENTIRE app used to be unresponsive
+    # (this observer previously ran synchronously with no future() call at
+    # all — the uiOutput("multi_nct_progress_ui") hook below existed in the
+    # UI but had no matching renderUI, i.e. silently rendered nothing, since
+    # there was never an async operation for it to report progress on).
+    # Everything read from reactiveVals (mats/datas/labels/gamma/it/pairs) is
+    # resolved to plain values BEFORE entering future({...}) — future's
+    # worker process cannot see reactive state, only the plain R objects
+    # captured in its closure. All reactiveVal WRITES (multi_nct_res(),
+    # multi_nct_error(), notifications, log_decision()) happen in the
+    # %...>%/%...!% continuations, which run back on the main process, never
+    # inside future({...}) itself.
+    observeEvent(input$run_multi_nct, {
+      mats   <- net_matrices_multi()
+      datas  <- raw_data_multi()
+      labels <- group_labels_multi()
+      req(length(labels) >= 2)
+      gamma <- input$gamma %||% 0.5
+      it    <- input$multi_nct_it %||% 1000
+
+      pairs <- utils::combn(labels, 2, simplify = FALSE)
+
+      multi_nct_running(TRUE)
+      multi_nct_error(NULL)
+      multi_nct_start_time(Sys.time())
+      shinyjs::disable("run_multi_nct")
+      showNotification(
+        sprintf("Running NCT for %d pair(s) — this may take a while.", length(pairs)),
+        id = "multi_nct_msg", duration = NULL, type = "message"
+      )
+
+      future({
+        clean_nct <- function(df) {
+          df <- df[complete.cases(df), , drop = FALSE]
+          df[apply(df, 1, function(r) all(is.finite(r))), , drop = FALSE]
+        }
+        rows <- lapply(pairs, function(pr) {
+          d1 <- clean_nct(datas[[pr[1]]]); d2 <- clean_nct(datas[[pr[2]]])
+          if (nrow(d1) < 10 || nrow(d2) < 10) {
+            stop(sprintf("Pair '%s' vs '%s': fewer than 10 complete cases in one or both groups.", pr[1], pr[2]))
+          }
+          res <- NetworkComparisonTest::NCT(
+            d1, d2, gamma = gamma, it = it, binary.data = FALSE,
+            test.edges = FALSE, progressbar = FALSE
+          )
+          data.frame(
+            Group_1 = pr[1], Group_2 = pr[2],
+            glstrinv_real = res$glstrinv.real, glstrinv_pval = res$glstrinv.pval,
+            nwinv_real    = res$nwinv.real,    nwinv_pval    = res$nwinv.pval,
+            stringsAsFactors = FALSE
+          )
+        })
+        do.call(rbind, rows)
+      }, seed = TRUE) %...>% (function(result) {
+        removeNotification("multi_nct_msg")
+        multi_nct_running(FALSE)
+        multi_nct_start_time(NULL)
+        shinyjs::enable("run_multi_nct")
+
+        summary_df <- build_pairwise_nct_summary(
+          result$Group_1, result$Group_2,
+          result$glstrinv_real, result$glstrinv_pval,
+          result$nwinv_real, result$nwinv_pval
+        )
+        multi_nct_res(summary_df)
+
+        n_sig_gs <- sum(summary_df$Global_Strength_p_Holm < 0.05, na.rm = TRUE)
+        n_sig_ns <- sum(summary_df$Network_Structure_p_Holm < 0.05, na.rm = TRUE)
+        log_decision(
+          rv, step = "Network Comparison", decision = "k-group comparison method",
+          choice = sprintf(
+            "All-pairs Network Comparison Test across %d groups (%d pairs, %d permutations each), Holm-corrected across all pairs within each test family.",
+            length(labels), nrow(summary_df), it
+          ),
+          rationale = sprintf(
+            "Extends NCT (inherently pairwise) to k groups by testing every pair and correcting across the whole family, rather than treating each pairwise test as if it were the only one run. %d/%d pairs significant for global strength, %d/%d for network structure after Holm correction.",
+            n_sig_gs, nrow(summary_df), n_sig_ns, nrow(summary_df)
+          ),
+          citation_keys = c("van_borkulo_nct", "holm_correction")
+        )
+        showNotification("All-pairs NCT complete.", type = "message")
+      }) %...!% (function(e) {
+        removeNotification("multi_nct_msg")
+        multi_nct_running(FALSE)
+        multi_nct_start_time(NULL)
+        shinyjs::enable("run_multi_nct")
+        multi_nct_error(conditionMessage(e))
+        showNotification(paste("All-pairs NCT error:", conditionMessage(e)), type = "error", duration = NULL)
+      })
+      NULL
+    })
+
+    output$multi_nct_progress_ui <- renderUI({
+      multi_nct_timer()
+      if (!multi_nct_running()) return(NULL)
+      t_start <- multi_nct_start_time()
+      if (is.null(t_start)) return(NULL)
+      elapsed <- round(as.numeric(difftime(Sys.time(), t_start, units = "secs")))
+      div(
+        class = "alert alert-info d-flex align-items-center gap-2 py-2 mt-2",
+        tags$span(class = "spinner-border spinner-border-sm flex-shrink-0"),
+        div(
+          tags$b("All-pairs NCT running"),
+          tags$span(class = "ms-2 text-muted small", sprintf("%ds elapsed", elapsed)),
+          div(class = "progress mt-1", style = "height:3px;",
+              div(class = "progress-bar progress-bar-striped progress-bar-animated bg-info",
+                  role = "progressbar", style = "width:100%;"))
+        )
+      )
+    })
+
+    output$multi_nct_results_ui <- renderUI({
+      err <- multi_nct_error()
+      if (!is.null(err)) return(div(class = "alert alert-danger mt-2", tags$b("Error: "), err))
+      df <- multi_nct_res()
+      if (is.null(df)) return(NULL)
+
+      tagList(
+        DTOutput(ns("multi_nct_table")),
+        div(class = "mt-2",
+            downloadButton(ns("dl_multi_nct_csv"), "CSV", class = "btn-sm btn-outline-secondary")),
+        div(class = "alert alert-light border small mt-3",
+            "\"_p_Holm\" columns are corrected across ALL pairs shown, separately for each test family — ",
+            "compare these (not the raw \"_p\" columns) against alpha = .05.")
+      )
+    })
+      }
+    }
       }
       )
     }
