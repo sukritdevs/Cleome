@@ -1,4 +1,122 @@
 
+  # ── Global shared reactive state ─────────────────────────────────────────
+  rv <- reactiveValues(
+    # Data
+    data              = NULL,
+    data_name         = NULL,
+    data_processed    = NULL,
+    var_manifest      = NULL,
+    variable_presets  = list(),
+    analysis_data     = NULL,
+    missing_method    = "pairwise",
+    mice_m            = 5,
+    mice_imp_list     = NULL,
+    mice_imp_obj      = NULL,
+    mi_pool_mode      = "dataset1",
+    mi_pooled_sd      = NULL,
+    request_example   = NULL,   # set by Home's example cards; consumed by mod_import.R
+
+    # Network
+    network_object    = NULL,
+    weight_matrix     = NULL,
+    node_names        = NULL,
+    network_method    = NULL,
+    estimation_params = NULL,
+    mgm_edge_colors   = NULL,
+
+    # DAG — parallel analysis, not consumed by the undirected-network pages
+    dag_object        = NULL,
+    dag_adjacency     = NULL,
+    dag_method        = NULL,
+    dag_node_names    = NULL,
+    dag_hc_bootstrap  = FALSE,
+    dag_boot_strength = NULL,
+    dag_arc_strength  = NULL,
+    dag_layout        = NULL,
+    dag_layout_store  = NULL,        # cached node positions {sig, positions} (R/helpers_network_figure.R)
+    dag_manual_positions = NULL,     # hand-placed positions from the arrange view
+    dag_display_settings = NULL,     # full figure spec, mirrored from the DAG page
+    dag_seed_used     = NULL,
+    dag_cores_used    = NULL,
+
+    # Undirected network figure (Visualise): cached positions + full figure spec
+    viz_layout            = NULL,
+    viz_manual_positions  = NULL,
+    viz_display_settings  = NULL,
+
+    # Batch networks — one per preset
+    batch_networks    = list(),
+
+    # Centrality
+    centrality_df     = NULL,
+    r2_values         = NULL,
+
+    # Parallel
+    n_cores           = .n_cores,
+
+    # Bootstrap
+    boot_accuracy     = NULL,
+    boot_stability    = NULL,
+    cs_coefficients   = NULL,
+    boot_ci           = NULL,
+
+    # Communities
+    community_membership  = NULL,
+    community_labels      = NULL,
+    community_colors      = NULL,
+    community_source      = NULL,
+    communities_preset    = NULL,
+    manual_communities    = list(),
+    boot_ega              = NULL,
+    ega_result            = NULL,
+
+    # Bridge
+    bridge_result     = NULL,
+    goldbricker       = NULL,
+
+    # Group definitions (from import module)
+    group_defs        = list(),
+
+    # Alerts
+    shown_alerts      = list(),
+
+    # Decision log
+    decision_log      = list(),
+
+    # Per-key APA export tier overrides
+    importance_tier_overrides = list(),
+
+    # Single-level "Undo Last Estimation" snapshot
+    estimation_undo_snapshot = NULL,
+
+    # Stale-result tracking
+    estimation_id        = 0L,
+    stability_est_id     = 0L,
+    centrality_est_id    = 0L,
+    communities_est_id   = 0L,
+    bridge_est_id        = 0L,
+    predictability_est_id = 0L,
+
+    # Shell state
+    dark_mode    = FALSE,
+    project_name = NULL,
+    export_moderation = NULL, export_relimp = NULL, export_nct = NULL,   # result tables offered by Report & Export
+    analysis_params = list(),   # settings each analysis was run with (drives the replication script)
+    visited      = character(0),   # pages the user has opened (drives the green status dots)
+
+    # Figure export resolution (dpi) chosen in the top bar; see R/helpers_figure_export.R
+    export_dpi = FIG_DEFAULT_DPI,
+
+    # i18n groundwork
+    app_language = "en"
+  )
+
+  # Top-bar "Figure export" selector -> rv$export_dpi (read by every download).
+  observeEvent(input$export_dpi, {
+    d <- suppressWarnings(as.integer(input$export_dpi))
+    if (length(d) == 1 && !is.na(d)) rv$export_dpi <- d
+  }, ignoreInit = TRUE)
+
   # Remember which pages the user has actually opened (while they were unlocked):
   # pages that are views rather than stored results turn green once reviewed.
   observeEvent(active_page(), {
