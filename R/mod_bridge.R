@@ -202,6 +202,56 @@ build_bridge_ladder <- function(br, measures, nodes,
         plot.margin  = margin(t = 6, r = 10, b = 14, l = 10)
       )
     )
+}
+
+# ── UI ─────────────────────────────────────────────────────────────────────────
+# plotOutput and DTOutput are STATIC (always in DOM) — never inside renderUI.
+# This prevents the DOM teardown/rebind problem that caused blank plots.
+
+bridgeUI <- function(id) {
+  ns <- NS(id)
+
+  tagList(
+    page_header("bridge"),
+
+    layout_sidebar(
+      sidebar = sidebar(
+        width = 280,
+        uiOutput(ns("bridge_sidebar"))
+      ),
+
+      div(
+        uiOutput(ns("bridge_banner")),
+
+        navset_card_tab(
+          nav_panel(
+            "Bridge Plot",
+            icon = bsicons::bs_icon("bar-chart-steps"),
+            plotOutput(ns("bridge_plot"), height = "580px"),
+            div(
+              class = "mt-2 d-flex gap-2",
+              figure_download_ui(ns, "dl_bridge", label = NULL),
+              downloadButton(ns("dl_bridge_csv"), "CSV",
+                             class = "btn-sm btn-outline-secondary")
+            )
+          ),
+          nav_panel(
+            "Table",
+            icon = bsicons::bs_icon("table"),
+            DTOutput(ns("bridge_table"))
+          ),
+          nav_panel(
+            "Debug",
+            icon = bsicons::bs_icon("bug"),
+            verbatimTextOutput(ns("bridge_debug"))
+          )
+        ),
+
+        uiOutput(ns("bridge_info"))
+      )
+    )
+  )
+}
 
 # ── Server ─────────────────────────────────────────────────────────────────────
 bridgeServer <- function(id, rv) {
@@ -403,6 +453,83 @@ bridgeServer <- function(id, rv) {
       })
     })
 
+    # build_bridge_ladder() is now top-level (module-file-level), defined
+    # above bridgeUI() — promoted out of this closure so mod_reporting.R's
+    # figure bundle can actually call it (a nested/local function is not
+    # reachable from another module's file-level code).
+
+    # ── renderPlot ─────────────────────────────────────────────────────────────
+    output$bridge_plot <- renderPlot({
+      br <- bridge_result()
+
+      if (is.null(br)) {
+        par(mar = c(0, 0, 0, 0), bg = "white")
+        plot.new()
+        text(0.5, 0.55, "Click  'Compute Bridge Centrality'",
+             cex = 1.1, col = "grey50")
+        text(0.5, 0.45, "to generate the plot.",
+             cex = 0.95, col = "grey60")
+        return(invisible())
+      }
+
+      measures <- c(
+        input$bridge_measures %||%
+          c("bridge.strength", "bridge.expected.influence.1step"),
+        if (isTRUE(input$show_bridge_between)) "bridge.betweenness"
+      )
+      measures <- measures[measures %in% names(BRIDGE_SLOTS)]
+
+      if (length(measures) == 0) {
+        plot.new()
+        text(0.5, 0.5, "Select at least one measure in the sidebar.",
+             cex = 1, col = "grey40")
+        return(invisible())
+      }
+
+      bs_slot <- BRIDGE_SLOTS[["bridge.strength"]]
+      nodes   <- rv$node_names %||% names(br[[bs_slot]]) %||%
+                 paste0("V", seq_along(br[[bs_slot]]))
+
+      p <- tryCatch(
+        build_bridge_ladder(
+          br           = br,
+          measures     = measures,
+          nodes        = nodes,
+          sort_by      = input$bridge_sort      %||% "bridge.expected.influence.1step",
+          sort_dir     = input$bridge_sort_dir  %||% "asc",
+          mode         = input$bridge_scale_mode     %||% "raw",
+          mode_ei      = input$bridge_scale_mode_ei  %||% "both",
+          text_size    = input$bridge_text_size  %||% 11,
+          point_size   = input$bridge_point_size %||% 2,
+          line_width   = input$bridge_line_width %||% 0.7,
+          line_colour  = input$bridge_line_colour %||% "#000000",
+          cb_safe      = isTRUE(input$bridge_cb_safe %||% FALSE),
+          community_membership = rv$community_membership,
+          community_labels     = rv$community_labels
+        ),
+        error = function(e) {
+          plot.new()
+          text(0.5, 0.5, paste("Plot error:", e$message),
+               cex = 0.9, col = "red")
+          NULL
+        }
+      )
+
+      if (!is.null(p)) print(p)
+    },
+    res    = 96,
+    # Fixed numeric height matching plotOutput(height="580px") in the UI —
+    # NOT height=function(){...}. A server-side dynamic height paired with a
+    # client-side FIXED plotOutput height creates a resize-message desync
+    # (the client keeps getting told to resize an img tag whose CSS height
+    # is already fixed, flooding Shiny's output-state message queue on every
+    # render); this exact bug previously broke mod_centrality.R's
+    # centrality_plot and mod_stability.R's ci_plot. Bumped from 520 to 580
+    # alongside the UI placeholder to give the shared caption (added below
+    # build_bridge_ladder()) and "Both" mode's extra panel room without
+    # clipping.
+    height = 580)
+
     # Mirrors the current display settings into rv so mod_reporting.R's
     # figure bundle can reconstruct the EXACT plot shown here instead of a
     # separately hardcoded look (same reasoning as mod_centrality.R's
@@ -585,7 +712,25 @@ bridgeServer <- function(id, rv) {
         community_labels     = rv$community_labels
       )
     }
+
+    bridge_dl_dims <- function() {
+      n <- length(rv$node_names %||% colnames(rv$weight_matrix))
+      measures <- intersect(
+        c(input$bridge_measures %||% c("bridge.strength", "bridge.expected.influence.1step"),
+          if (isTRUE(input$show_bridge_between)) "bridge.betweenness"),
+        names(BRIDGE_SLOTS)
+      )
+      nm <- max(1L, bridge_dl_panel_count(measures))
+      list(w = 3.5 * nm + 2, h = max(5, n * 0.25 + 2.2))
+    }
+    register_figure_downloads(
+      output, "dl_bridge", rv,
+      filename = function(ext) fig_filename(rv, "bridge", "Bridge_Centrality", ext),
+      draw     = function() { p <- make_dl_plot(); req(p); print(p) },
+      width    = function() bridge_dl_dims()$w,
+      height   = function() bridge_dl_dims()$h,
+      label    = "Bridge figure"
+    )
   }
   )
 }
-                                }

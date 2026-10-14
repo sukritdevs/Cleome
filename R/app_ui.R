@@ -53,3 +53,33 @@ side_footer_button <- function(icon, text, onclick, kbd = NULL, id = NULL, tip =
     if (!is.null(kbd)) tags$kbd(kbd)
   )
 }
+
+# ── Page content (module UIs) ─────────────────────────────────────────────────
+page_ui <- function() {
+  pages <- list(
+    home        = homeUI("home"),
+    import      = importUI("import"),
+    diagnostics = diagnosticsUI("diag"),
+    powercalc   = powercalcUI("powercalc"),
+    estimation  = estimationUI("est"),
+    visualize   = visualizationUI("viz"),
+    stability   = stabilityUI("stab"),
+    centrality  = centralityUI("cen"),
+    communities = communitiesUI("comm"),
+    bridge      = bridgeUI("bridge"),
+    predictability = predictabilityUI("pred"),
+    dag         = dagUI("dag"),
+    moderation  = moderationUI("moderation"),
+    relimp      = relimpUI("relimp"),
+    batch       = batchUI("batch"),
+    comparison  = comparisonUI("comp"),
+    report      = reportingUI("rep"),
+    decisionlog = decisionlogUI("decisionlog"),
+    glossary    = tagList(page_header("glossary"), glossaryUI_inline()),
+    references  = tagList(page_header("references"), referencesUI_inline())
+  )
+  panels <- lapply(names(pages), function(v) {
+    nav_panel_hidden(value = v, div(class = "cl-page", `data-page` = v, pages[[v]]))
+  })
+  do.call(navset_hidden, c(list(id = "main_nav"), panels))
+}
