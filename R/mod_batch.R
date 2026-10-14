@@ -1,9 +1,45 @@
+#' @include mod_dag.R
+NULL
+
+# Module — Batch Networks
+#
+# Estimates one network per selected variable preset (Import), all using a
+# single shared estimation method + settings, so a researcher can compare
+# several symptom subsets or scale variants from the same sample side by
+# side without re-picking variables and re-running Estimate by hand each time.
+# Optional extra analyses per preset: centrality, bridge, predictability,
+# bootstrap stability, a directed graph (DAG), and a Network Comparison Test.
+#
+# Results are written to rv$batch_networks (a named list, one entry per
+# successfully-estimated preset) and deliberately do NOT touch
+# rv$network_object / rv$weight_matrix, the fields the single-network pages
+# read from, so this page is a parallel analysis, not a replacement for Estimate.
+# Heavy computation lives in R/helpers/batch_core.R.
+
+# ── UI ────────────────────────────────────────────────────────────────────────
+
+batchUI <- function(id) {
+  ns <- NS(id)
+
+  tagList(
+    page_header("batch"),
+
+    div(class = "cl-lead",
+        tags$p("Estimates one network per saved variable preset (Import) using a single shared method and ",
+               "settings, so you can compare symptom subsets or scale variants side by side without re-running ",
+               "Estimate for each one. It does not replace or overwrite your Estimate network.")),
+
+    uiOutput(ns("batch_body"))
+  )
+}
 
 # ── Server ────────────────────────────────────────────────────────────────────
 
 batchServer <- function(id, rv) {
   moduleServer(id, function(input, output, session) {
     ns <- session$ns
+
+    make_safe_id <- function(x) gsub("[^A-Za-z0-9]", "_", x)
 
     # Columns that can define NCT groups: a real grouping split (gender, site,
     # condition) is very often a demographic column that is not a network node,
@@ -65,6 +101,10 @@ batchServer <- function(id, rv) {
 
       tagList(
         layout_columns(
+          col_widths = c(4, 8),
+
+          # ── Left column: presets + method + extra analyses ──────────────────
+          tagList(
             card(
               style = "overflow: visible;",
               card_header(tags$b("1. Select presets (2 or more)")),
@@ -108,6 +148,14 @@ batchServer <- function(id, rv) {
                       tags$code("BGGM"), " package to enable it.")
               )
             ),
+            critical_warning(
+              "This one method/settings choice is applied to every preset selected. If your presets mix very different variable types or sample sizes, consider running them separately in Estimate instead."
+            ),
+            card(
+              class = "mt-3",
+              card_header(tags$b("3. Additional analyses (optional)")),
+              card_body(
+                class = "p-2",
                 checkboxGroupInput(
                   ns("batch_extra"), label = NULL,
                   choices = c(
@@ -118,6 +166,15 @@ batchServer <- function(id, rv) {
                     "Directed graph (DAG)"                      = "dag",
                     "Network Comparison Test (NCT)"             = "nct"
                   )
+                ),
+                conditionalPanel(
+                  condition = sprintf("input['%s'] && input['%s'].includes('stability')", ns("batch_extra"), ns("batch_extra")),
+                  numericInput(ns("batch_nboots"), "Bootstraps (stability):", value = 500, min = 100, max = 2000, step = 100)
+                ),
+                conditionalPanel(
+                  condition = sprintf("input['%s'] && (input['%s'].includes('stability') || input['%s'].includes('nct') || input['%s'].includes('dag'))",
+                                      ns("batch_extra"), ns("batch_extra"), ns("batch_extra"), ns("batch_extra")),
+                  numericInput(ns("batch_seed"), "Random seed:", value = 42, min = 1, step = 1)
                 ),
 
                 # ── Centrality options ────────────────────────────────────────
@@ -244,9 +301,265 @@ batchServer <- function(id, rv) {
                   selectInput(ns("batch_nct_padj"), "Multiple-comparison correction (edges):",
                               choices = c("Holm (recommended)" = "holm", "Bonferroni" = "bonferroni",
                                           "Benjamini-Hochberg (FDR)" = "BH", "None" = "none"), selected = "holm")
+                ),
+
+                div(class = "small text-muted mt-2",
+                    "Runs the selected analyses for every successfully estimated preset, on top of network estimation. This can take several minutes for many presets, many resamples, or DAG bootstrapping.")
+              )
+            )
+          ),
+
+          # ── Right column: params + plot settings + run ──────────────────────
+          tagList(
+            uiOutput(ns("batch_method_params")),
+
+            tags$details(
+              class = "cl-guide-more mt-3",
+              tags$summary("Plot settings (layout, node size, edges, colours, centrality style)"),
+              div(
+                class = "p-3 mt-2 rounded",
+                style = "border:1px solid var(--cl-border); background:var(--cl-surface);",
+                tags$b("Network figures", class = "small d-block mb-2"),
+                layout_columns(
+                  col_widths = c(6, 6),
+                  tagList(
+                    selectInput(ns("batch_layout"), "Layout:", c("Spring (force-directed)" = "spring", "Circle" = "circle"), "spring"),
+                    sliderInput(ns("batch_node_size"), "Node size:", 3, 16, 8, 1),
+                    sliderInput(ns("batch_label_size"), "Label size:", 0.4, 2, 0.85, 0.05),
+                    colourpicker::colourInput(ns("batch_node_col"), "Node colour:", value = "#ffffff")
+                  ),
+                  tagList(
+                    sliderInput(ns("batch_edge_width"), "Maximum edge width:", 1, 20, 8, 1),
+                    sliderInput(ns("batch_edge_alpha"), "Edge transparency (1 = solid):", 0.1, 1, 0.9, 0.05),
+                    sliderInput(ns("batch_min_edge"), "Hide edges lighter than:", 0, 0.3, 0, 0.01),
+                    layout_columns(
+                      col_widths = c(6, 6),
+                      colourpicker::colourInput(ns("batch_pos_col"), "Positive edges:", value = "#0072B2"),
+                      colourpicker::colourInput(ns("batch_neg_col"), "Negative edges:", value = "#D55E00")
+                    ),
+                    checkboxInput(ns("batch_edge_labels"), "Show edge weights", FALSE)
+                  )
+                ),
+                tags$hr(class = "my-2"),
+                tags$b("Centrality, bridge and predictability plots", class = "small d-block mb-2"),
+                layout_columns(
+                  col_widths = c(4, 4, 4),
+                  sliderInput(ns("batch_cent_text"), "Text size:", 6, 16, 10, 1),
+                  sliderInput(ns("batch_cent_point"), "Point size:", 0.5, 5, 2, 0.5),
+                  sliderInput(ns("batch_cent_line"), "Line width:", 0.2, 2, 0.6, 0.1)
+                ),
+                layout_columns(
+                  col_widths = c(6, 6),
+                  colourpicker::colourInput(ns("batch_cent_col"), "Line colour:", value = "#000000"),
+                  checkboxInput(ns("batch_cent_cb"), "Colourblind-safe palette", FALSE)
                 )
+              )
+            ),
+
+            card(
+              class = "mt-3",
+              card_body(
+                class = "p-3",
+                actionButton(ns("run_batch"), "Run all",
+                             class = "btn-primary btn-lg w-100",
+                             icon  = icon("play-circle"))
+              )
+            )
+          )
+        ),
+
+        uiOutput(ns("batch_results_ui")),
+        uiOutput(ns("batch_table_ui")),
+        uiOutput(ns("batch_full_results_ui"))
+      )
+    })
+
+    # ── Method-specific parameters — same choices/defaults as Step 3 ─────────
+    output$batch_method_params <- renderUI({
+      req(input$batch_method)
+      switch(input$batch_method,
+
+        ebicglasso = card(
+          class = "mt-3",
+          card_header(tags$b("EBICglasso Parameters")),
+          card_body(
+            layout_columns(
+              col_widths = c(6, 6),
+              sliderInput(ns("batch_gamma"), "EBIC gamma (γ):",
+                          min = 0, max = 0.5, value = 0.5, step = 0.05),
+              tagList(
+                selectInput(ns("batch_cor_type_ebic"), "Correlation type:",
+                            choices = c(
+                              "Auto — recommended (polychoric/pearson by variable type)" = "cor_auto",
+                              "Pearson (continuous only)"                                = "cor",
+                              "Spearman (robust to non-normality)"                      = "spearman"
+                            ),
+                            selected = "cor_auto"),
+                numericInput(ns("batch_nlambda"), "Lambda steps (nlambda):", value = 100, min = 50, max = 200, step = 10)
+              )
+            ),
+            div(class = "small text-muted mt-1",
+                "Same γ / correlation-type / nlambda semantics as Estimate — see Estimate for the full rationale.")
+          )
+        ),
+
+        pcor = card(
+          class = "mt-3",
+          card_header(tags$b("Partial Correlation Parameters")),
+          card_body(
+            numericInput(ns("batch_alpha_pcor"), "Alpha threshold (α):", value = 0.05,
+                         min = 0.001, max = 0.10, step = 0.005),
+            div(class = "small text-muted",
+                "Edges with p > α are set to zero. The standard α = 0.05 is recommended.")
+          )
+        ),
+
+        ising = card(
+          class = "mt-3",
+          card_header(tags$b("Ising Model Parameters")),
+          card_body(
+            radioButtons(ns("batch_ising_rule"), "Edge inclusion rule:",
+                         choices = c(
+                           "AND rule — conservative (both regressions must agree)" = "AND",
+                           "OR rule — liberal (either regression sufficient)"      = "OR"
+                         ),
+                         selected = "AND")
+          )
+        ),
+
+        mgm = card(
+          class = "mt-3",
+          card_header(tags$b("MGM Parameters")),
+          card_body(
+            numericInput(ns("batch_mgm_k"), "Interaction order (k):", value = 2, min = 2, max = 3),
+            div(class = "small text-muted", "k = 2 (pairwise) is the standard choice.")
+          )
+        ),
+
+        cor = card(
+          class = "mt-3",
+          card_body(
+            critical_warning("Correlation networks show raw associations, not partial correlations. Apparent connections may reflect shared third variables rather than direct relationships. Use EBICglasso for inference.")
+          )
+        ),
+
+        bggm = card(
+          class = "mt-3",
+          card_header(tags$b("Bayesian GGM Parameters")),
+          card_body(
+            selectInput(ns("batch_bggm_type"), "Analysis type:",
+                        choices = c("Exploratory" = "explore", "Confirmatory" = "confirm")),
+            numericInput(ns("batch_bggm_iter"), "Posterior samples:", value = 5000,
+                         min = 1000, max = 50000),
+            div(class = "small text-muted",
+                "5000 samples is the default. Increase to 10000–25000 for final publication analyses.")
+          )
         )
       )
+    })
+
+    # ── Run All ────────────────────────────────────────────────────────────────
+    observeEvent(input$run_batch, {
+      req(rv$data_processed %||% rv$data, input$batch_method)
+
+      selected_presets <- input$batch_presets
+      if (length(selected_presets) < 2) {
+        showNotification("Select at least 2 presets to run a batch.", type = "error", duration = NULL)
+        return()
+      }
+
+      method      <- input$batch_method
+      missing_arg <- if (isTRUE(rv$missing_method == "listwise")) "listwise" else "pairwise"
+
+      results <- list()
+      errors  <- list()
+      n       <- length(selected_presets)
+
+      rv$batch_networks <- results
+      record_analysis(rv, "batch", list(
+        presets = names(results), method = method, extras = input$batch_extra,
+        preset_vars = lapply(results, function(r) names(r$node_names))))
+
+      n_ok  <- length(results)
+      n_tot <- length(selected_presets)
+
+      # ── Optional additional analyses ────────────────────────────────────────
+      extras <- input$batch_extra
+      presets <- names(results)
+      n       <- length(presets)
+      out     <- list()
+
+      # Reuse map for Bridge: raw variable name -> community integer, built once.
+      step7_map <- NULL
+      if (identical(opts$comm_method, "step7") && !is.null(rv$community_membership) && !is.null(rv$node_names) &&
+          length(rv$community_membership) == length(rv$node_names)) {
+        step7_map <- setNames(as.integer(rv$community_membership), names(rv$node_names))
+      }
+
+      withProgress(message = "Running additional analyses…", value = 0, {
+        for (i in seq_along(presets)) {
+          pn  <- presets[i]
+          res <- results[[pn]]
+          incProgress(1 / n, message = sprintf("'%s' (%d/%d)…", pn, i, n))
+
+          entry <- list(method = res$method)
+
+          if ("centrality" %in% extras) {
+            entry$centrality <- tryCatch(compute_batch_centrality(res$weight_matrix, unname(res$node_names)), error = function(e) NULL)
+          }
+
+          out[[pn]] <- entry
+        }
+      })
+
+      rv$batch_full_results <- out
+
+      comm_txt <- if ("bridge" %in% extras) {
+        if (identical(opts$comm_method, "step7")) "; communities reused from the Communities page" else sprintf("; communities: auto (%s)", opts$comm_algo)
+      } else ""
+      nct_txt <- if ("nct" %in% extras) {
+        if (identical(opts$nct$mode, "random")) sprintf("; NCT: random split-half, %d permutations", opts$nct$iter)
+        else sprintf("; NCT: split by '%s', %d permutations", opts$nct$group_col %||% "?", opts$nct$iter)
+      } else ""
+      dag_txt <- if ("dag" %in% extras) sprintf("; DAG: %s%s", opts$dag$method,
+        if (identical(opts$dag$method, "hc") && identical(opts$dag$mode, "bootstrap")) sprintf(" (bootstrap-averaged, R = %d)", opts$dag$nboot) else "") else ""
+
+      showNotification("Additional analyses complete.", type = "message")
+      invisible(out)
+    ladder_style <- reactive(list(
+      text = input$batch_cent_text %||% 10, point = input$batch_cent_point %||% 2, line = input$batch_cent_line %||% 0.6,
+      col = input$batch_cent_col %||% "#000000", cb = isTRUE(input$batch_cent_cb)
+    ))
+
+    # Plot height scales with the number of nodes so ladder plots are never squashed.
+    h_ladder <- function(n_nodes) as.integer(max(340, 24 * n_nodes + 140))
+    pred_plot_for <- function(entry) {
+      st <- ladder_style()
+      build_predictability_ladder(entry$predictability, text_size = st$text, point_size = st$point,
+                                  line_width = st$line, line_colour = st$col)
+    }
+    dag_plot_for <- function(entry, pn) {
+      d <- entry$dag
+      labels <- results_nodes_for(pn)
+      plot_dag(d$adj, node_labels = if (length(labels)) labels else NULL)
+    }
+        safe  <- make_safe_id(pn)
+        n_nodes <- length(results_nodes_for(pn))
+        items <- list()
+        add <- function(x) items[[length(items) + 1]] <<- x
+
+        if (!is.null(entry$centrality)) {
+          add(div(class = "mb-4", tags$b("Centrality"),
+                  plotOutput(ns(paste0("bf_cent_", safe)), height = sprintf("%dpx", h_ladder(n_nodes)))))
+        }
+
+        if (!is.null(entry$predictability)) {
+          add(div(class = "mb-4", tags$b("Predictability (R²)"),
+                  plotOutput(ns(paste0("bf_pred_", safe)), height = sprintf("%dpx", h_ladder(n_nodes)))))
+        }
+
+        if (length(items) == 0) items <- list(div(class = "small text-muted", "No additional results for this preset."))
+        accordion_panel(title = pn, do.call(tagList, items))
     }
     )
   }
