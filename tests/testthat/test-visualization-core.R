@@ -1,3 +1,16 @@
+# The shared network-figure core (R/helpers_network_figure.R) is the single
+# description + renderer behind the interactive view, the preview, every
+# download and the report figure. A bug here silently produces a wrong picture
+# in all of those places at once, so each guarantee is pinned here.
+
+make_wm <- function(p = 5, seed = 1) {
+  set.seed(seed)
+  m <- matrix(runif(p * p, -1, 1), p, p)
+  m[lower.tri(m)] <- t(m)[lower.tri(m)]
+  diag(m) <- 0
+  dimnames(m) <- list(paste0("N", seq_len(p)), paste0("N", seq_len(p)))
+  m
+}
 
 # ── spec ─────────────────────────────────────────────────────────────────────
 test_that("net_spec() fills a sparse list from defaults and never partial-matches ('node_color' vs 'node_color_by')", {
@@ -24,6 +37,19 @@ test_that("net_spec() rejects only impossible values and maps legacy saved keys"
   expect_equal(legacy$label_size, 14)
   expect_equal(legacy$edge_curve, 0.3)
   expect_equal(legacy$node_color, "#112233")
+})
+
+# ── export ───────────────────────────────────────────────────────────────────
+test_that("save_figure() writes every format, and caps pixels so 1200 dpi cannot exhaust memory", {
+  wm <- make_wm()
+  for (f in c("png", "svg", "pdf", "tiff")) {
+    out <- tempfile(fileext = paste0(".", f))
+    save_figure(out, function() draw_network_plot(wm, colnames(wm)), width = 5, height = 4, fmt = f, dpi = 150)
+    expect_true(file.exists(out) && file.size(out) > 500, info = f)
+    unlink(out)
+  }
+  expect_equal(fig_effective_dpi(10, 8, 1200), 1200L)
+  expect_lt(fig_effective_dpi(30, 30, 1200), 1200L)
 })
 
 test_that("export_dpi() defaults to 600 and accepts 1200", {

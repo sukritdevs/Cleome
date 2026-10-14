@@ -123,6 +123,14 @@ fig_filename <- function(rv, key, desc, ext) {
   paste0(n_txt, slugify(desc), " (", dl_date(), ").", ext)
 }
 
+#' "Table <n> - <Description> (<date>).<ext>" (number prefix omitted if
+#' `key` unavailable).
+table_filename <- function(rv, key, desc, ext) {
+  n     <- table_number_for_key(rv, key)
+  n_txt <- if (is.na(n)) "" else paste0("Table ", n, " - ")
+  paste0(n_txt, slugify(desc), " (", dl_date(), ").", ext)
+}
+
 #' "<Description> (<date>).<ext>" — no manuscript number.
 plain_filename <- function(desc, ext) {
   paste0(slugify(desc), " (", dl_date(), ").", ext)

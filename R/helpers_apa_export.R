@@ -1,4 +1,71 @@
 
+# ── APA 7-ready Word (.docx) export ────────────────────────────────────────────
+#
+# Builds a genuine Word document (via `officer` + `flextable`, both required
+# dependencies per R/setup/packages.R) — the "APA-ready" counterpart to
+# mod_reporting.R's HTML "Full Analysis Report" (which cannot produce a real
+# .docx on its own).
+#
+# Design notes:
+#   - Tables use `flextable::theme_apa()` — the package's own purpose-built
+#     APA-7 table theme (three-line borders: a rule above the header row, a
+#     rule below it, and a rule at the very bottom; NO vertical lines
+#     anywhere; NO cell shading; non-bold, centred header text). An earlier
+#     version of this file used officer's built-in "Table Grid" style
+#     instead, which draws a full grid — vertical AND horizontal lines on
+#     every cell — and is explicitly NOT APA format. flextable was added as
+#     a project dependency specifically to fix this; see the comment in
+#     R/setup/packages.R.
+#   - Every numbered table/figure caption follows APA 7 exactly: the number
+#     line ("Table N" / "Figure N") in BOLD on its own line, the title in
+#     ITALICS in Title Case on the next line, then the table/image itself,
+#     then an optional Note line where ONLY the word "Note." is italicised
+#     and the remaining text is regular weight (a full-line italic "Note. …"
+#     — which the previous version of this file used — is also not correct
+#     APA style).
+#   - Values that are mathematically bounded to |x| <= 1 (edge weights /
+#     partial correlations) are printed WITHOUT a leading zero (".45", not
+#     "0.45"; "-.45", not "-0.45") per APA numerals convention. Values that
+#     are not so bounded (raw centrality, R², CS-coefficients, counts) keep
+#     the leading zero.
+#   - Body text uses one APA-7-sanctioned font (Times New Roman 12pt) with
+#     double line spacing throughout, applied explicitly rather than left to
+#     whatever the underlying blank docx template happens to default to.
+#   - Table numbering follows the EXACT SAME order as R/helpers/
+#     download_naming.R's TABLE_KEYS, so "Table 3" here and a standalone
+#     "Table_3_…" download of the same content always agree. Figure
+#     numbering reuses mod_reporting.R's build_report_figure_specs()
+#     directly (that function is itself the source of truth FIGURE_KEYS
+#     mirrors) so the SAME figures, in the SAME order, appear here as in the
+#     Step 11 figure bundle and every individual Step tab's own download.
+#   - Every section is gated on the presence of its underlying rv$ field —
+#     sections are silently skipped (not shown as empty/blank) if the user
+#     hasn't produced that result yet.
+#   - The Methods section reuses mod_reporting.R's existing
+#     methods_paragraph_text()/methods_estimation_sentence() functions (do
+#     not duplicate that prose here) and additionally layers in decision-log
+#     detail (rv$decision_log, via R/helpers/decision_log.R) for
+#     methodological choices the original generator never covered (missing-
+#     data handling, community-detection algorithm, centrality/bridge EI
+#     scaling, the actual bootstrap B / NCT permutations actually used) —
+#     preferring the decision log (what the user actually did) over the
+#     generator's own text wherever both exist.
+
+# ── Decision-log lookup helpers ────────────────────────────────────────────────
+
+# Latest *active* (non-superseded) entry for a step (+ optional decision key).
+# Appropriate for one-shot choices where a later run should fully replace the
+# earlier description (estimation method, missing-data handling, centrality
+# scaling, community-detection algorithm, bridge measures, NCT).
+.apa_dlog_latest <- function(rv, step, decision = NULL) {
+  entries <- decision_log_active(rv)
+  entries <- Filter(function(e) identical(e$step, step) &&
+                       (is.null(decision) || identical(e$decision, decision)),
+                     entries)
+  if (length(entries) == 0) return(NULL)
+  entries[[length(entries)]]
+}
+
 # ALL matching entries regardless of superseded status, in chronological
 # order. Used only for the bootstrap step: mod_stability.R logs both the
 # edge-accuracy bootstrap and the case-dropping stability bootstrap under the

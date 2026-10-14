@@ -201,6 +201,22 @@ batch_qgraph_args <- function(s = list()) {
        edge.labels = isTRUE(s$edge_labels), fade = FALSE)
 }
 
+#' The batch page's own plot settings expressed as a shared figure spec.
+batch_net_spec <- function(s = list()) {
+  s <- utils::modifyList(BATCH_NETWORK_DEFAULTS, s[!vapply(s, is.null, logical(1))])
+  net_spec(list(
+    layout_algo = if (s$layout %in% c("circle", "spring")) s$layout else "spring",
+    node_size = s$vsize / 0.28, label_size = s$label_cex * 14, edge_max_width = s$esize,
+    edge_threshold = s$minimum, edge_opacity = s$alpha, pos_color = s$pos_col, neg_color = s$neg_col,
+    node_color = s$node_col, show_edge_labels = isTRUE(s$edge_labels), node_border = "#2E4057"
+  ), "network")
+}
+
+#' One batch network figure.
+draw_batch_network <- function(wm, labels, title = NULL, settings = list()) {
+  draw_network_panel(wm, labels, batch_net_spec(settings), title = title)
+}
+
 # ── Plain-language NCT notes ─────────────────────────────────────────────────
 
 NCT_RANDOM_SPLIT_NOTE <- paste(

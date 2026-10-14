@@ -26,10 +26,21 @@ FIG_DPI_CHOICES <- c(
 
 FIG_DEFAULT_DPI <- 600L
 
+# 160 megapixels ~ 640 MB of RGBA in the raster device: 10 x 8 in at 1200 dpi
+# (115 MP) fits, a 14 x 12 in canvas at 1200 dpi is reduced to ~1000 dpi.
+FIG_MAX_PIXELS <- 1.6e8
+
 #' Resolution (dpi) the user chose in the top bar; always a sane integer.
 export_dpi <- function(rv = NULL) {
   d <- suppressWarnings(as.integer(tryCatch(rv$export_dpi, error = function(e) NULL) %||% FIG_DEFAULT_DPI))
   if (length(d) != 1 || is.na(d) || d < 72L) FIG_DEFAULT_DPI else min(d, 2400L)
+}
+
+#' Largest dpi <= `dpi` whose pixel count fits the memory budget.
+fig_effective_dpi <- function(width, height, dpi, max_pixels = FIG_MAX_PIXELS) {
+  px <- width * height * dpi^2
+  if (!is.finite(px) || px <= max_pixels) return(as.integer(dpi))
+  as.integer(max(72, floor(sqrt(max_pixels / (width * height)))))
 }
 
 #' Open a graphics device for `fmt`. Returns the effective dpi (NA for vector).
@@ -155,4 +166,3 @@ export_controls_ui <- function() {
     )
   )
 }
-
