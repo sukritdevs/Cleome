@@ -130,6 +130,15 @@ build_moderation_edge_table <- function(wadj_list, node_names) {
 MOD_BASE_SPEC <- list(layout_algo = "circle", node_size = 30, label_size = 12,
                       edge_opacity = 0.9, fig_width = 5, fig_height = 5)
 
+moderationUI <- function(id) {
+  ns <- NS(id)
+  tagList(
+    page_header("moderation"),
+    uiOutput(ns("gate_msg")),
+    uiOutput(ns("mod_content"))
+  )
+}
+
 # ── Server ──────────────────────────────────────────────────────────────────
 
 moderationServer <- function(id, rv) {
@@ -141,6 +150,89 @@ moderationServer <- function(id, rv) {
         div(class = "alert alert-info", icon("info-circle"),
             " Import data in Import first.")
     })
+
+    output$mod_content <- renderUI({
+      req(rv$data)
+      # Deliberately NOT rv$analysis_data here: that field only exists after
+      # Step 3 has been run, and even then it's narrowed to the "included
+      # for network analysis" numeric variables (see mod_estimation.R) —
+      # which is exactly wrong for moderators. A moderator (e.g. gender,
+      # age group) is very often a variable the user intentionally EXCLUDED
+      # from the network itself; rv$data_processed (the full imported/
+      # cleaned dataset) is the correct source so it's always offered here
+      # regardless of what Step 3's include toggles were set to.
+      df_all <- rv$data_processed %||% rv$data
+      num_cols <- colnames(df_all)[sapply(df_all, is.numeric)]
+      req(length(num_cols) >= 3)
+
+      tagList(
+        info_panel(
+          id = "moderation",
+          plain = tagList(
+            tags$p(
+              "A standard network assumes every connection between two variables is the ",
+              "same strength for everyone. A moderated network instead lets a third ",
+              "variable — the moderator — change how strong (or even the direction of) ",
+              "a connection is. For example, the link between two symptoms might be ",
+              "stronger for younger participants and weaker for older ones."
+            ),
+            tags$p(
+              "This tool fits one such model and then shows you the resulting network ",
+              "at a few representative values of the moderator (its low, average, and ",
+              "high values if continuous, or each of its categories if categorical), ",
+              "so you can see which connections actually change."
+            )
+          ),
+          technical = tagList(
+            tags$p(
+              "Implemented via ", tags$code("mgm::mgm()"), "'s ", tags$code("moderators="),
+              " argument (Haslbeck, Borsboom, & Waldorp, 2021; software: Haslbeck & Waldorp, 2020), which is equivalent to including all ",
+              "three-way interactions between the specified moderator and every pair of ",
+              "the other selected variables. The fitted model is then \"sliced\" at each ",
+              "representative moderator value using ", tags$code("mgm::condition()"),
+              ", which fixes the moderator to that value and returns the implied pairwise ",
+              "network at that value."
+            ),
+            tags$p(
+              "Continuous moderators are conditioned on -1 SD / mean / +1 SD ",
+              tags$b("in mgm's own internally rescaled space"), " (mgm centers and scales ",
+              "all continuous variables to mean 0, SD 1 before fitting by default), matching ",
+              "the exact guidance in mgm::condition()'s own documentation. Categorical/binary ",
+              "moderators are instead conditioned on each of their actually observed levels."
+            )
+          ),
+          ref_keys = c("haslbeck_moderated", "haslbeck_mgm", "haslbeck_group_moderation"),
+          title = "About moderated networks",
+          warning = "A moderation effect here is a statistical interaction, not evidence that the moderator causes the change in connection strength. Interpret with the same caution as any other regularized, cross-sectional estimate — and expect to need a considerably larger sample than for an ordinary pairwise network, since three-way interaction terms are estimated with much less power than two-way ones."
+        ),
+
+        card(
+          class = "mt-3",
+          card_header("Configure"),
+          card_body(
+            layout_columns(
+              col_widths = c(6, 6),
+              selectizeInput(ns("mod_vars"), "Network variables:",
+                              choices = num_cols, selected = num_cols,
+                              multiple = TRUE, options = list(plugins = list("remove_button"))),
+              selectizeInput(ns("mod_moderator"), "Moderator variable:",
+                              choices = mod_moderator_choices(df_all, rv$var_manifest),
+                              selected = colnames(df_all)[1],
+                              options = list(placeholder = "Search all imported variables…"))
+            ),
+            div(class = "text-muted small mb-2",
+                "The moderator does not need to be one of the network variables above, or even ",
+                "one you included in Estimate's network analysis — every imported variable is offered ",
+                "here (grouped below), so a demographic variable excluded from the network itself ",
+                "(e.g. gender, age group) can still be used as a moderator."),
+            actionButton(ns("run_mod"), "Fit Moderated Network",
+                         class = "btn-primary", icon = icon("play"))
+          )
+        ),
+
+        uiOutput(ns("mod_progress_ui")),
+        uiOutput(ns("mod_results_ui"))
+      )
     })
 
     output$mod_progress_ui <- renderUI({
@@ -179,6 +271,21 @@ moderationServer <- function(id, rv) {
              moderator = input$mod_moderator, n = nrow(df))
       }, error = function(e) { fit_error(conditionMessage(e)); NULL })
 
+      if (!is.null(result)) {
+        fit_result(result)
+        record_analysis(rv, "moderation", list(net_vars = result$net_vars, moderator = result$moderator, n = result$n))
+        log_decision(
+          rv, step = "Moderated Networks", decision = "Moderator variable",
+          choice = sprintf("Moderated MGM with '%s' as moderator over %d network variables (N = %d complete cases).",
+                            result$moderator, length(result$net_vars), result$n),
+          rationale = "Tests whether edge strengths vary as a function of a third variable, beyond what a single pairwise network can show.",
+          citation_keys = c("mgm_moderated")
+        )
+        showNotification("Moderated network fitted.", type = "message")
+      } else {
+        showNotification(paste("Moderated network error:", fit_error()), type = "error", duration = NULL)
+      }
+
     output$highlight_nodes_ui <- renderUI({
       res <- fit_result()
       selectizeInput(ns("highlight_nodes"), NULL,
@@ -193,4 +300,14 @@ moderationServer <- function(id, rv) {
       req(df)
       datatable(df, rownames = FALSE, options = list(pageLength = 10))
     })
+
+    # Keep the result table on rv so Report & Export can offer it
+    observeEvent(fit_result(), {
+      res <- fit_result(); req(res)
+      rv$export_moderation <- tryCatch(
+        build_moderation_edge_table(res$wadj_list, relabel_nodes(res$net_vars, node_label_map(rv))),
+        error = function(e) NULL)
+    }, ignoreNULL = TRUE)
+  })
 }
+
