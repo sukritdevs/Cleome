@@ -48,6 +48,35 @@ net_controls_ui <- function(ns, kind = c("network", "dag"), base = NULL) {
   nsl <- function(id, label, tip) net_num_slider(ns, id, label, tip, d[[id]], kind)
 
   accordion(
+    open = c("Layout"), multiple = TRUE,
+
+    accordion_panel(
+      "Nodes", icon = bsicons::bs_icon("circle-fill"),
+      if (dag) sel("node_color_by", "Colour nodes by:",
+                   c("Uniform" = "uniform", "Role in the DAG (root / mediator / terminal)" = "role",
+                     "Variable group (from Import)" = "group"))
+      else sel("node_color_by", "Colour nodes by:",
+               c("Uniform" = "uniform", "Community" = "community", "Variable group (from Import)" = "group")),
+      sel("palette", "Group palette:",
+          c("Pastel" = "Pastel1", "Colour-blind safe (Okabe-Ito)" = "okabe_ito", "Set2" = "Set2",
+            "Vivid (Set1)" = "Set1", "Dark (Dark2)" = "Dark2", "Paired" = "Paired")),
+      col("node_color", "Node fill (uniform):"),
+      col("node_border", "Node border:"),
+      nsl("node_alpha", "Fill opacity:", "1 = solid, lower values make nodes see-through."),
+      sel("node_shape", "Node shape:", NET_SHAPES),
+      sel("shape_by", "Vary shape by:", c("Nothing (one shape)" = "none", "Colour group (helps B&W print)" = "group")),
+      nsl("node_size", "Node size:", "Radius of a node. In size-by mode this is the smallest node."),
+      if (dag) sel("node_size_by", "Size nodes by:",
+                   c("Uniform" = "none", "Degree (all edges)" = "degree",
+                     "In-degree (arrows into the node)" = "indegree",
+                     "Out-degree (arrows out of the node)" = "outdegree"))
+      else sel("node_size_by", "Size nodes by:",
+               c("Uniform" = "none", "Strength" = "strength", "Expected influence" = "ei",
+                 "Degree (edge count)" = "degree", "Closeness" = "closeness", "Betweenness" = "betweenness",
+                 "Predictability R²" = "r2")),
+      nsl("node_size_max", "Largest node (size-by):", "Size given to the node with the highest value."),
+      nsl("border_width", "Border width:", "Width of the node outline.")
+    ),
 
     accordion_panel(
       "Labels", icon = bsicons::bs_icon("fonts"),
@@ -60,6 +89,42 @@ net_controls_ui <- function(ns, kind = c("network", "dag"), base = NULL) {
       numericInput(ns("label_wrap"), "Wrap labels at (characters, 0 = off):", value = d$label_wrap, min = 0, step = 1),
       sel("label_font", "Font:", c("Sans-serif" = "sans", "Serif" = "serif", "Monospace" = "mono")),
       chk("label_bold", "Bold labels")
+    ),
+
+    accordion_panel(
+      "Edges", icon = bsicons::bs_icon("bezier"),
+      nsl("edge_threshold", if (dag) "Hide edges weaker than:" else "Hide edges below |w|:",
+          "Edges with an absolute weight at or below this are not drawn. Does not move nodes."),
+      numericInput(ns("edge_top_n"), "Show only the strongest N edges (0 = all):",
+                   value = d$edge_top_n, min = 0, step = 1),
+      nsl("edge_min_width", "Thinnest edge:", "Width of the weakest drawn edge."),
+      nsl("edge_max_width", "Thickest edge:", "Width of the strongest drawn edge."),
+      if (dag) sel("edge_width_mode", "Width scaling:",
+                   c("Rescale weakest→strongest to the range" = "range", "Proportional to value" = "proportional")),
+      nsl("edge_opacity", "Opacity:", "1 = solid; lower values make dense networks readable."),
+      nsl("edge_curve", "Curvature:", "0 = straight; negative values curve the other way."),
+      if (!dag) tagList(
+        col("pos_color", "Positive edges:"), col("neg_color", "Negative edges:"),
+        chk("neg_dashed", "Draw negative edges dashed (readable in B&W)")
+      ) else tagList(
+        col("edge_color", "Directed edges:"), col("undirected_color", "Unoriented (ambiguous) edges:"),
+        sel("arrow_type", "Arrowhead:", c("Filled" = "filled", "Open (V)" = "open", "None" = "none")),
+        nsl("arrow_size", "Arrowhead size:", "Length of the arrowhead."),
+        nsl("arrow_width", "Arrowhead width:", "Width of the arrowhead relative to its length.")
+      ),
+      chk("show_edge_labels", if (dag) "Show the edge value on each edge" else "Show edge weights on edges"),
+      numericInput(ns("edge_label_digits"), "Decimals on edge labels:", value = d$edge_label_digits, min = 0, max = 6, step = 1),
+      nsl("edge_label_size", "Edge label size:", "Font size of the weight shown on edges.")
+    ),
+
+    accordion_panel(
+      "Highlight", icon = bsicons::bs_icon("bullseye"),
+      div(class = "small text-muted mb-1",
+          "Gives just the chosen nodes a bolder, distinctly coloured outline — e.g. to flag one ",
+          "symptom in a talk — without changing any other node."),
+      uiOutput(ns("highlight_nodes_ui")),
+      col("highlight_color", "Highlight colour:"),
+      nsl("highlight_width", "Highlight width:", "Outline width of the highlighted nodes.")
     ),
   )
 }

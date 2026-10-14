@@ -67,6 +67,66 @@ batch_centrality_table <- function(results, measure = "Strength", scale = c("raw
   out
 }
 
+# ── DAG estimation ───────────────────────────────────────────────────────────
+
+#' Estimate a DAG on a data frame. Returns list(adj, fit, type, boot, arc_str,
+#' hc_bootstrap, ...) or list(error = "...").
+estimate_dag_core <- function(df, method = c("hc", "pc"), npn = FALSE, seed = 42L, pc_alpha = 0.05,
+                              score = "bic-g", restart = 50, perturb = 100,
+                              hc_mode = c("bootstrap", "single"), n_boot = 500,
+                              threshold_mode = c("auto", "manual"), threshold = 0.85, n_cores = 1L) {
+  method <- match.arg(method); hc_mode <- match.arg(hc_mode); threshold_mode <- match.arg(threshold_mode)
+  df <- df[, vapply(df, is.numeric, logical(1)), drop = FALSE]
+  if (ncol(df) < 3) return(list(error = "Need at least 3 numeric variables to estimate a DAG."))
+  n_before <- nrow(df)
+  df <- df[complete.cases(df), , drop = FALSE]
+  if (nrow(df) < ncol(df) + 2) return(list(error = "Too few complete observations relative to the number of variables."))
+
+  npn_applied <- FALSE
+  if (isTRUE(npn) && requireNamespace("huge", quietly = TRUE)) {
+    nm <- colnames(df)
+    d2 <- tryCatch(as.data.frame(huge::huge.npn(as.matrix(df), verbose = FALSE)), error = function(e) NULL)
+    if (!is.null(d2)) { colnames(d2) <- nm; df <- d2; npn_applied <- TRUE }
+  }
+  seed <- suppressWarnings(as.integer(seed)); if (length(seed) != 1 || is.na(seed)) seed <- 42L
+  labels <- colnames(df)
+
+  if (method == "pc") {
+    if (!requireNamespace("pcalg", quietly = TRUE)) return(list(error = "The PC algorithm needs the 'pcalg' package (Bioconductor), which is not installed."))
+    set.seed(seed)
+    fit <- pcalg::pc(suffStat = list(C = qgraph::cor_auto(df, verbose = FALSE), n = nrow(df)),
+                     indepTest = pcalg::gaussCItest, alpha = pc_alpha, labels = labels, verbose = FALSE)
+    return(list(adj = extract_pc_adjacency(fit, labels), fit = fit, type = "pc", hc_bootstrap = FALSE,
+                seed = seed, n = nrow(df), n_dropped = n_before - nrow(df), npn = npn_applied, pc_alpha = pc_alpha))
+  }
+
+  if (!requireNamespace("bnlearn", quietly = TRUE)) return(list(error = "Hill-climbing needs the 'bnlearn' package, which is not installed."))
+  restart <- max(0, round(restart)); perturb <- max(0, round(perturb))
+  if (hc_mode == "single") {
+    set.seed(seed)
+    fit <- bnlearn::hc(df, score = score, restart = restart, perturb = perturb)
+    return(list(adj = extract_hc_adjacency(fit, labels), fit = fit, type = "hc", hc_bootstrap = FALSE, seed = seed,
+                n = nrow(df), n_dropped = n_before - nrow(df), npn = npn_applied, score = score, restart = restart, perturb = perturb))
+  }
+
+  n_boot <- max(100, min(10000, round(n_boot)))
+  cl <- NULL
+  if (n_cores > 1) {
+    cl <- tryCatch(parallel::makeCluster(n_cores), error = function(e) NULL)
+    if (!is.null(cl)) tryCatch(parallel::clusterSetRNGStream(cl, seed), error = function(e) NULL)
+  }
+  if (is.null(cl)) set.seed(seed) else on.exit(parallel::stopCluster(cl), add = TRUE)
+  boot <- bnlearn::boot.strength(data = df, R = n_boot, algorithm = "hc",
+                                 algorithm.args = list(score = score, restart = restart, perturb = perturb), cluster = cl)
+  thr <- min(1, max(0.5, threshold))
+  avg <- if (threshold_mode == "manual") bnlearn::averaged.network(strength = boot, threshold = thr) else bnlearn::averaged.network(strength = boot)
+  thr_value <- if (threshold_mode == "manual") thr else tryCatch(bnlearn::inclusion.threshold(boot), error = function(e) NA_real_)
+  arc <- tryCatch(bnlearn::arc.strength(avg, df, criterion = "bic-g"), error = function(e) NULL)
+  list(adj = extract_hc_adjacency(avg, labels), fit = avg, type = "hc_boot", hc_bootstrap = TRUE, boot = boot, arc_str = arc,
+       n_boot = n_boot, threshold_mode = threshold_mode, threshold_value = thr_value, seed = seed,
+       n = nrow(df), n_dropped = n_before - nrow(df), npn = npn_applied, score = score, restart = restart, perturb = perturb, n_cores = n_cores)
+}
+
 # ── NCT ──────────────────────────────────────────────────────────────────────
 
 nct_clean <- function(df) {
@@ -186,6 +246,23 @@ plot_nct_permutations <- function(res) {
   one(res$glstrinv.perm, res$glstrinv.real, "Global strength invariance", "Strength difference (S) under permutation")
 }
 
+#' The two estimated networks side by side with a shared layout and scale.
+plot_nct_networks <- function(res, labels = NULL, titles = c("Group 1", "Group 2"), settings = list()) {
+  n1 <- res$nw1; n2 <- res$nw2
+  if (is.null(n1) || is.null(n2)) { graphics::plot.new(); graphics::text(0.5, 0.5, "Networks not available"); return(invisible()) }
+  if (!is.null(labels) && !is.null(colnames(n1))) {
+    nm <- ifelse(colnames(n1) %in% names(labels), unname(labels[colnames(n1)]), colnames(n1))
+    dimnames(n1) <- list(nm, nm); dimnames(n2) <- list(nm, nm)
+  }
+  lay <- tryCatch(qgraph::averageLayout(n1, n2), error = function(e) NULL)
+  mx  <- max(abs(c(n1, n2)), 1e-6)
+  sp  <- batch_net_spec(settings)
+  op <- graphics::par(mfrow = c(1, 2)); on.exit(graphics::par(op))
+  for (i in 1:2) {
+    draw_network_panel(list(n1, n2)[[i]], colnames(n1), sp, layout = lay, title = titles[i], edge_ref = mx)
+  }
+}
+
 # ── Network plot settings shared by every batch/NCT network figure ───────────
 
 BATCH_NETWORK_DEFAULTS <- list(
@@ -226,4 +303,3 @@ NCT_RANDOM_SPLIT_NOTE <- paste(
   "or as a sanity check that NCT does not flag differences where none exist. It cannot tell you whether two real groups differ;",
   "for that, compare genuine groups (for example by gender or clinical status)."
 )
-
