@@ -79,6 +79,15 @@ RELIMP_BASE_SPEC <- list(
   label_size = 12, fig_width = 8, fig_height = 7
 )
 
+relimpUI <- function(id) {
+  ns <- NS(id)
+  tagList(
+    page_header("relimp"),
+    uiOutput(ns("gate_msg")),
+    uiOutput(ns("relimp_content"))
+  )
+}
+
 # ── Server ──────────────────────────────────────────────────────────────────
 
 relimpServer <- function(id, rv) {
@@ -90,6 +99,88 @@ relimpServer <- function(id, rv) {
         div(class = "alert alert-info", icon("info-circle"),
             " Import data in Import first.")
     })
+
+    output$relimp_content <- renderUI({
+      req(rv$data)
+      df_all <- rv$analysis_data %||% rv$data
+      num_cols <- colnames(df_all)[sapply(df_all, is.numeric)]
+      req(length(num_cols) >= 3)
+
+      tagList(
+        info_panel(
+          id = "relimp",
+          title = "About relative importance networks",
+          plain = tagList(
+            tags$p(
+              "EBICglasso and unregularised partial correlations ask: ", tags$em("how strong is the direct link between these two variables?"),
+              " A relative importance network asks a related but different question: ",
+              tags$em("of everything that predicts this variable, how much credit does each of the others get?"),
+              " Each variable is predicted from all the others, and its explained variance (R\u00b2) is divided among the predictors. ",
+              "The result is a network of arrows: the weight of an arrow from A to B is the share of B's explained variance that A accounts for."
+            ),
+            tags$dl(
+              class = "cl-kv",
+              tags$dt("When to use it"),
+              tags$dd("When you want to show which variables carry the predictive weight for each symptom, rather than pin down one precise edge weight; when you want a directed, predictability-based view to sit next to an EBICglasso network; or when you want to justify that an edge should exist at all."),
+              tags$dt("What it tells you"),
+              tags$dd("How each node's predictability (its R\u00b2, the in-strength) is distributed across its neighbours, and how much of the rest of the network a node helps to predict (out-strength, a measure of influence)."),
+              tags$dt("How to read it"),
+              tags$dd("Arrows point from predictor to predicted variable. Thick arrows are large shares of the target's variance. An asymmetric pair (A \u2192 B strong, B \u2192 A weak) means A is a much better predictor of B than the reverse; that is a statement about prediction, not about causation.")
+            )
+          ),
+          technical = tagList(
+            tags$p(
+              "Implemented with ", tags$code('bootnet::estimateNetwork(default = "relimp")'),
+              ", which calls ", tags$code("relaimpo::calc.relimp()"),
+              " to decompose each node's R\u00b2 (predicted from all other selected variables) into each predictor's relative contribution using the LMG metric (Lindeman, Merenda, & Gold, 1980; Gr\u00f6mping, 2006), the average of a predictor's contribution over all orders in which predictors can enter the model. ",
+              "The edge structure comes from a re-fitted EBICglasso network. Relative importance analysis is described by Tonidandel & LeBreton (2011); dominance analysis (Budescu, 1993) is a closely related approach."
+            ),
+            tags$p(
+              "Unlike every other network in this app the result is ", tags$b("directed"),
+              " and generally asymmetric: the arrow A", HTML("&rarr;"), "B need not equal B", HTML("&rarr;"), "A. Because of this, results here are not fed into the Visualise, Stability, Centrality, Communities, Bridge, Predictability and Compare pages, which all assume a symmetric weight matrix."
+            ),
+            tags$p(
+              tags$b("Papers using this kind of network: "),
+              "Robinaugh et al. (2014) used relative importance networks to study persistent complex bereavement disorder symptoms, and the approach is available as a default in the bootnet package (Epskamp, Borsboom, & Fried, 2018)."
+            )
+          ),
+          ref_keys = c("groemping_relaimpo", "robinaugh_2014_relimp", "tonidandel_relimp", "budescu_dominance", "epskamp_bootnet"),
+          warning = "Relative importance is computed from the same cross-sectional, correlational data as the rest of this app. An arrow does not establish that one variable causes changes in another. Predictors that are strongly correlated share credit, so their individual shares can be unstable in small samples."
+        ),
+
+        card(
+          class = "mt-3",
+          card_header("Configure"),
+          card_body(
+            selectizeInput(ns("relimp_vars"), "Variables:",
+                            choices = num_cols, selected = num_cols,
+                            multiple = TRUE, options = list(plugins = list("remove_button"))),
+            if (!requireNamespace("relaimpo", quietly = TRUE)) {
+              div(class = "alert alert-warning",
+                  bsicons::bs_icon("exclamation-triangle"),
+                  " This tab requires the ", tags$code("relaimpo"), " package, which is not ",
+                  "installed. Install it with ", tags$code('install.packages("relaimpo")'), ".")
+            } else {
+              actionButton(ns("run_relimp"), "Fit Relative Importance Network",
+                           class = "btn-primary", icon = icon("play"))
+            }
+          )
+        ),
+
+        uiOutput(ns("relimp_progress_ui")),
+
+        tags$details(
+          class = "cl-guide-more mt-3",
+          tags$summary("Figure style (layout, nodes, arrows, labels, canvas)"),
+          div(
+            class = "p-3 mt-2 rounded",
+            style = "border:1px solid var(--cl-border); background:var(--cl-surface);",
+            net_controls_ui(ns, "dag", base = RELIMP_BASE_SPEC)
+          )
+        ),
+
+        uiOutput(ns("relimp_results_ui"))
+      )
     })
 
     output$relimp_progress_ui <- renderUI({
@@ -97,6 +188,62 @@ relimpServer <- function(id, rv) {
       div(class = "alert alert-info d-flex align-items-center gap-2 py-2 mt-2",
           tags$span(class = "spinner-border spinner-border-sm flex-shrink-0"),
           "Fitting relative importance network — one regression per variable, so this can take a moment for larger variable sets.")
+    })
+
+    observeEvent(input$run_relimp, {
+      req(input$relimp_vars)
+      if (length(input$relimp_vars) < 3) {
+        showNotification("Select at least 3 variables.", type = "error")
+        return()
+      }
+      df_all <- rv$analysis_data %||% rv$data
+      df <- df_all[, input$relimp_vars, drop = FALSE]
+      df <- df[complete.cases(df), , drop = FALSE]
+      if (nrow(df) < 30) {
+        showNotification("Fewer than 30 complete cases available.", type = "error", duration = NULL)
+        return()
+      }
+
+      fit_running(TRUE); fit_error(NULL)
+      shinyjs::disable("run_relimp")
+      showNotification("Fitting relative importance network…", id = "relimp_fit_msg",
+                        duration = NULL, type = "message")
+
+      result <- tryCatch({
+        net <- bootnet::estimateNetwork(
+          df, default = "relimp", normalized = TRUE, type = "lmg",
+          # bootnet's own relimp estimator (bootnet:::bootnet_relimp()) only
+          # accepts "listwise" or "stop" for `missing` — NOT "pairwise" (a
+          # valid choice for the EBICglasso/pcor/cor estimators elsewhere in
+          # this app, but not this one) — passing "pairwise" here threw
+          # 'arg' should be one of "listwise", "stop" on every run. Also
+          # effectively a no-op either way since `df` above is already
+          # filtered to complete.cases() before this call.
+          structureDefault = "EBICglasso", missing = "listwise", verbose = FALSE
+        )
+        wm <- as.matrix(net$graph)
+        list(wm = wm, nodes = colnames(df), n = nrow(df))
+      }, error = function(e) { fit_error(conditionMessage(e)); NULL })
+
+      removeNotification("relimp_fit_msg")
+      fit_running(FALSE)
+      shinyjs::enable("run_relimp")
+
+      if (!is.null(result)) {
+        fit_result(result)
+        record_analysis(rv, "relimp", list(vars = result$nodes, n = result$n,
+          layout = if (isTRUE(input$layout_algo %in% c("circle", "spring"))) input$layout_algo else "spring"))
+        log_decision(
+          rv, step = "Relative Importance", decision = "Alternative estimation method",
+          choice = sprintf("Relative importance network (LMG, EBICglasso structure) over %d variables (N = %d complete cases).",
+                            length(result$nodes), result$n),
+          rationale = "Complements the regularized partial-correlation network with a directed view of each variable's relative contribution to predicting the others.",
+          citation_keys = c("groemping_relaimpo")
+        )
+        showNotification("Relative importance network fitted.", type = "message")
+      } else {
+        showNotification(paste("Relative importance error:", fit_error()), type = "error", duration = NULL)
+      }
     })
 
     output$highlight_nodes_ui <- renderUI({
@@ -119,4 +266,15 @@ relimpServer <- function(id, rv) {
       }
       datatable(df, rownames = FALSE, options = list(pageLength = 10))
     })
+
+    # Keep the result table on rv so Report & Export can offer it
+    observeEvent(fit_result(), {
+      res <- fit_result(); req(res)
+      rv$export_relimp <- tryCatch({
+        tb <- relimp_orient_strengths(res$wm, rv$r2_values)$table
+        cbind(Label = relabel_nodes(tb$Node, node_label_map(rv)), Variable = tb$Node, tb[, -1, drop = FALSE])
+      }, error = function(e) NULL)
+    }, ignoreNULL = TRUE)
+  })
 }
+
