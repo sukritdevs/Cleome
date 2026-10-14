@@ -53,3 +53,12 @@ table_number_for_key <- function(rv, key) {
   if (!isTRUE(ok[[key]] %||% FALSE)) return(NA_integer_)
   which(TABLE_KEYS[ok] == key)
 }
+
+#' "Figure <n> - <Description> (<date>).<ext>" (number prefix omitted if
+#' `key` isn't currently available/recognised — e.g. called before its rv
+#' field exists).
+fig_filename <- function(rv, key, desc, ext) {
+  n     <- fig_number_for_key(rv, key)
+  n_txt <- if (is.na(n)) "" else paste0("Figure ", n, " - ")
+  paste0(n_txt, slugify(desc), " (", dl_date(), ").", ext)
+}
