@@ -1,3 +1,5 @@
+#' @include helpers_ux_helpers.R
+NULL
 
 # Navigation config — single source of truth for the sidebar, Home page,
 # command palette, page headers and status dots.
@@ -192,4 +194,3 @@ page_header <- function(value, title = NULL, desc = NULL) {
     )
   )
 }
-

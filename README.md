@@ -2,7 +2,9 @@
 
 A single-file-entry, module-based R Shiny application for psychological network analysis. It wraps the standard R network-analysis ecosystem (`qgraph`, `bootnet`, `EGAnet`, `networktools`, `bnlearn`, `mgm`, `IsingFit`, and related packages) in a guided, educational, point-and-click interface aimed at psychology researchers who don't write R code themselves, while still producing analyses and manuscript exports that hold up to methodological scrutiny (Epskamp et al., 2018; Burger et al., 2023).
 
-There is no build step and no separate frontend process. The whole app is R + Shiny, launched from one entry point, `app.R`.
+There is no build step and no separate frontend process. The whole app is R + Shiny, packaged as a [golem](https://github.com/ThinkR-open/golem)-structured R package (`Cleome`) and launched via `run_app()`.
+
+Note on paths below: this README predates the golem migration in some of its inline path references. Where you see `R/helpers/foo.R` or `R/modules/mod_bar.R`, the actual file is now `R/helpers_foo.R` or `R/mod_bar.R` — golem requires a flat `R/` directory (no subfolders), so every helper/module file was renamed with a prefix instead of living in a subfolder. The content and purpose described are unchanged.
 
 ## Quick start
 
@@ -84,7 +86,7 @@ Variable setup (types, groups, labels, inclusion) and manual community assignmen
 
 ### Module system
 
-Every page is a self-contained Shiny module in `R/modules/` defining `<name>UI(id)` and `<name>Server(id, rv)`. All files are `source()`-d once into the global environment from `app.R` and wired together in the server function.
+Every page is a self-contained Shiny module — `R/mod_<name>.R`, defining `<name>UI(id)` and `<name>Server(id, rv)`. As a golem package, every `R/` file is collated (in a fixed order pinned by roxygen `@include` tags, matching the original load order exactly) and loaded once as part of the `Cleome` namespace, rather than `source()`-d into the global environment. `R/app_server.R`'s `app_server()` wires every module together, and `R/app_ui.R`'s `app_ui()` assembles their UIs into the sidebar shell.
 
 | Page | Module file | Server ID |
 |------|------------|-----------|

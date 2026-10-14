@@ -1,3 +1,5 @@
+#' @include helpers_variable_presets.R
+NULL
 
 # ── Shared network-estimation core ──────────────────────────────────────────
 #
@@ -227,4 +229,3 @@ estimate_network_core <- function(df, method, params) {
     }
   )
 }
-

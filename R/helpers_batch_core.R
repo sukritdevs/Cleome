@@ -1,3 +1,5 @@
+#' @include helpers_network_estimation_core.R
+NULL
 
 # Pure computation and plotting helpers shared by Batch Networks and Compare
 # Groups: DAG estimation, Network Comparison Test (NCT) preparation / tables /

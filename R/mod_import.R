@@ -1,3 +1,5 @@
+#' @include i18n_strings_es.R
+NULL
 
 # Module 1 — Data Import
 

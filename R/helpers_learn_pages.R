@@ -1,3 +1,5 @@
+#' @include helpers_tooltips.R
+NULL
 
 # Glossary and References pages (moved out of app.R; unchanged content).
 
@@ -348,5 +350,4 @@ referencesUI_inline <- function() {
     ))
   )
 }
-
 
