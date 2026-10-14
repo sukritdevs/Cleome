@@ -1,6 +1,66 @@
 #' @include helpers_batch_core.R
 NULL
 
+# ── Shared download-filename helpers ────────────────────────────────────────
+#
+# Every download button in the app (~60 across 14 modules) used to build its
+# own filename ad hoc, which had drifted into three incompatible styles side
+# by side: "centrality_2026-07-20.png", "CentralityComparison_GroupA_vs_
+# GroupB_2026-07-20.png", and the Step 11 bundle's bare "Figure 1.png". Per
+# an explicit user choice, every download now uses ONE of three tiers of the
+# same underlying convention:
+#
+#   fig_filename(rv, key, desc, ext)
+#     -> "Figure <n> - <Description> (<date>).<ext>"
+#     For the app's core single-network "manuscript figures" (network plot,
+#     centrality, edge accuracy, edge difference, stability, bridge,
+#     predictability, DAG). <n> comes from fig_number_for_key(), which uses
+#     the EXACT SAME gating/order as mod_reporting.R's
+#     build_report_figure_specs() — so downloading, say, the centrality plot
+#     directly from Step 6 and downloading it again inside the Step 11
+#     figure bundle always produce the identical "Figure N" number. If a key
+#     isn't available yet (e.g. bridge hasn't been computed), the "Figure N -"
+#     prefix is simply omitted rather than guessing a number.
+#
+#   table_filename(rv, key, desc, ext)
+#     -> "Table <n> - <Description> (<date>).<ext>"
+#     Same idea for the app's core numbered tables (weight matrix,
+#     centrality, bridge, communities).
+#
+#   plain_filename(desc, ext)
+#     -> "<Description> (<date>).<ext>"
+#     For anything that isn't a single fixed-position manuscript element:
+#     Step 10 network-comparison outputs (each re-run can compare a
+#     different pair of groups, so there's no one stable "Figure N" slot to
+#     assign), Batch Networks/Full Analysis per-preset outputs, decision
+#     logs, replication scripts, and the report/bundle files themselves.
+#
+# slugify() turns free text into a clean, LEGIBLE, natural-language filename
+# component — plain words separated by ordinary spaces, not the
+# Title_Case_With_Underscores convention this file used until this pass
+# (per explicit user feedback: "we don't live in the 1990s where figure
+# names need to have a bunch of underscores"). It still guarantees every
+# filename is safe on every OS: Windows forbids `< > : " / \ | ? *`, all of
+# which are stripped. Underscores are TREATED AS WORD SEPARATORS and turned
+# into spaces (not left as literal underscores) — this one change is what
+# fixes every existing call site across the app that builds a composite
+# description out of underscore-joined literals (e.g. "Bridge_Centrality",
+# "Weight_Matrix", or "Network_Comparison_" + slugify(label) + "_vs_" +
+# slugify(label)) without needing to touch each of those ~60 call sites
+# individually — the final slugify() pass in fig_filename()/table_filename()/
+# plain_filename() below converts every one of them to natural spacing.
+# Idempotent: slugifying an already-slugified string is a no-op.
+slugify <- function(x) {
+  x <- as.character(x %||% "")
+  x <- gsub("_", " ", x)                 # underscores are word separators, not literal characters
+  x <- gsub('[<>:"/\\\\|?*]', "", x)      # strip characters illegal in Windows/macOS filenames
+  x <- gsub("[^A-Za-z0-9 ().,'&-]", " ", x)  # drop anything else non-filename-safe
+  x <- gsub("\\s+", " ", x)
+  x <- trimws(x)
+  if (nchar(x) == 0) return("Untitled")
+  x
+}
+
 dl_date <- function() format(Sys.Date(), "%Y-%m-%d")
 
 FIGURE_AVAILABLE <- list(
@@ -62,3 +122,9 @@ fig_filename <- function(rv, key, desc, ext) {
   n_txt <- if (is.na(n)) "" else paste0("Figure ", n, " - ")
   paste0(n_txt, slugify(desc), " (", dl_date(), ").", ext)
 }
+
+#' "<Description> (<date>).<ext>" — no manuscript number.
+plain_filename <- function(desc, ext) {
+  paste0(slugify(desc), " (", dl_date(), ").", ext)
+}
+

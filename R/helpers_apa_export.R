@@ -21,6 +21,12 @@
 #' are dropped so missing information never renders as blank paragraphs.
 build_apa_methods_paragraphs <- function(rv) {
   p    <- rv$estimation_params %||% list()
+  est_sent <- if (!is.null(est_entry)) {
+    paste0("Networks were estimated using ", est_entry$choice, ".",
+           if (nchar(est_entry$rationale %||% "") > 0) paste0(" ", est_entry$rationale) else "")
+  } else {
+    methods_estimation_sentence(rv)
+  }
 
   # Bootstrap — prefer actual decision-log entries (real B, CS-coefficients)
   # over the generator's hardcoded "B = 1,000" text; combine both the
