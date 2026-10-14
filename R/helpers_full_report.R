@@ -1,3 +1,5 @@
+#' @include helpers_methods_text.R
+NULL
 
 # Full analysis report (HTML; the PDF export renders this same HTML).
 #
@@ -27,6 +29,17 @@ REPORT_SECTION_CHOICES <- c(
   rows <- lapply(seq_len(nrow(df)), function(i) vapply(df, function(col) fmt(col)[i], ""))
   apa_table_string(number, title, headers = html_esc(colnames(df)), rows = rows, note = note)
 }
+
+.fr_para <- function(text) paste0("<p>", linkify_citations(text), "</p>")
+
+build_full_report_html <- function(rv, sections, figures = TRUE) {
+  p    <- rv$estimation_params %||% list()
+  secs <- as.character(sections %||% character(0))
+  method_lbl <- switch(as.character(p$method %||% ""), ebicglasso = "EBICglasso", pcor = "Partial correlations", ising = "Ising model",
+                       mgm = "Mixed graphical model", cor = "Correlation network", bggm = "Bayesian GGM", as.character(p$method %||% "not recorded"))
+
+  specs <- if (isTRUE(figures) && length(secs) > 0) tryCatch(build_report_figure_specs(rv), error = function(e) list()) else list()
+  spec_keys <- vapply(specs, function(s) s$key, "")
   fig <- function(key) {
     i <- match(key, spec_keys)
     if (is.na(i)) return("")
@@ -34,6 +47,9 @@ REPORT_SECTION_CHOICES <- c(
     tryCatch(html_figure(sprintf("Figure %d", i), s$caption, png_data_uri(s$draw, width = s$width %||% 7, height = s$height %||% 6)),
              error = function(e) "")
   }
+  tno <- 0L; nt <- function() { tno <<- tno + 1L; sprintf("Table %d", tno) }
+  ref_keys <- character(0)
+  labels_of <- function(raw) relabel_nodes(raw, node_label_map(rv))
 
   head <- c(
     "<!DOCTYPE html><html><head>",
@@ -46,6 +62,7 @@ REPORT_SECTION_CHOICES <- c(
     sprintf('<div class="meta">%s &middot; %s &middot; N = %s, %s variables</div>',
             html_esc(rv$data_name %||% "Dataset"), format(Sys.Date(), "%d %B %Y"), html_esc(p$n %||% "?"), html_esc(p$p %||% "?"))
   )
+  body <- character()
 
   # ── Network summary ────────────────────────────────────────────────────────
   if ("summary" %in% secs) {
@@ -72,3 +89,17 @@ REPORT_SECTION_CHOICES <- c(
     df <- data.frame(Variable = unname(nodes), Community = rv$community_labels[rv$community_membership], stringsAsFactors = FALSE)
     body <- c(body, "<h2>Community Membership</h2>", .fr_table(df, nt(), "Community Membership of Each Variable"))
   }
+
+  # ── Software (always) ──────────────────────────────────────────────────────
+  v <- function(pkg) tryCatch(as.character(utils::packageVersion(pkg)), error = function(e) NA_character_)
+  pk <- c("qgraph", "bootnet", "EGAnet", "networktools", "mgm", "igraph", "NetworkComparisonTest", "bnlearn")
+  used <- vapply(pk, function(x) !is.na(v(x)), TRUE)
+  sw <- data.frame(Software = c("R", pk[used]), Version = c(paste(R.version$major, R.version$minor, sep = "."), vapply(pk[used], v, "")), stringsAsFactors = FALSE)
+  body <- c(body, "<h2>Software Versions</h2>", .fr_table(sw, nt(), "Software Used"))
+
+  refs <- if (length(ref_keys) > 0) html_reference_list(unique(ref_keys)) else ""
+  c(head, body, refs,
+    sprintf('<p class="draft">Generated with Cleome on %s. Machine-generated draft: verify every value and add your own interpretation before submission.</p>', format(Sys.Date(), "%d %B %Y")),
+    "</body></html>")
+}
+

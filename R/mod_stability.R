@@ -176,6 +176,61 @@ stabilityServer <- function(id, rv) {
         uiOutput(ns("stale_banner")),
         navset_card_tab(
 
+        # ── Tab 1: Edge accuracy ─────────────────────────────────────────────
+        nav_panel(
+          "Edge Accuracy (Bootstrap CIs)",
+          icon = bsicons::bs_icon("arrows-expand"),
+
+          layout_sidebar(
+            sidebar = sidebar(
+              width = 260,
+              sliderInput(ns("n_boots_acc"), "Bootstrap samples (B):",
+                          min = if (is_mgm) 100 else 500, max = boot_max,
+                          value = boot_default, step = 100),
+              mgm_speed_note,
+              uiOutput(ns("time_est_acc")),
+              actionButton(ns("run_accuracy"), "Run Edge Bootstrap",
+                           class = "btn-primary w-100", icon = icon("play")),
+              uiOutput(ns("acc_progress_ui")),
+              div(
+                class = "d-flex align-items-center gap-2 mt-1",
+                bsicons::bs_icon("cpu"),
+                numericInput(ns("n_cores_ui"), NULL,
+                             value = isolate(rv$n_cores %||% 1L),
+                             min = 1L, max = parallel::detectCores(logical = TRUE),
+                             step = 1L, width = "65px"),
+                span(class = "small text-muted", "cores")
+              ),
+              uiOutput(ns("accuracy_status")),
+              tags$hr(),
+              checkboxInput(ns("show_only_nonzero"), "Show only non-zero edges", TRUE),
+              sliderInput(ns("ci_plot_width"),  "Plot text size:", 6, 16, 10, 1),
+              tags$hr(),
+              tags$b("Plot elements:", class = "small d-block mb-1"),
+              checkboxInput(ns("show_sig_points"), "Significance dots (green/grey)", value = TRUE),
+              checkboxInput(ns("show_mean_bar"),   "Mean estimate bar", value = TRUE),
+              checkboxInput(ns("show_ci_bars"),    "CI error bars", value = TRUE)
+            ),
+            div(
+              uiOutput(ns("boot_error_diag_acc")),
+              uiOutput(ns("accuracy_summary")),
+              # Fixed placeholder, not "auto" — renderPlot() below supplies its
+              # own dynamic height = function(...). Pairing a server-side
+              # dynamic height with UI-side height = "auto" creates a
+              # client/server resize feedback loop (see mod_centrality.R's
+              # centrality_plot for the same pattern, confirmed to cause an
+              # infinite "unexpected state" loop in the browser console).
+              plotOutput(ns("ci_plot"), height = "1300px"),
+              div(
+                class = "mt-2 d-flex gap-2",
+                figure_download_ui(ns, "dl_ci", label = NULL),
+                downloadButton(ns("dl_ci_csv"),  "CSV",  class = "btn-sm btn-outline-secondary")
+              ),
+                uiOutput(ns("acc_interpret"))
+            )
+          )
+        ),
+
         # ── Tab 4: Summary dashboard ─────────────────────────────────────────
         nav_panel(
           "Stability Dashboard",
