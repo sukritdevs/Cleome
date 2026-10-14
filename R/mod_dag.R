@@ -1611,4 +1611,60 @@ dag_figure_prep <- function(rv, metric = c("none", "bic", "direction"), settings
               size_values = size_values, edge_ref = if (metric == "none") 1 / 0.35 else NULL,
               edge_labels = edge_labels, directed = TRUE)
 }
+
+#' Plot a DAG adjacency matrix: arrowheads for directed edges, plain lines for
+#' unoriented ones. Thin compatibility wrapper (used by the batch page and
+#' tests) over the shared renderer; the arguments keep their historic names.
+plot_dag <- function(adj, node_labels = NULL, layout = NULL,
+                     vertex_size_scale = 1, vertex_label_cex = 0.85,
+                     edge_curved = 0.1, edge_arrow_size = 0.6, edge_arrow_width = 1,
+                     vertex_fill = "#FFFFFF", frame_color = "#1D2530", frame_width = 1.5,
+                     highlight_nodes = character(0), highlight_color = "#e74c3c",
+                     highlight_width = 4, settings = list()) {
+  .dag_plot_compat(adj, node_labels, layout, NULL, c(1, 8), vertex_size_scale, vertex_label_cex,
+                   edge_curved, edge_arrow_size, edge_arrow_width, vertex_fill, frame_color,
+                   frame_width, highlight_nodes, highlight_color, highlight_width, settings)
+}
+
+#' Same as plot_dag(), with edge thickness driven by a per-edge metric
+#' (`edge_width`, in the row order of build_dag_edge_list()).
+plot_dag_publication <- function(adj, node_labels = NULL, layout = NULL,
+                                 edge_width = NULL, edge_width_range = c(1, 8),
+                                 vertex_size_scale = 1, vertex_label_cex = 0.8,
+                                 edge_curved = 0.1, edge_arrow_size = 0.6, edge_arrow_width = 1,
+                                 vertex_fill = "white", frame_color = "black", frame_width = 1.5,
+                                 highlight_nodes = character(0), highlight_color = "#e74c3c",
+                                 highlight_width = 4, settings = list()) {
+  .dag_plot_compat(adj, node_labels, layout, edge_width, edge_width_range, vertex_size_scale,
+                   vertex_label_cex, edge_curved, edge_arrow_size, edge_arrow_width, vertex_fill,
+                   frame_color, frame_width, highlight_nodes, highlight_color, highlight_width, settings)
+}
+
+.dag_plot_compat <- function(adj, node_labels, layout, edge_width, edge_width_range, vertex_size_scale,
+                             vertex_label_cex, edge_curved, edge_arrow_size, edge_arrow_width,
+                             vertex_fill, frame_color, frame_width, highlight_nodes, highlight_color,
+                             highlight_width, settings) {
+  nodes <- colnames(adj)
+  lbl <- if (!is.null(node_labels)) unname(as.character(node_labels[nodes])) else nodes
+  lbl[is.na(lbl)] <- nodes[is.na(lbl)]
+  n_edges <- nrow(net_edges_from_adjacency(adj))
+  use_metric <- !is.null(edge_width) && length(edge_width) == n_edges
+  s <- net_spec(utils::modifyList(list(
+    node_size = 38 * vertex_size_scale, label_size = vertex_label_cex * 14,
+    edge_curve = edge_curved, arrow_size = edge_arrow_size / 0.6, arrow_width = edge_arrow_width,
+    node_color = vertex_fill, node_border = frame_color, border_width = frame_width,
+    highlight_nodes = highlight_nodes, highlight_color = highlight_color, highlight_width = highlight_width,
+    edge_min_width = edge_width_range[1], edge_max_width = edge_width_range[2],
+    edge_width_mode = if (use_metric) "range" else "proportional"
+  ), settings), "dag")
+  edges <- net_edges_from_adjacency(adj, if (use_metric) edge_width)
+  if (is.null(layout) || nrow(layout) != nrow(adj)) {
+    layout <- compute_net_layout(adj, s$layout_algo, s$layout_seed, directed = TRUE)
+  }
+  prep <- net_prepare(lbl, layout, edges, s, directed = TRUE,
+                      edge_ref = if (use_metric) NULL else 1 / 0.35)
+  net_render(prep)
+  invisible(prep)
+}
+
                                      }
