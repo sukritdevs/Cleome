@@ -1,6 +1,23 @@
 #' @include utils.R
 NULL
 
+# Figure export — one place that decides how every figure in the app is written
+# to disk.
+#
+# Before this file existed each module opened its own grDevices::png(res = 300)
+# (or svglite/pdf) device inline, so resolution, format availability and error
+# handling differed per figure and nothing could be raised app-wide. Now:
+#   * every raster export goes through ragg (anti-aliased, fast at very high
+#     pixel counts) with a grDevices cairo fallback when ragg is missing;
+#   * vector exports (SVG via svglite, PDF via cairo_pdf) are always lossless;
+#   * the resolution is the user's global "Figure export" setting
+#     (rv$export_dpi, default 600, up to 1200 for line-art journals);
+#   * a pixel budget stops a 1200-dpi export of a very large canvas from
+#     exhausting memory — the dpi is lowered just enough to fit and the
+#     reduction is reported in the filename-independent return value.
+
+FIG_FORMATS <- c(png = "PNG", svg = "SVG", pdf = "PDF", tiff = "TIFF")
+
 FIG_DPI_CHOICES <- c(
   "300 dpi — draft / screen"            = 300L,
   "600 dpi — print (default)"           = 600L,
@@ -13,6 +30,38 @@ FIG_DEFAULT_DPI <- 600L
 export_dpi <- function(rv = NULL) {
   d <- suppressWarnings(as.integer(tryCatch(rv$export_dpi, error = function(e) NULL) %||% FIG_DEFAULT_DPI))
   if (length(d) != 1 || is.na(d) || d < 72L) FIG_DEFAULT_DPI else min(d, 2400L)
+}
+
+#' Open a graphics device for `fmt`. Returns the effective dpi (NA for vector).
+open_figure_device <- function(file, fmt = "png", width = 8, height = 7,
+                               dpi = FIG_DEFAULT_DPI, bg = "white") {
+  fmt <- tolower(fmt)
+  if (!fmt %in% names(FIG_FORMATS)) stop("Unsupported figure format: ", fmt)
+  has_ragg <- requireNamespace("ragg", quietly = TRUE)
+  eff <- NA_integer_
+  switch(fmt,
+    png = {
+      eff <- fig_effective_dpi(width, height, dpi)
+      if (has_ragg) ragg::agg_png(file, width = width, height = height, units = "in",
+                                  res = eff, background = bg)
+      else grDevices::png(file, width = width, height = height, units = "in",
+                          res = eff, type = "cairo", bg = bg)
+    },
+    tiff = {
+      eff <- fig_effective_dpi(width, height, dpi)
+      if (has_ragg) ragg::agg_tiff(file, width = width, height = height, units = "in",
+                                   res = eff, background = bg, compression = "lzw")
+      else grDevices::tiff(file, width = width, height = height, units = "in",
+                           res = eff, type = "cairo", compression = "lzw", bg = bg)
+    },
+    svg = svglite::svglite(file, width = width, height = height, bg = bg),
+    pdf = {
+      ok <- tryCatch({ grDevices::cairo_pdf(file, width = width, height = height, bg = bg); TRUE },
+                     error = function(e) FALSE)
+      if (!ok) grDevices::pdf(file, width = width, height = height, bg = bg)
+    }
+  )
+  eff
 }
 
 #' Draw one figure to `file`.
@@ -37,6 +86,23 @@ save_figure <- function(file, draw, width = 8, height = 7, fmt = "png",
   # return invisibly) must not be drawn twice.
   if (isTRUE(res$visible) && inherits(res$value, c("ggplot", "patchwork"))) print(res$value)
   invisible(eff)
+}
+
+#' A compact PNG/SVG/PDF/TIFF button group for one figure.
+#'
+#' Pair with register_figure_downloads(), which creates the matching
+#' `output[[paste0(id, "_", fmt)]]` handlers.
+figure_download_ui <- function(ns, id, formats = c("png", "svg", "pdf", "tiff"),
+                               class = "btn-sm btn-outline-secondary", label = "Save figure:") {
+  btn <- lapply(formats, function(f) {
+    downloadButton(ns(paste0(id, "_", f)), FIG_FORMATS[[f]], class = class,
+                   title = if (f %in% c("png", "tiff"))
+                     "Raster image at the resolution chosen under “Figure export” in the top bar."
+                   else "Vector graphic — lossless at any zoom, editable in Illustrator/Inkscape.")
+  })
+  div(class = "d-flex align-items-center gap-2 flex-wrap cl-fig-downloads",
+      if (!is.null(label)) tags$span(class = "small text-muted", label),
+      btn)
 }
 
 #' Create the downloadHandlers behind figure_download_ui().
