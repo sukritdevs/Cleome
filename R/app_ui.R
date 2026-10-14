@@ -83,3 +83,128 @@ page_ui <- function() {
   })
   do.call(navset_hidden, c(list(id = "main_nav"), panels))
 }
+
+#' Add external Resources to the Application
+#'
+#' Registers `inst/app/www` at the `/www` resource path and builds the
+#' `<head>` block (stylesheets, scripts, tooltip payload, per-browser client
+#' id). Every static asset reference below is `www/...` because golem serves
+#' `inst/app/www` at that URL path (unlike plain Shiny's root-level `www/`
+#' serving that v3's app.R relied on).
+#'
+#' @import shiny
+#' @noRd
+golem_add_external_resources <- function() {
+  golem::add_resource_path("www", app_sys("app/www"))
+
+  tags$head(
+    tags$meta(name = "viewport", content = "width=device-width, initial-scale=1"),
+    tags$link(rel = "icon", type = "image/svg+xml", href = "www/logo.svg"),
+    tags$link(rel = "alternate icon", href = "www/favicon.ico"),
+    tags$link(rel = "stylesheet", href = "www/custom.css"),
+    tags$link(
+      rel  = "stylesheet",
+      href = "https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css"
+    ),
+    tags$script(HTML(paste0("window.CLEOME_TIPS = ", gsub("</", "<\\/", tooltip_payload(), fixed = FALSE), ";"))),
+    tags$script(src = "www/js/app_ux.js"),
+    tags$script(src = "www/js/tooltips.js"),
+    tags$script(src = "www/js/picker_shiftclick.js"),
+    tags$script(src = "www/js/ui_helpers.js"),
+    tags$script(src = "www/js/var_search.js"),
+    tags$script(src = "www/js/switch_shiftclick.js"),
+    tags$script(HTML("
+      // Stable per-browser id: keys the private autosave so users never see each other's sessions.
+      (function () {
+        var id; try { id = localStorage.getItem('cleome_client_id'); } catch (e) {}
+        if (!id) {
+          id = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2);
+          try { localStorage.setItem('cleome_client_id', id); } catch (e) {}
+        }
+        $(document).on('shiny:sessioninitialized', function () { Shiny.setInputValue('client_id', id); });
+      })();
+    "))
+  )
+}
+
+#' The application User-Interface
+#'
+#' @param request Internal parameter for `{shiny}`. DO NOT REMOVE.
+#' @import shiny
+#' @noRd
+app_ui <- function(request) {
+  page_fluid(
+    theme = app_theme,
+    title = "Cleome — network analysis",
+    lang  = "en",
+
+    golem_add_external_resources(),
+
+    useShinyjs(),
+    useShinyFeedback(),
+
+    tags$a(href = "#cl-main", class = "visually-hidden-focusable btn btn-primary m-2", "Skip to content"),
+
+    div(
+      class = "cl-app",
+
+      # ── Sidebar ──────────────────────────────────────────────────────────────
+      tags$aside(
+        class = "cl-sidebar", role = "navigation", `aria-label` = "Analysis steps",
+        tags$a(
+          href = "#", class = "cl-brand", onclick = "Cleome.go('home'); return false;",
+          tags$img(src = "www/logo.svg", alt = "Cleome logo"),
+          tags$span(class = "cl-brand-text",
+                    tags$span(class = "cl-brand-name", "Cleome"),
+                    tags$span(class = "cl-brand-sub", "network analysis tool"))
+        ),
+        div(class = "cl-side-nav", uiOutput("sidebar_nav")),
+        div(
+          class = "cl-legend",
+          `data-cl-tip-text` = "Green dot: done (results exist, or you have reviewed the page). Blue ring: ready to use. Amber dot: out of date, re-run because the network changed. Dashed ring: needs an earlier step first.",
+          `data-cl-tip-placement` = "right",
+          tags$span(class = "cl-dot done"), " done",
+          tags$span(class = "cl-dot ready ms-2"), " ready",
+          tags$span(class = "cl-dot stale ms-2"), " stale",
+          bsicons::bs_icon("question-circle", class = "ms-auto")
+        ),
+        div(
+          class = "cl-side-footer",
+          uiOutput("project_chip"),
+          side_footer_button("search", "Jump to page", "Cleome.openPalette()", "Ctrl K",
+                             tip = "Search every page by name (Ctrl/Cmd + K)."),
+          div(class = "cl-side-row",
+            side_footer_button("folder2-open", "Projects",
+                               "Shiny.setInputValue('open_projects_modal', Math.random(), {priority:'event'})",
+                               tip = "Save, open and delete named projects."),
+            side_footer_button("floppy", "Save",
+                               "Shiny.setInputValue('quick_save', Math.random(), {priority:'event'})",
+                               tip = "Save the current project (Ctrl/Cmd + S)."),
+            side_footer_button("moon-stars", "Theme", "Cleome.toggleTheme()", id = "cl-theme-btn",
+                               tip = "Switch between light and dark mode."),
+            side_footer_button("layout-sidebar-inset", "Collapse", "Cleome.toggleCollapse()",
+                               tip = "Shrink the sidebar to icons.")
+          )
+        )
+      ),
+
+      # ── Content ──────────────────────────────────────────────────────────────
+      div(
+        class = "cl-content",
+        div(
+          class = "cl-topbar",
+          tags$button(type = "button", class = "cl-menu-btn", onclick = "Cleome.toggleSidebar()",
+                      `aria-label` = "Open menu", bsicons::bs_icon("list", size = "1.3em")),
+          div(class = "cl-context", uiOutput("context_bar", inline = TRUE)),
+          div(class = "cl-topbar-actions",
+              export_controls_ui(),
+              uiOutput("topbar_actions", inline = TRUE),
+              uiOutput("autosave_indicator", inline = TRUE))
+        ),
+        tags$main(id = "cl-main", class = "cl-main", page_ui())
+      )
+    ),
+
+    uiOutput("pipeline-panel")
+  )
+}

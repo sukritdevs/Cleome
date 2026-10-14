@@ -1,6 +1,12 @@
 #' @include utils.R
 NULL
 
+FIG_DPI_CHOICES <- c(
+  "300 dpi — draft / screen"            = 300L,
+  "600 dpi — print (default)"           = 600L,
+  "1200 dpi — journal line-art maximum" = 1200L
+)
+
 FIG_DEFAULT_DPI <- 600L
 
 #' Resolution (dpi) the user chose in the top bar; always a sane integer.
@@ -62,3 +68,25 @@ register_figure_downloads <- function(output, id, rv, filename, draw,
   }
   invisible(NULL)
 }
+
+#' Global "Figure export" selector shown in the top bar.
+export_controls_ui <- function() {
+  div(
+    class = "cl-export-controls",
+    `data-cl-tip-text` = paste0("Resolution of every figure you download (PNG/TIFF), the figure bundle and the ",
+                                "Word report. 600 dpi suits print; 1200 dpi is the journal line-art maximum ",
+                                "(large files). SVG/PDF are vector and ignore this."),
+    `data-cl-tip-placement` = "bottom",
+    bsicons::bs_icon("image"),
+    tags$span(class = "cl-export-label", "Figure export"),
+    tags$select(
+      id = "export_dpi", class = "form-select form-select-sm",
+      lapply(seq_along(FIG_DPI_CHOICES), function(i) {
+        tags$option(value = unname(FIG_DPI_CHOICES[i]),
+                    selected = if (unname(FIG_DPI_CHOICES[i]) == FIG_DEFAULT_DPI) NA else NULL,
+                    names(FIG_DPI_CHOICES)[i])
+      })
+    )
+  )
+}
+

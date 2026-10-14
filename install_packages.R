@@ -10,12 +10,45 @@ if (is.na(current_cran_repo) || current_cran_repo == "@CRAN@") {
   options(repos = c(CRAN = "https://cloud.r-project.org"))
 }
 
+# R's default 60-second download timeout is too short for a first install:
+# R downloads hundreds of packages in parallel, and the big ones (stringi,
+# BH, arrow, magick — tens of MB each) get cut off and silently skipped,
+# especially on slower home connections.
+options(timeout = max(1800, getOption("timeout")))
+
+# Ensure packages go into a library this user can write to. On a fresh machine
+# R is installed (by an administrator) under C:\Program Files, whose library is
+# read-only for normal users, and R only adds the personal library
+# (R_LIBS_USER) to .libPaths() if that folder already exists — which it never
+# does on a fresh install. Non-interactive install.packages() then stops with
+# "unable to install packages" instead of offering to create it. Only acts
+# when the first library isn't writable, so an active renv library is left alone.
+if (file.access(.libPaths()[1], 2) != 0) {
+  user_lib <- strsplit(Sys.getenv("R_LIBS_USER"), .Platform$path.sep, fixed = TRUE)[[1]][1]
+  if (!is.na(user_lib) && nzchar(user_lib)) {
+    user_lib <- path.expand(user_lib)
+    dir.create(user_lib, recursive = TRUE, showWarnings = FALSE)
+    if (dir.exists(user_lib)) .libPaths(c(user_lib, .libPaths()))
+  }
+  if (file.access(.libPaths()[1], 2) != 0) {
+    message("ERROR: no writable R package library found (tried: ",
+            paste(.libPaths(), collapse = ", "), ").")
+    quit(status = 1)
+  }
+  message("Installing packages into: ", .libPaths()[1])
+}
+
 pkgs_cran <- c(
+  # Loads the app at launch (pkgload::load_all) — required to start Cleome.
+  "pkgload",
+  # golem packaging framework — a hard runtime dependency (app_sys(),
+  # add_resource_path(), with_golem_options()), not just a dev tool.
+  "golem",
   # Core UI
   "shiny", "bslib", "bsicons", "shinyWidgets", "shinyjs", "shinyFeedback", "DT",
   # Visualization
   "ggplot2", "patchwork", "visNetwork", "colourpicker", "corrplot", "heatmaply",
-  "svglite", "RColorBrewer",
+  "svglite", "RColorBrewer", "ragg", "htmlwidgets",
   # Network estimation
   "qgraph", "bootnet", "EGAnet", "igraph", "networktools", "mgm", "IsingFit",
   "NetworkComparisonTest", "BGGM",

@@ -408,6 +408,19 @@ build_apa_report_docx <- function(rv) {
       "resamples supporting the direction shown (bootstrap-averaged hill-climbing only) — both are blank ",
       "for PC-algorithm results and single hill-climbing fits, which have no bootstrap basis for either value."))
   )
+    for (i in seq_along(fig_specs)) {
+      spec <- fig_specs[[i]]
+      png_path <- file.path(tmp_dir, sprintf("fig_%d.png", i))
+      ok <- tryCatch({
+        # Word handles very large embedded rasters poorly, so the document
+        # copy is capped at 600 dpi; the figure bundle / standalone downloads
+        # use the full resolution chosen in the top bar.
+        save_figure(png_path, spec$draw, width = spec$width %||% 7, height = spec$height %||% 6,
+                    fmt = "png", dpi = min(export_dpi(rv), 600L), bg = spec$bg %||% "white")
+        TRUE
+      }, error = function(e) FALSE)
+      if (isTRUE(ok)) fig_by_key[[spec$key]] <- list(spec = spec, png_path = png_path)
+    }
 
     # rv$importance_tier_overrides (set from Step 11's "Customise importance
     # tiers" UI) lets a user reclassify any key against a different

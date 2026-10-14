@@ -200,3 +200,11 @@ Figure/table numbering in the docx is looked up via the same `fig_number_for_key
 - `tests/testthat/` holds unit tests for pure helpers plus browser (shinytest2) workflow tests. Run everything with `Run Tests (Windows).bat` / `Run Tests (Mac).command`, or `testthat::test_dir("tests/testthat")`. Browser tests need Chrome or Edge (`CHROMOTE_CHROME`) and `NOT_CRAN=true`.
 - The tooltip-coverage test fails when a module adds a control without a tooltip; the citation and export tests guard the registries.
 - See `CONTRIBUTING.md` for the checklist when adding a feature, `REDESIGN_PLAN.md` for the design record and what changed in each overhaul, `WALKTHROUGH.md` for a worked example, `DEPLOYMENT.md` for hosting and `FUTURE_PLANS.md` for open ideas.
+
+## License and citation
+
+Copyright (C) 2026 [sukritdevs](https://github.com/sukritdevs). Cleome is free software licensed under the [GNU Affero General Public License v3.0 or later](LICENSE) (AGPL-3.0-or-later), with an additional attribution term described in [NOTICE](NOTICE).
+
+In short: you may use, study, modify and share Cleome, but any modified version you distribute **or run for others over a network** must also be released under the AGPL with its source code, and must keep crediting the original as "Cleome by sukritdevs" with a link to this repository.
+
+If you use Cleome in research, please cite it — GitHub's **"Cite this repository"** button (from [`CITATION.cff`](CITATION.cff)) gives a ready-made reference.

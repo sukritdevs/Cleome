@@ -1,0 +1,22 @@
+^dev$
+^data-raw$
+^deploy$
+^\.github$
+^Dockerfile$
+^\.dockerignore$
+^install_packages\.R$
+^Setup and Run.*$
+^Run Tests.*$
+^setup_and_run\.ps1$
+^run_tests\.ps1$
+^README\.md$
+^CONTRIBUTING\.md$
+^DEPLOYMENT\.md$
+^WALKTHROUGH\.md$
+^FUTURE_PLANS\.md$
+^LICENSE$
+^NOTICE$
+^CITATION\.cff$
+^\.Rproj\.user$
+^.*\.Rproj$
+^\.gitattributes$
