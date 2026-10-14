@@ -1,3 +1,19 @@
+#' @include app_ui.R
+NULL
+
+# Use logical (hyperthreaded) core count; keep 2 threads for OS + main session.
+.n_cores_logical  <- parallel::detectCores(logical = TRUE)
+.n_cores_physical <- parallel::detectCores(logical = FALSE)
+.n_cores          <- max(1L, .n_cores_logical - 2L)
+
+#' The application server-side
+#'
+#' @param input,output,session Internal parameters for {shiny}.
+#' @noRd
+app_server <- function(input, output, session) {
+
+  message(sprintf("[Cleome] CPU: %d physical / %d logical cores -> using %d workers",
+                  .n_cores_physical, .n_cores_logical, .n_cores))
 
   # ── Global shared reactive state ─────────────────────────────────────────
   rv <- reactiveValues(
@@ -117,6 +133,11 @@
     if (length(d) == 1 && !is.na(d)) rv$export_dpi <- d
   }, ignoreInit = TRUE)
 
+  # ── Navigation ─────────────────────────────────────────────────────────────
+  active_page <- reactiveVal("home")
+
+  observeEvent(input$main_nav, active_page(input$main_nav), ignoreInit = TRUE)
+
   # Remember which pages the user has actually opened (while they were unlocked):
   # pages that are views rather than stored results turn green once reviewed.
   observeEvent(active_page(), {
@@ -139,6 +160,13 @@
     active_page(target)
     session$sendCustomMessage("cl_active_page", target)
   }, ignoreInit = TRUE, ignoreNULL = TRUE)
+
+  observeEvent(input$home_example, {
+    rv$request_example <- list(key = input$home_example, nonce = runif(1))
+  }, ignoreInit = TRUE)
+
+  # ── Sidebar ────────────────────────────────────────────────────────────────
+  status <- reactive(nav_status(rv))
 
   output$sidebar_nav <- renderUI({
     st     <- status()
@@ -214,6 +242,8 @@
           !is.null(rv$cs_coefficients), !is.null(rv$dag_object), length(rv$batch_networks),
           length(rv$decision_log), length(rv$variable_presets), sep = "|")
   })
+  saved_sig <- reactiveVal(NULL)
+  is_dirty  <- reactive(!is.null(rv$data) && !identical(state_sig(), saved_sig()))
 
   output$topbar_actions <- renderUI({
     tagList(
@@ -232,6 +262,11 @@
     )
   })
 
+  output$project_chip <- renderUI({
+    div(class = "cl-project-chip",
+        if (is.null(rv$project_name)) "Unsaved project" else tagList("Project: ", tags$b(rv$project_name)))
+  })
+
   # ── Auto-save (private per browser; ISO 9241-110 robustness) ──────────────
   # Keyed by a random per-browser id (localStorage) so that, on a shared
   # server, one user's autosave can never be offered to another user.
@@ -240,6 +275,8 @@
     id <- gsub("[^A-Za-z0-9-]", "", input$client_id)
     file.path(project_store_dir(), paste0("autosave_", substr(id, 1, 60), ".rds"))
   })
+
+  autosave_timer <- reactiveTimer(120000)
   # The timer is the ONLY dependency. Everything else is isolated: an un-isolated
   # reactiveValuesToList(rv) subscribes this observer to every field of rv, so it
   # re-serialised the whole project to disk (synchronously, blocking R) on every
@@ -298,6 +335,14 @@
     })
   }, ignoreInit = TRUE)
 
+  observeEvent(input$delete_autosave, {
+    removeModal()
+    tryCatch(file.remove(autosave_path()), error = function(e) NULL)
+  }, ignoreInit = TRUE)
+
+  # ── Named projects ─────────────────────────────────────────────────────────
+  projects_version <- reactiveVal(0L)
+
   show_projects_modal <- function() {
     showModal(modalDialog(
       title = tags$span(bsicons::bs_icon("folder2-open"), " Projects"),
@@ -331,6 +376,8 @@
       footer = modalButton("Close")
     ))
   }
+
+  observeEvent(input$open_projects_modal, show_projects_modal(), ignoreInit = TRUE)
 
   observeEvent(input$quick_save, {
     if (is.null(rv$data)) {
@@ -434,6 +481,7 @@
     projects_version(projects_version() + 1L)
     show_projects_modal()
   }, ignoreInit = TRUE)
+  observeEvent(input$cancel_delete_project, show_projects_modal(), ignoreInit = TRUE)
 
   # ── Project files: download the current project / open one from disk ───────
   output$dl_current_project <- downloadHandler(
@@ -460,6 +508,9 @@
     removeModal()
     showNotification(sprintf('Opened project "%s".', rv$project_name), type = "message", duration = 5)
   }, ignoreInit = TRUE)
+
+  # One download handler per stored project (registered when the list renders)
+  registered_project_dl <- character()
   register_project_downloads <- function(projects) {
     for (i in seq_len(nrow(projects))) local({
       sl <- projects$Slug[i]; nm <- projects$Name[i]
@@ -484,3 +535,28 @@
       bsicons::bs_icon("cloud-check"), " Autosaved"
     )
   })
+
+  observeEvent(input$dark_mode_state, rv$dark_mode <- isTRUE(input$dark_mode_state), ignoreInit = TRUE)
+
+  # ── Module servers ────────────────────────────────────────────────────────
+  homeServer(          "home",    rv)
+  importServer(        "import",  rv)
+  diagnosticsServer(   "diag",    rv)
+  powercalcServer(     "powercalc", rv)
+  estimationServer(    "est",     rv)
+  dagServer(           "dag",     rv)
+  batchServer(         "batch",   rv)
+  moderationServer(    "moderation", rv)
+  relimpServer(        "relimp",  rv)
+  visualizationServer( "viz",     rv)
+  centralityServer(    "cen",     rv)
+  stabilityServer(     "stab",    rv)
+  communitiesServer(   "comm",    rv)
+  bridgeServer(        "bridge",  rv)
+  predictabilityServer("pred",    rv)
+  comparisonServer(    "comp",    rv)
+  reportingServer(     "rep",     rv)
+  decisionlogServer(   "decisionlog", rv)
+  pipelineServer(      "pipeline", rv, root = session)
+}
+
