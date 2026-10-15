@@ -519,6 +519,13 @@ estimationServer <- function(id, rv) {
           )
         ),
 
+        cor = card(
+          class = "mt-3",
+          card_body(
+            critical_warning("Correlation networks show raw associations, not partial correlations. Apparent connections may reflect shared third variables rather than direct relationships. Use EBICglasso for inference.")
+          )
+        ),
+
         bggm = card(
           class = "mt-3",
           card_header(tags$b("Bayesian GGM Parameters")),
@@ -913,5 +920,4 @@ method_card <- function(title, plain, when_yes, when_no, refs, debate = NULL) {
     )
   )
 }
-
 
