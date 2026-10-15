@@ -53,6 +53,23 @@ slugify_project_name <- function(name) {
   if (nchar(slug) == 0) "project" else slug
 }
 
+#' Given a desired base slug and the slugs already in use, return a slug
+#' guaranteed not to collide — appending "-2", "-3", ... as needed. Used
+#' when saving under a NEW name that happens to slugify to something
+#' already taken by a DIFFERENT saved project (e.g. "My Project!" and
+#' "My Project?" both slugify to "my-project"). Overwriting a project under
+#' its OWN existing name is handled separately in save_project_snapshot()
+#' (reuses that project's existing slug rather than going through here).
+unique_project_slug <- function(base_slug, existing_slugs) {
+  if (!(base_slug %in% existing_slugs)) return(base_slug)
+  i <- 2L
+  repeat {
+    candidate <- paste0(base_slug, "-", i)
+    if (!(candidate %in% existing_slugs)) return(candidate)
+    i <- i + 1L
+  }
+}
+
 #' Read the manifest data.frame from `dir`, or an empty one (correct
 #' columns, zero rows) if it doesn't exist yet or is unreadable/corrupt.
 read_project_manifest <- function(dir) {
@@ -88,6 +105,33 @@ upsert_project_manifest <- function(manifest, slug, name, saved_at, size_bytes) 
 #' Pure: remove the row for `slug`, if present (no-op otherwise).
 remove_project_from_manifest <- function(manifest, slug) {
   manifest[manifest$Slug != slug, , drop = FALSE]
+}
+
+#' Save a plain-list rv snapshot as a named project. If a project with this
+#' exact `name` already exists, OVERWRITES it (reuses its existing slug)
+#' rather than creating a second copy — this is the expected "Save" (not
+#' "Save As a new copy") behaviour. A genuinely new name gets a fresh,
+#' collision-free slug via unique_project_slug().
+#' @return list(slug, path) invisibly.
+save_project_snapshot <- function(snapshot, name, dir = project_store_dir()) {
+  if (!dir.exists(dir)) dir.create(dir, recursive = TRUE, showWarnings = FALSE)
+  manifest <- read_project_manifest(dir)
+
+  existing <- manifest[manifest$Name == name, , drop = FALSE]
+  slug <- if (nrow(existing) > 0) {
+    existing$Slug[1]
+  } else {
+    unique_project_slug(slugify_project_name(name), manifest$Slug)
+  }
+
+  path <- file.path(dir, paste0(slug, ".rds"))
+  saveRDS(snapshot, path)
+  size_bytes <- file.info(path)$size
+
+  manifest <- upsert_project_manifest(manifest, slug, name, Sys.time(), size_bytes)
+  write_project_manifest(manifest, dir)
+
+  invisible(list(slug = slug, path = path))
 }
 
 #' Load a previously saved project's snapshot by slug. Returns NULL (rather
@@ -145,4 +189,3 @@ project_file_read <- function(path) {
     return(list(snapshot = obj, name = obj$project_name))
   list(error = "That file does not look like a Cleome project.")
 }
-
