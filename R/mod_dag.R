@@ -1582,6 +1582,121 @@ build_dag_node_structure <- function(adj, node_labels = NULL, arc_str = NULL,
       has_weighted_dirp = !is.null(boot_strength)
     )
   )
+}
+
+# ── DAG <-> undirected network comparison (FUTURE_PLANS.md: "DAG <-> ────────
+# undirected network integration") ────────────────────────────────────────
+#
+#' Compare a fitted DAG's adjacency structure against the main undirected
+#' network's edges (rv$weight_matrix), node pair by node pair.
+#'
+#' This is a purely DESCRIPTIVE overlap summary, not an agreement TEST and
+#' not evidence that either structure is "correct." A DAG (directed,
+#' estimated under causal-sufficiency/acyclicity/faithfulness assumptions
+#' via PC or hill-climbing) and a regularised partial-correlation network
+#' (undirected, estimated via a completely different objective) are not
+#' expected to agree edge-for-edge even when both are estimated correctly —
+#' see the causal-inference caveats already shown on this tab (`critical_warning()`
+#' above, citing Spirtes/Glymour/Scheines and Ryan et al.). This function
+#' deliberately compares only ADJACENCY (is there any edge between two nodes
+#' at all) and never claims the undirected network's lack of direction is
+#' itself informative about the DAG's direction.
+#'
+#' @param dag_adj Square 0/1 adjacency matrix from the DAG fit
+#'   (rv$dag_adjacency). dag_adj[i, j] == 1 means a directed edge FROM node i
+#'   TO node j — same convention as build_dag_edge_list()/build_dag_igraph()
+#'   above; an edge with both dag_adj[i,j] == 1 and dag_adj[j,i] == 1 is the
+#'   "Undirected (ambiguous)" case those functions already use.
+#' @param dag_nodes Character vector of dag_adj's node names (rv$dag_node_names).
+#'   Falls back to colnames(dag_adj) if NULL.
+#' @param weight_matrix The undirected network's symmetric edge-weight matrix
+#'   (rv$weight_matrix).
+#' @param undirected_nodes Character vector of weight_matrix's node names
+#'   (rv$node_names). Falls back to colnames(weight_matrix) if NULL.
+#' @param weight_threshold Minimum |weight| for an undirected edge to count
+#'   as "present" (default 0 = any nonzero edge — matches how edges are
+#'   counted elsewhere in the app, e.g. the "Non-zero edges" count in
+#'   R/modules/mod_reporting.R's build_full_report_html()).
+#'
+#' @return NULL if either matrix is missing or fewer than 2 node names are
+#'   shared between the two (nothing meaningful to compare — e.g. the DAG
+#'   was fit on a different variable subset than the undirected network).
+#'   Otherwise a list with `table` (one row per shared node pair) and
+#'   `summary` (counts + a Jaccard-style concordance index over the edges
+#'   present in at least one of the two structures).
+compare_dag_undirected_edges <- function(dag_adj, dag_nodes, weight_matrix,
+                                          undirected_nodes, weight_threshold = 0) {
+  if (is.null(dag_adj) || is.null(weight_matrix)) return(NULL)
+  if (is.null(dag_nodes)) dag_nodes <- colnames(dag_adj)
+  if (is.null(undirected_nodes)) undirected_nodes <- colnames(weight_matrix)
+  if (is.null(dag_nodes) || is.null(undirected_nodes)) {
+    stop("compare_dag_undirected_edges() requires node names for both matrices.")
+  }
+
+  # Node sets can genuinely differ — the DAG may have been fit on a
+  # different variable-preset subset than the current undirected network
+  # (both pipelines are independent — see this file's header comment).
+  # Only nodes present in BOTH are compared; order follows dag_nodes so the
+  # result is deterministic regardless of the two matrices' own orderings.
+  shared <- intersect(dag_nodes, undirected_nodes)
+  shared <- shared[order(match(shared, dag_nodes))]
+  if (length(shared) < 2) return(NULL)
+
+  pairs <- utils::combn(shared, 2, simplify = FALSE)
+
+  rows <- lapply(pairs, function(pr) {
+    n1 <- pr[1]; n2 <- pr[2]
+    i_d <- match(n1, dag_nodes);        j_d <- match(n2, dag_nodes)
+    i_u <- match(n1, undirected_nodes); j_u <- match(n2, undirected_nodes)
+
+    fwd <- dag_adj[i_d, j_d] == 1
+    bwd <- dag_adj[j_d, i_d] == 1
+    in_dag  <- fwd || bwd
+    dag_dir <- if (!in_dag) "—" else if (fwd && bwd) {
+      "Undirected (ambiguous)"
+    } else if (fwd) paste0(n1, " → ", n2) else paste0(n2, " → ", n1)
+
+    w <- weight_matrix[i_u, j_u]
+    in_undirected <- !is.na(w) && abs(w) > weight_threshold
+
+    agreement <- if (in_dag && in_undirected) "Concordant (edge in both)"
+                 else if (in_dag && !in_undirected) "DAG only"
+                 else if (!in_dag && in_undirected) "Undirected network only"
+                 else "Neither"
+
+    data.frame(
+      Node1 = n1, Node2 = n2,
+      In_DAG = in_dag, DAG_Direction = dag_dir,
+      In_Undirected_Network = in_undirected,
+      Undirected_Weight = round(unname(w), 3),
+      Agreement = agreement,
+      stringsAsFactors = FALSE
+    )
+  })
+
+  df <- do.call(rbind, rows)
+
+  n_concordant  <- sum(df$Agreement == "Concordant (edge in both)")
+  n_dag_only    <- sum(df$Agreement == "DAG only")
+  n_undir_only  <- sum(df$Agreement == "Undirected network only")
+  n_neither     <- sum(df$Agreement == "Neither")
+  denom         <- n_concordant + n_dag_only + n_undir_only
+
+  list(
+    table = df,
+    summary = list(
+      n_shared_nodes      = length(shared),
+      n_pairs             = nrow(df),
+      n_dag_edges         = n_concordant + n_dag_only,
+      n_undirected_edges  = n_concordant + n_undir_only,
+      n_concordant        = n_concordant,
+      n_dag_only          = n_dag_only,
+      n_undirected_only   = n_undir_only,
+      n_neither           = n_neither,
+      concordance_index   = if (denom > 0) n_concordant / denom else NA_real_
+    )
+  )
+}
 
 #' Build an igraph directed graph (with a per-edge "type" attribute) from a
 #' dag adjacency matrix, for plotting. Edges are added in the same
@@ -1744,4 +1859,3 @@ plot_dag_publication <- function(adj, node_labels = NULL, layout = NULL,
   invisible(prep)
 }
 
-                                     }
