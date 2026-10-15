@@ -333,6 +333,26 @@ comparisonServer <- function(id, rv) {
       updatePickerInput(session, "subnet_b", selected = preset_vars)
     }, ignoreInit = TRUE)
 
+    # ── Group size infos ──────────────────────────────────────────────────────
+    output$group_size_info <- renderUI({
+      req(rv$data, input$group_var, input$group_var != "none")
+      df  <- rv$data_processed %||% rv$data
+      gv  <- df[[input$group_var]]
+      lvs <- sort(unique(na.omit(gv)))[1:2]
+      n1  <- sum(gv == lvs[1], na.rm = TRUE)
+      n2  <- sum(gv == lvs[2], na.rm = TRUE)
+      layout_columns(col_widths = c(6, 6),
+        div(class = "text-center border rounded p-2 mt-2",
+            div(class = "text-muted small", paste0("Group A: ", lvs[1])),
+            div(class = paste0("fw-bold ", n_size_class(n1)), paste0("N = ", n1)),
+            div(class = "small text-muted", n_size_label(n1))),
+        div(class = "text-center border rounded p-2 mt-2",
+            div(class = "text-muted small", paste0("Group B: ", lvs[2])),
+            div(class = paste0("fw-bold ", n_size_class(n2)), paste0("N = ", n2)),
+            div(class = "small text-muted", n_size_label(n2)))
+      )
+    })
+
     output$rand_size_info <- renderUI({
       req(rv$data)
       df <- rv$data_processed %||% rv$data
@@ -343,6 +363,30 @@ comparisonServer <- function(id, rv) {
       df <- df[, vapply(df, is.numeric, logical(1)), drop = FALSE]
       n_ok <- sum(complete.cases(df))
       div(class = "small text-muted", sprintf("%d complete cases will be split into two halves of about %d each.", n_ok, floor(n_ok / 2)))
+    })
+
+    output$multi_group_size_info <- renderUI({
+      req(rv$data, input$multi_group_var, input$multi_group_var != "none")
+      df  <- rv$data_processed %||% rv$data
+      gv  <- df[[input$multi_group_var]]
+      lvs <- sort(unique(na.omit(gv)))
+      if (length(lvs) > 10) {
+        return(div(class = "alert alert-warning small mt-1",
+                   bsicons::bs_icon("exclamation-triangle"),
+                   sprintf(" Variable has %d levels — too many for multi-network analysis. Please choose a variable with ≤ 10 levels.", length(lvs))))
+      }
+      tags_list <- lapply(lvs, function(lv) {
+        n <- sum(gv == lv, na.rm = TRUE)
+        div(class = "text-center border rounded p-2",
+            div(class = "text-muted small text-truncate", as.character(lv)),
+            div(class = paste0("fw-bold ", n_size_class(n)), paste0("N=", n)),
+            div(class = "small text-muted", n_size_label(n)))
+      })
+      div(
+        class = "mt-2",
+        div(class = "small fw-semibold mb-1", sprintf("%d groups detected:", length(lvs))),
+        div(class = "d-flex flex-wrap gap-1", tags_list)
+      )
     })
 
     # ── Cross-dataset info ────────────────────────────────────────────────────
@@ -1295,6 +1339,7 @@ comparisonServer <- function(id, rv) {
     # ── NCT results ───────────────────────────────────────────────────────────
     output$nct_results_ui <- renderUI({
       res <- nct_res()
+      adj <- adj_cor_res()
 
       # Adjacency-matrix correlation is independent of NCT (it only needs the
       # two estimated networks), so it's shown here even if NCT itself wasn't
@@ -1308,6 +1353,13 @@ comparisonServer <- function(id, rv) {
             tags$span(class = "text-muted ms-1",
                       sprintf("— Pearson correlation of the %d raw edge weights (lower triangle) between the two networks, a direct network-replicability check. Complements, but is not a substitute for, the invariance tests below.", adj$n_edges))
         ) else NULL
+
+      if (!requireNamespace("NetworkComparisonTest", quietly = TRUE))
+        return(tagList(adj_box, div(class = "alert alert-warning",
+                   "Install the ", tags$code("NetworkComparisonTest"), " package to run NCT.")))
+      if (is.null(res))
+        return(tagList(adj_box, div(class = "text-muted p-3",
+                   "NCT was not run. Enable it in the Methods panel and re-run the comparison.")))
 
       tagList(
         adj_box,
@@ -1500,6 +1552,9 @@ comparisonServer <- function(id, rv) {
       }
     })
 
+    multi_group_palette <- c("#2980b9", "#e74c3c", "#27ae60", "#f39c12",
+                              "#8e44ad", "#16a085", "#d35400", "#c0392b", "#1abc9c", "#7f8c8d")
+
     draw_centrality_plot <- function() {
       is_multi <- isolate(input$comp_type) == "multigroup"
       measure  <- input$cent_measure %||% "strength"
@@ -1685,6 +1740,8 @@ comparisonServer <- function(id, rv) {
         theme(legend.position = "top", panel.grid.minor = element_blank())
     }
 
+    output$multi_bridge_plot <- renderPlot({ req(networks_ready()); draw_multi_bridge() })
+
     register_figure_downloads(
       output, "dl_bridge", rv,
       filename = function(ext) plain_filename(paste0("Multi_Group_Bridge_Comparison_", slugify(input$bridge_measure %||% "Bridge_Strength")), ext),
@@ -1828,6 +1885,8 @@ comparisonServer <- function(id, rv) {
       NULL
     })
 
+    multi_nct_timer <- reactiveTimer(1500)
+
     output$multi_nct_progress_ui <- renderUI({
       multi_nct_timer()
       if (!multi_nct_running()) return(NULL)
@@ -1862,6 +1921,16 @@ comparisonServer <- function(id, rv) {
             "compare these (not the raw \"_p\" columns) against alpha = .05.")
       )
     })
+
+    output$multi_nct_table <- renderDT({
+      req(multi_nct_res())
+      datatable(multi_nct_res(), rownames = FALSE, options = list(dom = "t", paging = FALSE))
+    })
+
+    output$dl_multi_nct_csv <- downloadHandler(
+      filename = function() plain_filename("All_Pairs_NCT_Summary", "csv"),
+      content  = function(file) write.csv(multi_nct_res(), file, row.names = FALSE)
+    )
 
     # Slices bridge_compare_res()'s per-measure matrices down to plain
     # per-node vectors for whichever measure is currently selected.
@@ -1960,6 +2029,8 @@ comparisonServer <- function(id, rv) {
       p
     }
 
+    output$bridge_compare_plot <- renderPlot({ req(bridge_compare_res()); draw_bridge_compare() })
+
     output$bridge_compare_table <- renderDT({
       s <- bridge_compare_slice()
       df <- data.frame(
@@ -2031,6 +2102,8 @@ comparisonServer <- function(id, rv) {
         theme_minimal(base_size = input$cent_font %||% 12) +
         theme(legend.position = "top", panel.grid.minor = element_blank())
     }
+
+    output$centrality_compare_plot <- renderPlot({ req(centrality_compare_res()); draw_centrality_compare() })
 
     output$centrality_compare_table <- renderDT({
       s <- centrality_compare_slice()
@@ -2462,6 +2535,14 @@ nct_interpretation_panel <- function(res, lbl_a, lbl_b) {
           else
             "No individual edges differ significantly between groups after Holm correction.")
       ))
+}
+
+n_size_class <- function(n) {
+  if (n < 100) "text-danger" else if (n < 250) "text-warning" else "text-success"
+}
+
+n_size_label <- function(n) {
+  if (n < 100) "Very small" else if (n < 250) "Moderate" else "Adequate"
 }
 
 compute_centrality <- function(mat, measure = "strength") {

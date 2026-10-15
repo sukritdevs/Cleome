@@ -1808,6 +1808,30 @@ importServer <- function(id, rv) {
       draw_miss_cor(df)
     })
 
+    # ── Download: missingness pattern ─────────────────────────────────────────
+    output$dl_miss_pattern <- downloadHandler(
+      filename = function() plain_filename("Missingness_Pattern", "png"),
+      content  = function(file) {
+        df   <- miss_df_filtered()
+        cols <- length(names(which(colSums(is.na(df)) > 0)))
+        w    <- max(7, cols * 0.35)
+        h    <- max(5, min(10, nrow(df) * 0.02))
+        p    <- draw_miss_pattern(df, base_size = 12)
+        save_figure(file, function() p, width = w, height = h, fmt = "png", dpi = export_dpi(rv))
+      }
+    )
+
+    # ── Download: missingness correlation ─────────────────────────────────────
+    output$dl_miss_cor <- downloadHandler(
+      filename = function() plain_filename("Missingness_Correlation", "png"),
+      content  = function(file) {
+        df   <- miss_df_filtered()
+        cols <- length(names(which(colSums(is.na(df)) > 0)))
+        sz   <- max(5, min(12, cols * 0.5 + 2))
+        save_figure(file, function() draw_miss_cor(df), width = sz, height = sz, fmt = "png", dpi = export_dpi(rv))
+      }
+    )
+
     # ── Expand modals ─────────────────────────────────────────────────────────
     observeEvent(input$expand_miss_pattern, {
       showModal(modalDialog(
@@ -1829,6 +1853,18 @@ importServer <- function(id, rv) {
       draw_miss_pattern(df, base_size = 14)
     })
 
+    output$dl_miss_pattern_modal <- downloadHandler(
+      filename = function() plain_filename("Missingness_Pattern", "png"),
+      content  = function(file) {
+        df   <- miss_df_filtered()
+        cols <- length(names(which(colSums(is.na(df)) > 0)))
+        w    <- max(7, cols * 0.35)
+        h    <- max(5, min(10, nrow(df) * 0.02))
+        p    <- draw_miss_pattern(df, base_size = 14)
+        save_figure(file, function() p, width = w, height = h, fmt = "png", dpi = export_dpi(rv))
+      }
+    )
+
     observeEvent(input$expand_miss_cor, {
       showModal(modalDialog(
         title     = "Missingness Correlation",
@@ -1848,6 +1884,16 @@ importServer <- function(id, rv) {
       req(nrow(df) > 0)
       draw_miss_cor(df)
     })
+
+    output$dl_miss_cor_modal <- downloadHandler(
+      filename = function() plain_filename("Missingness_Correlation", "png"),
+      content  = function(file) {
+        df   <- miss_df_filtered()
+        cols <- length(names(which(colSums(is.na(df)) > 0)))
+        sz   <- max(5, min(14, cols * 0.5 + 2))
+        save_figure(file, function() draw_miss_cor(df), width = sz, height = sz, fmt = "png", dpi = export_dpi(rv))
+      }
+    )
 
     # ── Strategy info panel ───────────────────────────────────────────────────
     output$strategy_info <- renderUI({
@@ -2432,6 +2478,54 @@ importServer <- function(id, rv) {
         theme(legend.position = "top", panel.grid.major.y = element_blank())
     })
 
+    output$dl_sensitivity_csv <- downloadHandler(
+      filename = function() plain_filename("Imputation_Sensitivity", "csv"),
+      content  = function(file) {
+        res <- imp_sens_result()
+        req(res)
+        p   <- res$pooled
+        sd  <- res$sd
+        nms <- res$node_names %||% paste0("V", seq_len(nrow(p)))
+        idx <- which(upper.tri(p), arr.ind = TRUE)
+        df  <- data.frame(
+          Var1       = nms[idx[,1]],
+          Var2       = nms[idx[,2]],
+          Mean_edge  = round(as.numeric(p[idx]),  4),
+          SD_edge    = round(as.numeric(sd[idx]), 4),
+          stringsAsFactors = FALSE
+        )
+        write.csv(df[order(abs(df$Mean_edge), decreasing = TRUE), ], file, row.names = FALSE)
+      }
+    )
+
+    output$dl_imputed_data <- downloadHandler(
+      filename = function() {
+        if (!is.null(rv$mice_imp_list) && length(rv$mice_imp_list) > 1)
+          plain_filename("Imputed_Datasets", "xlsx")
+        else
+          plain_filename("Imputed_Data", "csv")
+      },
+      content = function(file) {
+        imp_list <- rv$mice_imp_list
+        if (!is.null(imp_list) && length(imp_list) > 1) {
+          # Write all m datasets as separate sheets in one Excel workbook
+          wb <- openxlsx::createWorkbook()
+          openxlsx::addWorksheet(wb, "Original_with_NA")
+          openxlsx::writeData(wb, "Original_with_NA", rv$data)
+          for (i in seq_along(imp_list)) {
+            sname <- paste0("Imputed_", i)
+            openxlsx::addWorksheet(wb, sname)
+            openxlsx::writeData(wb, sname, imp_list[[i]])
+          }
+          openxlsx::saveWorkbook(wb, file, overwrite = TRUE)
+        } else {
+          # Single imputed dataset (missForest) or original
+          df <- rv$data_processed %||% rv$data
+          write.csv(df, file, row.names = FALSE)
+        }
+      }
+    )
+
   })
 }
 
@@ -2479,5 +2573,4 @@ hex_alpha <- function(hex, alpha = 0.15) {
   b <- strtoi(substr(hex, 6, 7), 16)
   paste0("rgba(", r, ",", g, ",", b, ",", alpha, ")")
 }
-
 

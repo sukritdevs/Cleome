@@ -336,6 +336,21 @@ communitiesServer <- function(id, rv) {
       )
     })
 
+    # Export configuration
+    output$dl_comm_config <- downloadHandler(
+      filename = function() plain_filename("Community_Configuration", "json"),
+      content  = function(file) {
+        config <- list(
+          community_definitions = comm_defs(),
+          variable_assignments  = rv$manual_communities,
+          var_manifest_labels   = if (!is.null(rv$var_manifest))
+            lapply(rv$var_manifest, function(v) list(label = v$label, group = v$group, type = v$type))
+          else list()
+        )
+        jsonlite::write_json(config, file, auto_unbox = TRUE, pretty = TRUE)
+      }
+    )
+
     # Import configuration
     observeEvent(input$load_comm_config, {
       req(input$load_comm_config)

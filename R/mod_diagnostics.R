@@ -1,3 +1,5 @@
+#' @include mod_import.R
+NULL
 
 # Module 2 — Data Diagnostics
 
@@ -143,6 +145,8 @@ diagnosticsServer <- function(id, rv) {
       new <- ((cur - 1L + delta) %% length(vars)) + 1L
       updateSelectInput(session, "dist_var", selected = vars[new])
     }
+    observeEvent(input$dist_prev, step_variable(-1L))
+    observeEvent(input$dist_next, step_variable(+1L))
 
     output$dist_counter <- renderUI({
       vars <- colnames(active_data())
@@ -337,6 +341,15 @@ diagnosticsServer <- function(id, rv) {
         formatStyle("Normal_FormalTests",
                     color = styleEqual(c("Yes", "No", "Unable to assess"), c("#27ae60", "#e74c3c", "#7f8c8d")))
     })
+
+    output$dl_normality_csv <- downloadHandler(
+      filename = function() plain_filename("Normality Summary (All Variables)", "csv"),
+      content  = function(file) write.csv(normality_summary_df(), file, row.names = FALSE)
+    )
+    output$dl_normality_xlsx <- downloadHandler(
+      filename = function() plain_filename("Normality Summary (All Variables)", "xlsx"),
+      content  = function(file) openxlsx::write.xlsx(normality_summary_df(), file)
+    )
 
     # ── Redundancy ────────────────────────────────────────────────────────────
     output$redundancy_ui <- renderUI({
@@ -686,5 +699,4 @@ stat_pill <- function(label, value) {
     div(class = "fw-bold", style = "font-size:0.95rem;", value)
   )
 }
-
 

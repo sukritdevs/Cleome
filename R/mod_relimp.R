@@ -276,6 +276,16 @@ relimpServer <- function(id, rv) {
       datatable(df, rownames = FALSE, options = list(pageLength = 10))
     })
 
+    output$dl_relimp_csv <- downloadHandler(
+      filename = function() plain_filename("Relative_Importance_Strengths", "csv"),
+      content  = function(file) {
+        res <- fit_result(); req(res)
+        tb <- relimp_orient_strengths(res$wm, rv$r2_values)$table
+        tb <- cbind(Label = relabel_nodes(tb$Node, node_label_map(rv)), Variable = tb$Node, tb[, -1, drop = FALSE])
+        write.csv(tb, file, row.names = FALSE)
+      }
+    )
+
     # Keep the result table on rv so Report & Export can offer it
     observeEvent(fit_result(), {
       res <- fit_result(); req(res)

@@ -216,6 +216,13 @@ decisionlogServer <- function(id, rv) {
       )
     })
 
+    output$dl_log_csv <- downloadHandler(
+      filename = function() plain_filename("Decision_Log", "csv"),
+      content  = function(file) {
+        write.csv(decision_log_df(rv), file, row.names = FALSE)
+      }
+    )
+
     # ── Tab B: Decision Flow Chart ─────────────────────────────────────────────
     output$flowchart_ui <- renderUI({
       entries <- decision_log_active(rv)
@@ -421,4 +428,3 @@ decisionlogServer <- function(id, rv) {
 
   })
 }
-

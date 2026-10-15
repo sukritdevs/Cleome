@@ -341,6 +341,14 @@ moderationServer <- function(id, rv) {
       datatable(df, rownames = FALSE, options = list(pageLength = 10))
     })
 
+    output$dl_mod_csv <- downloadHandler(
+      filename = function() plain_filename("Moderated_Network_Edge_Changes", "csv"),
+      content  = function(file) {
+        res <- fit_result(); req(res)
+        write.csv(build_moderation_edge_table(res$wadj_list, relabel_nodes(res$net_vars, node_label_map(rv))), file, row.names = FALSE)
+      }
+    )
+
     # Keep the result table on rv so Report & Export can offer it
     observeEvent(fit_result(), {
       res <- fit_result(); req(res)
