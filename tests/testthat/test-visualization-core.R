@@ -12,6 +12,16 @@ make_wm <- function(p = 5, seed = 1) {
   m
 }
 
+test_that("resolve_edge_colors() honours Okabe-Ito, the pickers, and the green/red defaults", {
+  ok <- resolve_edge_colors("okabe_ito", "#123456", "#abcdef")
+  expect_equal(ok$pos, unname(CB_SAFE_PALETTE["blue"]))
+  expect_equal(ok$neg, unname(CB_SAFE_PALETTE["orange"]))
+  own <- resolve_edge_colors("Set1", "#123456", "#abcdef")
+  expect_equal(own$pos, "#123456"); expect_equal(own$neg, "#abcdef")
+  dflt <- resolve_edge_colors("Set1", NULL, NULL)
+  expect_equal(dflt$pos, "#2ecc71"); expect_equal(dflt$neg, "#e74c3c")
+})
+
 # ── spec ─────────────────────────────────────────────────────────────────────
 test_that("net_spec() fills a sparse list from defaults and never partial-matches ('node_color' vs 'node_color_by')", {
   s <- net_spec(list(node_color_by = "community"))
@@ -39,6 +49,41 @@ test_that("net_spec() rejects only impossible values and maps legacy saved keys"
   expect_equal(legacy$node_color, "#112233")
 })
 
+test_that("high-contrast mode only changes the resolved spec, not the user's own settings", {
+  s <- net_spec(list(high_contrast = TRUE, node_border = "#abcdef"))
+  r <- net_resolve_spec(s)
+  expect_equal(r$node_border, "#000000")
+  expect_equal(s$node_border, "#abcdef")
+})
+
+# ── layout ───────────────────────────────────────────────────────────────────
+test_that("compute_net_layout() returns a p x 2 matrix for every algorithm, and is deterministic for a seed", {
+  wm <- make_wm(8)
+  for (a in c("spring", "fr", "kk", "mds", "circle", "circle_grouped", "grid", "random", "manual")) {
+    l1 <- compute_net_layout(wm, a, seed = 7, groups = rep(1:2, 4))
+    l2 <- compute_net_layout(wm, a, seed = 7, groups = rep(1:2, 4))
+    expect_equal(dim(l1), c(8L, 2L), info = a)
+    expect_true(all(is.finite(l1)), info = a)
+    expect_equal(l1, l2, info = a)
+  }
+})
+
+test_that("compute_net_layout() keeps hand-placed (manual) positions exactly as given", {
+  wm <- make_wm(4)
+  man <- cbind(c(0.1, 5, -3, 2), c(1, 2, 3, 4))
+  expect_equal(compute_net_layout(wm, "manual", manual = man), man)
+})
+
+test_that("a layout is cached by a signature that ignores styling-only changes", {
+  wm <- make_wm(6)
+  a <- net_layout_cached(NULL, wm, "spring", 42, nodes = colnames(wm))
+  b <- net_layout_cached(a$store, wm, "spring", 42, nodes = colnames(wm))
+  expect_identical(a$store$sig, b$store$sig)
+  expect_equal(a$positions, b$positions)
+  c2 <- net_layout_cached(a$store, wm, "circle", 42, nodes = colnames(wm))
+  expect_false(identical(a$store$sig, c2$store$sig))
+})
+
 # ── export ───────────────────────────────────────────────────────────────────
 test_that("save_figure() writes every format, and caps pixels so 1200 dpi cannot exhaust memory", {
   wm <- make_wm()
@@ -50,6 +95,17 @@ test_that("save_figure() writes every format, and caps pixels so 1200 dpi cannot
   }
   expect_equal(fig_effective_dpi(10, 8, 1200), 1200L)
   expect_lt(fig_effective_dpi(30, 30, 1200), 1200L)
+})
+
+test_that("a higher dpi produces a proportionally larger PNG", {
+  skip_if_not_installed("png")
+  wm <- make_wm()
+  dims <- function(dpi) {
+    f <- tempfile(fileext = ".png"); on.exit(unlink(f))
+    save_figure(f, function() draw_network_plot(wm, colnames(wm)), width = 4, height = 3, fmt = "png", dpi = dpi)
+    dim(png::readPNG(f))[1:2]
+  }
+  expect_equal(dims(200)[1] * 2, dims(400)[1])
 })
 
 test_that("export_dpi() defaults to 600 and accepts 1200", {

@@ -99,6 +99,53 @@ build_replication_script <- function(rv) {
 
   # ── estimation ─────────────────────────────────────────────────────────────
   add(.rs_section(nxt(), "Network estimation"))
+  if (!has_net) {
+    add("# No network has been estimated in the app yet.\n\n")
+  } else {
+    add(switch(as.character(method),
+      ebicglasso = paste0("network <- bootnet::estimateNetwork(df, default = \"EBICglasso\",\n",
+                          "  corMethod = ", .rs_q(p$cor_type %||% "cor_auto"), ", tuning = ", .rs_num(p$gamma, "0.5"),
+                          ", nlambda = ", .rs_num(p$nlambda, "100"), ", missing = ", .rs_q(miss_arg), ")\n"),
+      pcor = paste0("network <- bootnet::estimateNetwork(df, default = \"pcor\", threshold = ", .rs_num(p$alpha_pcor, "0.05"), ", missing = ", .rs_q(miss_arg), ")\n"),
+      cor  = "network <- bootnet::estimateNetwork(df, default = \"cor\", corMethod = \"cor\")\n",
+      ising = paste0("fit <- IsingFit::IsingFit(as.matrix(df), AND = ", .rs_lgl(identical(p$ising_rule %||% "AND", "AND")), ", plot = FALSE)\n",
+                     "network <- list(graph = fit$weiadj)   # Ising networks are not bootnet objects\n"),
+      mgm = {
+        tl <- tryCatch(mgm_type_level(stats::setNames(as.data.frame(matrix(0, 1, length(raw_vars))), raw_vars), rv$var_manifest), error = function(e) NULL)
+        paste0(if (!is.null(tl)) paste0("mgm_type  <- ", .rs_vec(tl$type), "\n",
+                                        "mgm_level <- c(", paste(ifelse(tl$type == "g", "1", "NA"), collapse = ", "), ")   # replace NA with the number of categories\n") else "",
+               "network <- bootnet::estimateNetwork(df, default = \"mgm\", type = mgm_type, level = mgm_level,\n",
+               "  criterion = ", .rs_q(p$mgm_criterion %||% "EBIC"), ", tuning = ", .rs_num(p$mgm_tuning, "0.25"),
+               ", order = ", .rs_num(p$mgm_k, "2"), ", rule = ", .rs_q(p$mgm_rule %||% "AND"), ", missing = \"listwise\")\n")
+      },
+      bggm = paste0("fit <- BGGM::explore(df, iter = ", .rs_num(p$bggm_iter, "5000"), ")\n",
+                    "network <- list(graph = BGGM::select(fit)$pcor_adj)   # partial correlations of selected edges\n"),
+      "network <- bootnet::estimateNetwork(df, default = \"EBICglasso\", tuning = 0.5)\n"))
+    add("W <- network$graph   # weight matrix\n\n")
+
+    # ── visualisation ────────────────────────────────────────────────────────
+    v <- net_spec(rv$viz_display_settings, "network")
+    cm <- rv$community_membership
+    grp_code <- if (!is.null(cm) && identical(v$node_color_by, "community") && length(cm) == ncol(rv$weight_matrix))
+      paste0("groups <- factor(", .rs_vec(rv$community_labels[cm]), ", levels = ", .rs_vec(rv$community_labels), ")\n") else "groups <- NULL\n"
+    pos <- rv$viz_layout$positions
+    lay_code <- if (is.matrix(pos) && nrow(pos) == ncol(rv$weight_matrix)) {
+      paste0("# node positions exactly as drawn in the app (cached layout: ", v$layout_algo, ")\n",
+             "layout <- matrix(c(", paste(signif(pos, 5), collapse = ", "), "), ncol = 2)\n")
+    } else {
+      paste0("layout <- ", .rs_q(if (v$layout_algo %in% c("circle", "spring")) v$layout_algo else "spring"), "\n")
+    }
+    add(.rs_section(nxt(), "Network figure (settings from the Visualise page)"))
+    add(grp_code, lay_code,
+        "qgraph::qgraph(W, layout = layout, labels = labels, groups = groups,\n",
+        "  vsize = ", .rs_num(max(2, v$node_size * 0.28)), ", label.cex = ", .rs_num(max(0.4, v$label_size / 15)),
+        ", esize = ", .rs_num(max(1, v$edge_max_width * 0.6)), ",\n",
+        "  minimum = ", .rs_num(v$edge_threshold), ", curve = ", .rs_num(v$edge_curve), ", curveAll = ", .rs_lgl(abs(v$edge_curve) > 0),
+        ", edge.labels = ", .rs_lgl(v$show_edge_labels), ",\n",
+        "  posCol = ", .rs_q(v$pos_color), ", negCol = ", .rs_q(v$neg_color),
+        ", bg = ", .rs_q(if (isTRUE(v$bg_transparent)) "transparent" else v$bg_color),
+        ", border.color = ", .rs_q(v$node_border), ")\n\n")
+  }
 
   # ── centrality ─────────────────────────────────────────────────────────────
   if (has_net && !is.null(rv$centrality_df)) {
