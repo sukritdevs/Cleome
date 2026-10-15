@@ -1007,6 +1007,66 @@ dagServer <- function(id, rv) {
       }
 
       s <- res$summary
+      card(
+        class = "mt-3",
+        card_header(tags$b("Comparison to Undirected Network (Estimate)")),
+        card_body(
+          info_panel(
+            ns("dag_compare_info"),
+            plain = tagList(
+              tags$p(
+                "This table checks, for every pair of variables the DAG and the undirected network (Estimate) ",
+                "have in common, whether an edge exists between them in each structure. It does ", tags$b("not"),
+                " tell you whether either structure is more \"correct\" — a directed and an undirected network ",
+                "are estimated completely differently and are not expected to line up edge-for-edge even when ",
+                "both are done right."
+              ),
+              tags$p(
+                "\"Concordant\" means both structures agree an edge exists there (regardless of the DAG's ",
+                "direction, since the undirected network has no direction to compare against). \"DAG only\" or ",
+                "\"Undirected network only\" mean just one structure found an edge there — on their own, that's ",
+                "not evidence the other one missed something real."
+              )
+            ),
+            technical = tagList(
+              tags$p(
+                "Compares only the ", tags$code("dag_adj[i,j] == 1 || dag_adj[j,i] == 1"), " adjacency indicator ",
+                "against ", tags$code("abs(weight_matrix[i,j]) > threshold"), ", for every pair of variables ",
+                "present in both the DAG's node set and the undirected network's node set (the two pipelines ",
+                "can legitimately differ if a different variable preset was used for either). The concordance ",
+                "index is a Jaccard-style overlap: concordant edges divided by all edges present in ",
+                tags$em("either"), " structure (excluding pairs where neither structure has an edge, which would ",
+                "otherwise dominate a sparse network's score). This is a descriptive overlap statistic, not a ",
+                "hypothesis test — no p-value or significance claim is computed or implied."
+              )
+            ),
+            references = list(REFS$spirtes_glymour_scheines, REFS$ryan_causal_network),
+            title = NULL
+          ),
+          div(
+            class = "d-flex align-items-center gap-3 flex-wrap mb-3",
+            div(
+              style = "max-width:260px;",
+              numericInput(ns("dag_compare_threshold"), "Minimum |weight| to count as an undirected edge:",
+                           value = 0, min = 0, max = 1, step = 0.01)
+            ),
+            div(
+              class = "small text-muted",
+              tags$b(s$n_shared_nodes), " shared variables, ", tags$b(s$n_pairs), " pairs compared", tags$br(),
+              tags$b(s$n_concordant), " concordant, ",
+              tags$b(s$n_dag_only), " DAG only, ",
+              tags$b(s$n_undirected_only), " undirected-network only, ",
+              tags$b(s$n_neither), " neither", tags$br(),
+              "Concordance index: ", tags$b(if (is.na(s$concordance_index)) "n/a (no edges in either structure)"
+                                             else sprintf("%.2f", s$concordance_index))
+            )
+          ),
+          DTOutput(ns("dag_compare_table")),
+          div(class = "mt-2",
+              downloadButton(ns("dl_dag_compare_csv"), "Download comparison table (.csv)",
+                             class = "btn-sm btn-outline-secondary"))
+        )
+      )
     })
 
     output$dag_compare_table <- renderDT({
