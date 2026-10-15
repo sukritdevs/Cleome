@@ -74,6 +74,63 @@ predictabilityServer <- function(id, rv) {
             " Estimate a network in Estimate first.")
     })
 
+    output$pred_content <- renderUI({
+      req(rv$network_object)
+
+      stale <- !is.null(rv$r2_values) &&
+               !is.null(rv$predictability_est_id) &&
+               rv$predictability_est_id != (rv$estimation_id %||% 0L)
+
+      tagList(
+        if (stale) stale_banner("Predictability (R²) results") else NULL,
+        layout_sidebar(
+          sidebar = sidebar(
+            width = 260,
+            selectInput(ns("pred_type"), "R² display:",
+                        choices = c("Ladder plot"          = "bar",
+                                    "Overlay on network"    = "overlay")),
+            tags$b("Node ordering:"),
+            selectInput(ns("pred_sort_by"), "Sort by:",
+                        choices = c("R² value"               = "value",
+                                    "Alphabetical"            = "alpha",
+                                    "Original variable order" = "original"),
+                        selected = "value"),
+            radioButtons(ns("pred_sort_dir"), NULL,
+                         choices  = c("Highest at top ↑" = "asc",
+                                      "Lowest at top ↓"  = "desc"),
+                         selected = "asc", inline = TRUE),
+            tags$hr(),
+            sliderInput(ns("pred_point_size"), "Point size:", 0.5, 5, 2, 0.5),
+            sliderInput(ns("pred_line_width"), "Line width:", 0.2, 2.0, 0.7, 0.1),
+            sliderInput(ns("pred_text_size"),  "Text size:", 6, 18, 11, 1),
+            colourpicker::colourInput(ns("pred_line_colour"), "Line colour:", value = "#3B4C77"),
+            tags$hr(),
+            actionButton(ns("run_pred"), "Compute Predictability",
+                         class = "btn-primary w-100", icon = icon("play"))
+          ),
+          div(
+            uiOutput(ns("pred_summary")),
+            conditionalPanel(
+              condition = paste0("input['", ns("pred_type"), "'] == 'overlay'"),
+              div(class = "alert alert-info small p-2 mb-2",
+                  bsicons::bs_icon("info-circle"),
+                  " ", tags$b("Overlay on network:"),
+                  " R² values are stored and used in Visualise to size nodes
+                    proportionally (select ‘Size nodes by: Predictability R²’).
+                    High R² nodes are strongly predicted by their neighbours.")
+            ),
+            plotOutput(ns("pred_plot"), height = "600px"),
+            div(
+              class = "mt-2 d-flex gap-2",
+              figure_download_ui(ns, "dl_pred", label = NULL),
+              downloadButton(ns("dl_pred_csv"), "CSV", class = "btn-sm btn-outline-secondary")
+            ),
+            uiOutput(ns("pred_interpret"))
+          )
+        )
+      )
+    })
+
     pred_result <- reactiveVal(NULL)
 
     observeEvent(input$run_pred, {
@@ -233,6 +290,15 @@ predictabilityServer <- function(id, rv) {
       ))
     }, ignoreInit = TRUE)
 
+    register_figure_downloads(
+      output, "dl_pred", rv,
+      filename = function(ext) fig_filename(rv, "predictability", "Predictability_R2", ext),
+      draw     = function() { r2 <- pred_result(); req(r2); print(draw_pred_plot()) },
+      width    = 8,
+      height   = function() max(5, length(pred_result()) * 0.25 + 1.5),
+      label    = "Predictability figure"
+    )
+
     output$dl_pred_csv <- downloadHandler(
       filename = function() table_filename(rv, "predictability", "Predictability_R2", "csv"),
       content  = function(file) {
@@ -243,5 +309,4 @@ predictabilityServer <- function(id, rv) {
     )
   })
 }
-
 
