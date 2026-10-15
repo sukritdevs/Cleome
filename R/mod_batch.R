@@ -1170,6 +1170,106 @@ batchServer <- function(id, rv) {
       save_figure(path, draw, width = w, height = h, fmt = "png", dpi = export_dpi(rv))
       path
     }
-  }
-  )
+
+    output$dl_batch_zip <- downloadHandler(
+      filename = function() plain_filename("Batch_Networks_Results", "zip"),
+      content  = safe_download(function(file) {
+        nets <- rv$batch_networks
+        req(length(nets) > 0)
+        tmp_dir <- file.path(tempdir(), paste0("batch_", format(Sys.time(), "%H%M%S")))
+        dir.create(tmp_dir, showWarnings = FALSE)
+        files <- c()
+        for (pn in names(nets)) {
+          res  <- nets[[pn]]
+          safe <- slugify(pn)
+          files <- c(files, save_png(file.path(tmp_dir, paste0(safe, " - Network (", dl_date(), ").png")), 7, 7,
+                                     function() draw_batch_network(res$weight_matrix, unname(res$node_names), pn, net_settings())))
+          wm_df <- as.data.frame(round(res$weight_matrix, 4))
+          rownames(wm_df) <- colnames(wm_df) <- unname(res$node_names)
+          wm_path <- file.path(tmp_dir, paste0(safe, " - Weight Matrix (", dl_date(), ").csv"))
+          write.csv(wm_df, wm_path)
+          files <- c(files, wm_path)
+        }
+        cen_path <- file.path(tmp_dir, plain_filename(sprintf("Combined_Centrality_%s", input$batch_table_measure %||% "Strength"), "csv"))
+        write.csv(combined_table(), cen_path, row.names = FALSE)
+        files <- c(files, cen_path)
+        zip::zip(file, files = basename(files), root = tmp_dir)
+        unlink(tmp_dir, recursive = TRUE)
+      }, "Batch results")
+    )
+
+    output$dl_batch_full_zip <- downloadHandler(
+      filename = function() plain_filename("Batch_Additional_Analyses", "zip"),
+      content  = safe_download(function(file) {
+        full <- rv$batch_full_results
+        req(length(full) > 0)
+        tmp_dir <- file.path(tempdir(), paste0("batch_full_", format(Sys.time(), "%H%M%S")))
+        dir.create(tmp_dir, showWarnings = FALSE)
+        files <- c()
+        add_file <- function(p) files <<- c(files, p)
+
+        for (pn in names(full)) {
+          entry <- full[[pn]]; safe <- slugify(pn)
+          lbl <- results_nodes_for(pn); n_nodes <- length(lbl)
+          fpath <- function(what, ext) file.path(tmp_dir, paste0(safe, " - ", what, " (", dl_date(), ").", ext))
+          h_in <- function() max(5, n_nodes * 0.28 + 1.5)
+
+          if (!is.null(entry$centrality)) {
+            write.csv(entry$centrality, fpath("Centrality", "csv"), row.names = FALSE); add_file(fpath("Centrality", "csv"))
+            add_file(save_png(fpath("Centrality", "png"), 8, h_in(), function() print(centrality_plot_for(entry, pn))))
+          }
+          if (!is.null(entry$bridge)) {
+            br <- entry$bridge$bridge
+            bdf <- data.frame(Node = unname(lbl), Community = entry$bridge$labels[entry$bridge$membership], stringsAsFactors = FALSE)
+            for (slot in names(BRIDGE_SLOTS)) {
+              vals <- br[[BRIDGE_SLOTS[[slot]]]]
+              if (!is.null(vals) && length(vals) == nrow(bdf)) bdf[[slot]] <- as.numeric(vals)
+            }
+            write.csv(bdf, fpath("Bridge", "csv"), row.names = FALSE); add_file(fpath("Bridge", "csv"))
+            add_file(save_png(fpath("Bridge", "png"), 8, h_in(), function() print(bridge_plot_for(entry, pn))))
+          }
+          if (!is.null(entry$predictability)) {
+            write.csv(data.frame(Node = names(entry$predictability), R2 = round(entry$predictability, 4)),
+                      fpath("Predictability R2", "csv"), row.names = FALSE); add_file(fpath("Predictability R2", "csv"))
+            add_file(save_png(fpath("Predictability R2", "png"), 8, h_in(), function() print(pred_plot_for(entry))))
+          }
+          if (!is.null(entry$stability)) {
+            cs <- entry$stability$cs
+            writeLines(c(paste("Preset:", pn),
+                         paste("CS-coefficients:", if (!is.null(cs) && length(cs) > 0) paste(sprintf("%s = %.3f", names(cs), unlist(cs)), collapse = "; ") else "not available"),
+                         "(0.25 minimum, 0.50 good; Epskamp, Borsboom & Fried, 2018)"), fpath("Stability Summary", "txt"))
+            add_file(fpath("Stability Summary", "txt"))
+            if (!is.null(entry$stability$accuracy))
+              add_file(save_png(fpath("Edge Accuracy", "png"), 7, 8, function() draw_ci_plot(entry$stability$accuracy, text_size = 9)))
+          }
+          if (!is.null(entry$dag)) {
+            el <- build_dag_edge_list(entry$dag$adj, lbl, entry$dag$arc_str, entry$dag$boot)
+            write.csv(el, fpath("DAG edge list", "csv"), row.names = FALSE); add_file(fpath("DAG edge list", "csv"))
+            add_file(save_png(fpath("DAG", "png"), 8, max(6, n_nodes * 0.4 + 2), function() dag_plot_for(entry, pn)))
+          }
+          if (!is.null(entry$nct)) {
+            res <- entry$nct; meta <- entry$nct_meta
+            write.csv(nct_summary_table(res), fpath("NCT summary", "csv"), row.names = FALSE); add_file(fpath("NCT summary", "csv"))
+            if (isTRUE(meta$tested_edges) && !is.null(nct_edge_table(res, lbl))) {
+              write.csv(nct_edge_table(res, lbl), fpath("NCT edges", "csv"), row.names = FALSE); add_file(fpath("NCT edges", "csv"))
+            }
+            if (isTRUE(meta$tested_cent) && !is.null(nct_centrality_table(res, lbl))) {
+              write.csv(nct_centrality_table(res, lbl), fpath("NCT centrality", "csv"), row.names = FALSE); add_file(fpath("NCT centrality", "csv"))
+            }
+            add_file(save_png(fpath("NCT permutations", "png"), 9, 4, function() plot_nct_permutations(res)))
+            add_file(save_png(fpath("NCT networks", "png"), 11, 5.5, function() plot_nct_networks(res, lbl, c(meta$label1, meta$label2), net_settings())))
+          } else if (!is.null(entry$nct_error)) {
+            writeLines(c(paste("Preset:", pn), paste("NCT skipped:", entry$nct_error)), fpath("NCT", "txt")); add_file(fpath("NCT", "txt"))
+          }
+        }
+        if (length(files) == 0) {
+          ph <- file.path(tmp_dir, "No Results.txt")
+          writeLines("No additional results were available to export.", ph); files <- ph
+        }
+        zip::zip(file, files = basename(files), root = tmp_dir)
+        unlink(tmp_dir, recursive = TRUE)
+      }, "Batch additional analyses")
+    )
+
+  })
 }

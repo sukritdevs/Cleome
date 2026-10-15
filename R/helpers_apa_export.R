@@ -820,6 +820,22 @@ build_apa_report_docx <- function(rv) {
 
     # ── Section 3 — Other Results (most to least important) ─────────────
     other_keys <- all_keys[tiers == 3]
+    if (length(other_keys) > 0) {
+      doc <- .apa_heading2(doc, "Other Results")
+      doc <- .apa_par(doc, paste(
+        "Additional results with no standard main-text/supplementary placement in the reporting-standards",
+        "literature for a single symptom-network analysis, ordered from most to least commonly reported",
+        "in practice. Include in the manuscript only if directly relevant to your specific research",
+        "question; each item below notes why it's placed here."
+      ))
+      for (key in c("edge_difference", "dag_bic", "dag_direction", "dag")) {
+        if (!(key %in% other_keys)) next
+        precedent_note <- result_importance_for(key, importance_overrides)$no_precedent_note
+        if (!is.null(precedent_note)) doc <- .apa_note_par(doc, precedent_note)
+        render_main_text_or_fallback(key, importance_overrides, always_render_detail = TRUE)
+      }
+      doc <- .apa_spacer(doc)
+    }
 
     if (any_figure) unlink(tmp_dir, recursive = TRUE)
   }
@@ -836,4 +852,3 @@ build_apa_report_docx <- function(rv) {
 
   doc
 }
-
