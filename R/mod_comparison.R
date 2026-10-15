@@ -1,3 +1,5 @@
+#' @include mod_predictability.R
+NULL
 
 # Module 10 — Network Comparison
 # Supports: within-dataset group split (2 groups) · multi-group (N groups) ·
@@ -67,6 +69,22 @@ comparisonServer <- function(id, rv) {
   moduleServer(id, function(input, output, session) {
     ns <- session$ns
 
+    # ── Reactive state ────────────────────────────────────────────────────────
+    net_matrix_A       <- reactiveVal(NULL)
+    net_matrix_B       <- reactiveVal(NULL)
+    raw_data_A         <- reactiveVal(NULL)
+    raw_data_B         <- reactiveVal(NULL)
+    label_A            <- reactiveVal("Network A")
+    label_B            <- reactiveVal("Network B")
+    nct_res            <- reactiveVal(NULL)
+    adj_cor_res        <- reactiveVal(NULL)
+    bridge_compare_res <- reactiveVal(NULL)
+    centrality_compare_res <- reactiveVal(NULL)
+    bridge_compare_error      <- reactiveVal(NULL)
+    centrality_compare_error <- reactiveVal(NULL)
+    custom_perm_res    <- reactiveVal(NULL)
+    networks_ready     <- reactiveVal(FALSE)
+
     # output$method_checkboxes below is a single renderUI whose deps include
     # input$comp_type and rv$community_membership — EVERY checkbox inside it
     # (including "Bridge centrality comparison…") gets torn down and rebuilt
@@ -84,6 +102,21 @@ comparisonServer <- function(id, rv) {
       do_nct = TRUE, do_visual = TRUE, do_centrality = TRUE, do_bridge = FALSE,
       do_bridge_compare = FALSE, do_centrality_compare = FALSE
     )
+    observeEvent(input$do_nct,               { method_checkbox_state$do_nct               <- input$do_nct })
+    observeEvent(input$do_visual,             { method_checkbox_state$do_visual             <- input$do_visual })
+    observeEvent(input$do_centrality,         { method_checkbox_state$do_centrality         <- input$do_centrality })
+    observeEvent(input$do_bridge,             { method_checkbox_state$do_bridge             <- input$do_bridge })
+    observeEvent(input$do_bridge_compare,     { method_checkbox_state$do_bridge_compare     <- input$do_bridge_compare })
+    observeEvent(input$do_centrality_compare, { method_checkbox_state$do_centrality_compare <- input$do_centrality_compare })
+
+    # Multi-group state
+    net_matrices_multi <- reactiveVal(list())
+    raw_data_multi     <- reactiveVal(list())
+    group_labels_multi <- reactiveVal(character())
+    multi_nct_res       <- reactiveVal(NULL)
+    multi_nct_error     <- reactiveVal(NULL)
+    multi_nct_running   <- reactiveVal(FALSE)
+    multi_nct_start_time <- reactiveVal(NULL)
 
     # ── Gate ──────────────────────────────────────────────────────────────────
     output$gate_msg <- renderUI({
@@ -862,6 +895,196 @@ comparisonServer <- function(id, rv) {
             }
           }
 
+          # ── Bridge centrality comparison (2-group only) ─────────────────────
+          if (isTRUE(input$do_bridge_compare) && type %in% c("within", "random", "cross") &&
+              requireNamespace("networktools", quietly = TRUE)) {
+
+            comm <- map_communities_to_nodes(colnames(net_matrix_A()))
+
+            if (is.null(comm)) {
+              msg <- "Bridge comparison skipped — Communities community membership doesn't align with this comparison's variables. Re-run Communities on the full variable set first."
+              showNotification(msg, type = "warning", duration = 10)
+              # Persisted (not just a transient toast) so the results panel
+              # below shows this SPECIFIC reason instead of the generic
+              # "Bridge comparison was not run. Enable it in the Methods
+              # panel..." message, which was misleading here — the checkbox
+              # genuinely was enabled; a real Step 7 variable-alignment
+              # mismatch is why nothing ran. Wrapped the same way
+              # diagnose_group_comparison_failure() below wraps its own
+              # message, since output$bridge_compare_ui renders this value
+              # directly as UI (renderUI), not as plain text.
+              bridge_compare_error(div(class = "alert alert-warning mt-2", style = "font-size:0.85rem;", msg))
+            } else {
+              nboot <- input$bc_nboot %||% 250
+              nperm <- input$bc_nperm %||% 500
+              nc    <- rv$n_cores %||% 1L
+
+              clean_bc <- function(df) { df <- df[complete.cases(df), , drop = FALSE]; df[apply(df, 1, function(r) all(is.finite(r))), , drop = FALSE] }
+              dA <- clean_bc(raw_data_A()); dB <- clean_bc(raw_data_B())
+
+              if (nrow(dA) < 20 || nrow(dB) < 20) {
+                msg <- sprintf(
+                  "Bridge comparison skipped — need ≥ 20 complete cases per group (got %d in %s, %d in %s).",
+                  nrow(dA), label_A(), nrow(dB), label_B()
+                )
+                showNotification(msg, type = "error", duration = NULL)
+                bridge_compare_error(div(class = "alert alert-danger mt-2", style = "font-size:0.85rem;", msg))  # same reasoning as the comm==NULL branch above
+              } else {
+                incProgress(0.85, "Bootstrapping bridge centrality (group A)…")
+                bootA <- bridge_boot_group(dA, comm, gamma, nboot, nc)
+                incProgress(0.05, "Bootstrapping bridge centrality (group B)…")
+                bootB <- bridge_boot_group(dB, comm, gamma, nboot, nc)
+
+                if (is.null(bootA) || is.null(bootB)) {
+                  showNotification("Bridge comparison failed — could not estimate bridge centrality for one or both groups. See the details panel below for likely reasons.", type = "error", duration = NULL)
+                  bridge_compare_error(diagnose_group_comparison_failure(dA, dB, label_A(), label_B(), bootA, bootB))
+                } else {
+                  bridge_compare_error(NULL)
+                  incProgress(0.05, sprintf("Permutation test (%d shuffles)…", nperm))
+                  perm <- bridge_permutation_test(dA, dB, comm, gamma, nperm, nc)
+
+                  nodes    <- rownames(bootA$point)
+                  measures <- colnames(bootA$point)
+                  obs_diff <- bootA$point - bootB$point   # nodes x measures
+
+                  if (!is.null(perm) && perm$n_ok >= 20) {
+                    p_raw <- matrix(NA_real_, length(nodes), length(measures), dimnames = list(nodes, measures))
+                    for (mi in seq_along(measures)) {
+                      for (j in seq_along(nodes)) {
+                        null_j <- perm$diffs[j, mi, ]
+                        p_raw[j, mi] <- (1 + sum(abs(null_j) >= abs(obs_diff[j, mi]), na.rm = TRUE)) / (sum(!is.na(null_j)) + 1)
+                      }
+                    }
+                    p_holm <- apply(p_raw, 2, p.adjust, method = "holm")
+                    dimnames(p_holm) <- dimnames(p_raw)
+                  } else {
+                    p_raw  <- matrix(NA_real_, length(nodes), length(measures), dimnames = list(nodes, measures))
+                    p_holm <- p_raw
+                    showNotification("Permutation test failed for most shuffles — group-difference p-values unavailable (bootstrap CIs above are still valid).", type = "warning", duration = 10)
+                  }
+
+                  bridge_compare_res(list(
+                    measures = measures, nodes = nodes,
+                    labels   = get_net_labels(nodes),
+                    A = bootA, B = bootB, diff = obs_diff,
+                    p_raw = p_raw, p_holm = p_holm,
+                    n_perm_ok = if (!is.null(perm)) perm$n_ok else 0L, n_perm = nperm,
+                    labA = label_A(), labB = label_B()
+                  ))
+                }
+              }
+            }
+          }
+
+          # ── Standard centrality comparison (2-group only) ────────────────────
+          # Uses the same generalized bootstrap + permutation machinery as the
+          # bridge comparison above (centrality_boot_group() / centrality_
+          # permutation_test()), applied to Strength / Expected Influence /
+          # Betweenness / Closeness instead of bridge measures. Does not
+          # require networktools or a Step 7 community partition.
+          if (isTRUE(input$do_centrality_compare) && type %in% c("within", "random", "cross")) {
+
+            nboot <- input$cc_nboot %||% 250
+            nperm <- input$cc_nperm %||% 500
+            nc    <- rv$n_cores %||% 1L
+
+            clean_cc <- function(df) { df <- df[complete.cases(df), , drop = FALSE]; df[apply(df, 1, function(r) all(is.finite(r))), , drop = FALSE] }
+            dA <- clean_cc(raw_data_A()); dB <- clean_cc(raw_data_B())
+
+            if (nrow(dA) < 20 || nrow(dB) < 20) {
+              showNotification("Centrality comparison skipped — need ≥ 20 complete cases per group.", type = "error", duration = NULL)
+            } else {
+              measure_fn_std <- function(mat) {
+                vals <- sapply(STANDARD_CENTRALITY_MEASURES, function(m) compute_centrality(mat, m))
+                if (!is.matrix(vals)) vals <- matrix(vals, nrow = 1)
+                dimnames(vals) <- list(colnames(mat), names(STANDARD_CENTRALITY_MEASURES))
+                vals
+              }
+
+              incProgress(0.85, "Bootstrapping standard centrality (group A)…")
+              bootA <- centrality_boot_group(dA, measure_fn_std, names(STANDARD_CENTRALITY_MEASURES), gamma, nboot, nc)
+              incProgress(0.05, "Bootstrapping standard centrality (group B)…")
+              bootB <- centrality_boot_group(dB, measure_fn_std, names(STANDARD_CENTRALITY_MEASURES), gamma, nboot, nc)
+
+              if (is.null(bootA) || is.null(bootB)) {
+                showNotification("Centrality comparison failed — could not estimate centrality for one or both groups. See the details panel below for likely reasons.", type = "error", duration = NULL)
+                centrality_compare_error(diagnose_group_comparison_failure(dA, dB, label_A(), label_B(), bootA, bootB))
+              } else {
+                centrality_compare_error(NULL)
+                incProgress(0.05, sprintf("Permutation test (%d shuffles)…", nperm))
+                perm <- centrality_permutation_test(dA, dB, measure_fn_std, names(STANDARD_CENTRALITY_MEASURES), gamma, nperm, nc)
+
+                nodes    <- rownames(bootA$point)
+                measures <- colnames(bootA$point)
+                obs_diff <- bootA$point - bootB$point   # nodes x measures
+
+                if (!is.null(perm) && perm$n_ok >= 20) {
+                  p_raw <- matrix(NA_real_, length(nodes), length(measures), dimnames = list(nodes, measures))
+                  for (mi in seq_along(measures)) {
+                    for (j in seq_along(nodes)) {
+                      null_j <- perm$diffs[j, mi, ]
+                      p_raw[j, mi] <- (1 + sum(abs(null_j) >= abs(obs_diff[j, mi]), na.rm = TRUE)) / (sum(!is.na(null_j)) + 1)
+                    }
+                  }
+                  p_holm <- apply(p_raw, 2, p.adjust, method = "holm")
+                  dimnames(p_holm) <- dimnames(p_raw)
+                } else {
+                  p_raw  <- matrix(NA_real_, length(nodes), length(measures), dimnames = list(nodes, measures))
+                  p_holm <- p_raw
+                  showNotification("Permutation test failed for most shuffles — centrality group-difference p-values unavailable (bootstrap CIs above are still valid).", type = "warning", duration = 10)
+                }
+
+                centrality_compare_res(list(
+                  measures = measures, nodes = nodes,
+                  labels   = get_net_labels(nodes),
+                  A = bootA, B = bootB, diff = obs_diff,
+                  p_raw = p_raw, p_holm = p_holm,
+                  n_perm_ok = if (!is.null(perm)) perm$n_ok else 0L, n_perm = nperm,
+                  labA = label_A(), labB = label_B()
+                ))
+
+                log_decision(
+                  rv, step = "Network Comparison", decision = "Standard centrality difference test",
+                  choice = sprintf("Bootstrap (%d resamples/group) + permutation test (%d shuffles) on Strength/Expected Influence/Betweenness/Closeness between %s and %s, Holm-corrected across %d nodes.",
+                                    nboot, nperm, label_A(), label_B(), length(nodes)),
+                  rationale = "Generalizes the bridge-centrality bootstrap + permutation-test machinery to standard centrality measures, giving a formal group-difference test beyond NCT's own global-strength/structure/edge tests.",
+                  citation_keys = c("bringmann_centrality", "holm_correction")
+                )
+              }
+            }
+          }
+
+          networks_ready(TRUE)
+          incProgress(1, "Done")
+          n_nets <- if (type == "multigroup") length(net_matrices_multi()) else 2
+          showNotification(sprintf("Comparison complete — %d network(s) estimated.", n_nets), type = "message")
+
+        }, error = function(e) {
+          showNotification(paste("Comparison error:", e$message), type = "error", duration = NULL)
+        })
+      })
+    })
+
+    # ── Plot settings helper (shared card) ───────────────────────────────────
+    network_settings_card <- function() {
+      session$onFlushed(function() {
+        vals <- isolate(rv$comparison_display_settings)$net
+        if (!is.null(vals)) net_update_inputs(session, net_spec(vals, "network"))
+      }, once = TRUE)
+      card(
+        class = "mb-3 border-0 bg-light",
+        card_body(
+          class = "p-2",
+          tags$b("Figure style", class = "small d-block mb-2"),
+          div(class = "small text-muted mb-2",
+              "Every control applies to each panel. The exported canvas is (panels across \u00d7 width) by ",
+              "(panels down \u00d7 height) using the Width/Height under \u201cCanvas\u201d, at the resolution ",
+              "chosen in the top bar."),
+          net_controls_ui(ns, "network")
+        )
+      )
+    }
+
     centrality_settings_card <- function() {
       card(
         class = "mb-3 border-0 bg-light",
@@ -891,6 +1114,11 @@ comparisonServer <- function(id, rv) {
       is_multi <- isolate(input$comp_type) == "multigroup"
 
       tagList(navset_card_tab(
+
+        # ── Summary ───────────────────────────────────────────────────────────
+        nav_panel("Summary", icon = bsicons::bs_icon("bar-chart"),
+          div(class = "p-3", uiOutput(ns("summary_stats")))
+        ),
 
         # ── NCT (2-group only) ────────────────────────────────────────────────
         if (!is_multi)
@@ -1029,6 +1257,7 @@ comparisonServer <- function(id, rv) {
                      selected = isolate(input$highlight_nodes), multiple = TRUE,
                      options = list(placeholder = "None selected"))
     })
+    net_controls_server(input, session, "network")
 
     # Mirrors every Plot settings control on this tab into rv so a saved
     # project/autosave can restore them.
@@ -1044,6 +1273,29 @@ comparisonServer <- function(id, rv) {
       )
     })
 
+    observeEvent(rv$ui_restore_token, {
+      vals <- rv$comparison_display_settings
+      req(vals)
+      if (!is.null(vals$net)) net_update_inputs(session, net_spec(vals$net, "network"))
+      restore_ui_state(session, ns, list(
+        same_scale = vals$same_scale, fixed_layout = vals$fixed_layout,
+        cent_col_a = vals$cent_col_a, cent_col_b = vals$cent_col_b,
+        cent_font = vals$cent_font, cent_export_w = vals$cent_export_w
+      ), list(
+        same_scale = "checkbox", fixed_layout = "checkbox",
+        cent_col_a = "colour", cent_col_b = "colour",
+        cent_font = "slider", cent_export_w = "numeric"
+      ))
+    }, ignoreInit = TRUE)
+
+    output$multi_network_plot <- renderPlot({ req(networks_ready()); draw_multi_networks() }, res = 110)
+
+    output$side_by_side_plot <- renderPlot({ req(networks_ready()); draw_side_by_side() }, res = 110)
+
+    # ── NCT results ───────────────────────────────────────────────────────────
+    output$nct_results_ui <- renderUI({
+      res <- nct_res()
+
       # Adjacency-matrix correlation is independent of NCT (it only needs the
       # two estimated networks), so it's shown here even if NCT itself wasn't
       # run — this box is built once and reused in both the "NCT not run" and
@@ -1056,6 +1308,75 @@ comparisonServer <- function(id, rv) {
             tags$span(class = "text-muted ms-1",
                       sprintf("— Pearson correlation of the %d raw edge weights (lower triangle) between the two networks, a direct network-replicability check. Complements, but is not a substitute for, the invariance tests below.", adj$n_edges))
         ) else NULL
+
+      tagList(
+        adj_box,
+        div(class = "alert alert-light border mb-3", style = "font-size:0.85rem;",
+            tags$b("How to read: "), "Each row tests a different aspect of network invariance. ",
+            "Significant p-value (< .05) = observed difference is larger than expected by chance under permutation. ",
+            "Holm correction applied to edge-specific tests. ",
+            tags$a("van Borkulo et al. (2022)", href = REFS$van_borkulo_nct[2], target = "_blank"), "."),
+        layout_columns(col_widths = c(4, 4, 4),
+          nct_box("Global Strength", res$glstrinv.real, res$glstrinv.pval,
+                  "Difference in the sum of absolute edge weights between the two networks."),
+          nct_box("Network Structure", res$nwinv.real, res$nwinv.pval,
+                  "Omnibus test of whether the overall edge-weight pattern differs between networks."),
+          value_box(title = "Permutations", value = format(length(res$glstrinv.perm), big.mark = ","),
+                    showcase = bsicons::bs_icon("shuffle"), theme = "secondary")
+        ),
+
+        # ── Plain-language interpretation of the observed results ──────────────
+        div(class = "mb-3", nct_interpretation_panel(res, label_A(), label_B())),
+
+        if (!is.null(res$einv.pvals))
+          card(class = "mt-3",
+            card_header(div(class = "d-flex align-items-center justify-content-between",
+                            tags$b("Edge-specific differences (Holm-corrected)"),
+                            downloadButton(ns("dl_nct_csv"), "Download CSV",
+                                           class = "btn-sm btn-outline-secondary"))),
+            card_body(class = "p-0", DTOutput(ns("nct_edge_table")))),
+
+        # ── Static interpretation guidance / common pitfalls ───────────────────
+        accordion(
+          class = "mt-3",
+          open = FALSE,
+          accordion_panel(
+            "How to interpret these results", icon = bsicons::bs_icon("question-circle"),
+            tags$ul(class = "small mb-2",
+              tags$li(tags$b("Global Strength Invariance"), " — tests only whether ",
+                      tags$em("total"), " connectivity (sum of |edge weights|) differs. Two networks can have ",
+                      "identical global strength while having a completely different pattern of connections — ",
+                      "always read this alongside Network Structure, not instead of it."),
+              tags$li(tags$b("Network Structure Invariance"), " — an omnibus test on the maximum absolute ",
+                      "edge-weight difference. A significant result tells you the networks differ ",
+                      tags$em("somewhere"), ", but not ", tags$em("where"), " — that's what the edge-specific ",
+                      "table is for."),
+              tags$li(tags$b("Edge-specific tests"), " — each edge is tested individually and Holm-corrected ",
+                      "for the number of edges tested. With sparse networks, many edges may be near-zero in ",
+                      "both groups and produce large, uninformative p-values — focus on edges flagged ",
+                      tags$code("Yes *"), "."),
+              tags$li(tags$b("Non-significant ≠ \"networks are the same.\" "), "NCT (like all permutation/null-",
+                      "hypothesis tests) cannot confirm the null — a non-significant p-value means the data ",
+                      "don't provide strong evidence of a difference, which is not the same as proving invariance, ",
+                      "especially at small/unequal sample sizes."),
+              tags$li(tags$b("p-values are not effect sizes."), " The magnitude of ",
+                      tags$code("Diff_obs"), " (or the Global Strength statistic) tells you ",
+                      tags$em("how much"), " the networks differ; the p-value only tells you whether that ",
+                      "difference exceeds what permutation would produce by chance. A tiny, trivial difference ",
+                      "can be \"significant\" with a large enough sample."),
+              tags$li(tags$b("Sample size asymmetry inflates false negatives/positives."), " Very unequal group ",
+                      "sizes reduce power to detect real differences and can also destabilise the permutation ",
+                      "null distribution — check the group-size indicators in the Design panel before trusting ",
+                      "a null result.")
+            ),
+            div(class = "alert alert-warning small mb-0",
+                bsicons::bs_icon("exclamation-triangle-fill"), " ",
+                "NCT assumes the two networks were estimated from comparable samples on the same measured ",
+                "variables. It cannot tell you whether an observed difference is clinically meaningful, only ",
+                "whether it's statistically distinguishable from sampling noise under permutation.")
+          )
+        )
+      )
     })
 
     # NCT()'s einv.pvals is a data.frame with columns Var1, Var2, "p-value",
@@ -1126,6 +1447,59 @@ comparisonServer <- function(id, rv) {
       }, error = function(e) NULL)
     }, ignoreNULL = TRUE)
 
+    # ── Centrality comparison ─────────────────────────────────────────────────
+    output$centrality_header <- renderUI({
+      is_multi <- isolate(input$comp_type) == "multigroup"
+      if (is_multi) {
+        mats    <- net_matrices_multi()
+        labels  <- group_labels_multi()
+        measure <- input$cent_measure %||% "strength"
+        measure_lbl <- switch(measure, strength = "strength", ei = "expected influence",
+                               betweenness = "betweenness", closeness = "closeness", "centrality")
+        if (length(labels) >= 2) {
+          pairs <- combn(labels, 2, simplify = FALSE)
+          rho_lines <- lapply(pairs, function(pr) {
+            cA <- compute_centrality(mats[[pr[1]]], measure)
+            cB <- compute_centrality(mats[[pr[2]]], measure)
+            rho <- round(cor(rank(cA), rank(cB), method = "spearman"), 3)
+            div(class = "small",
+                tags$b(sprintf("%s vs %s: ", pr[1], pr[2])),
+                tags$span(class = if (abs(rho) >= 0.70) "text-success fw-bold" else if (abs(rho) >= 0.40) "text-warning fw-bold" else "text-danger fw-bold",
+                          sprintf("ρ = %s", rho)),
+                tags$span(class = "text-muted ms-1",
+                          if (abs(rho) >= 0.70) "(consistent)" else if (abs(rho) >= 0.40) "(moderate)" else "(divergent)"))
+          })
+          div(class = "alert alert-light border mb-2", style = "font-size:0.85rem;",
+              tags$b(sprintf("Spearman rank correlations of %s:", measure_lbl)),
+              div(class = "mt-1", rho_lines))
+        }
+      } else {
+        req(net_matrix_A(), net_matrix_B())
+        measure <- input$cent_measure %||% "strength"
+        measure_lbl <- switch(measure, strength = "strength centrality", ei = "expected influence",
+                               betweenness = "betweenness centrality", closeness = "closeness centrality", "centrality")
+        same_vars <- identical(colnames(net_matrix_A()), colnames(net_matrix_B()))
+        if (same_vars) {
+          cent_A <- compute_centrality(net_matrix_A(), measure)
+          cent_B <- compute_centrality(net_matrix_B(), measure)
+          rho    <- round(cor(rank(cent_A), rank(cent_B), method = "spearman"), 3)
+          div(class = "alert alert-light border mb-2", style = "font-size:0.85rem;",
+              tags$b(sprintf("Spearman rank correlation of %s: ", measure_lbl)),
+              tags$span(class = if (abs(rho) >= 0.70) "text-success fw-bold" else if (abs(rho) >= 0.40) "text-warning fw-bold" else "text-danger fw-bold",
+                        sprintf("ρ = %s", rho)),
+              tags$span(class = "ms-2 text-muted",
+                        if (abs(rho) >= 0.70) "(consistent rankings)" else if (abs(rho) >= 0.40) "(moderate agreement)" else "(divergent rankings)"),
+              tags$br(),
+              tags$small(class = "text-muted",
+                         "Run bootstrap stability (Stability) before drawing conclusions. See ",
+                         tags$a("Bringmann et al. (2019)", href = REFS$bringmann_centrality[2], target = "_blank"), "."))
+        } else {
+          div(class = "text-muted small mb-2", bsicons::bs_icon("info-circle"),
+              " Variable sets differ — showing separate centrality plots for qualitative inspection only.")
+        }
+      }
+    })
+
     draw_centrality_plot <- function() {
       is_multi <- isolate(input$comp_type) == "multigroup"
       measure  <- input$cent_measure %||% "strength"
@@ -1134,6 +1508,143 @@ comparisonServer <- function(id, rv) {
       base_sz  <- input$cent_font %||% 12
 
       if (is_multi) {
+        mats   <- net_matrices_multi()
+        labels <- group_labels_multi()
+        rows   <- do.call(rbind, lapply(seq_along(labels), function(i) {
+          nm    <- labels[i]
+          cents <- compute_centrality(mats[[nm]], measure)
+          data.frame(Node = names(cents), Value = as.numeric(cents), Group = nm, stringsAsFactors = FALSE)
+        }))
+        palette <- multi_group_palette[seq_along(labels)]
+        names(palette) <- labels
+        if (length(labels) >= 1) palette[labels[1]] <- input$cent_col_a %||% palette[labels[1]]
+        if (length(labels) >= 2) palette[labels[2]] <- input$cent_col_b %||% palette[labels[2]]
+
+        ggplot(rows, aes(x = reorder(Node, Value), y = Value, fill = Group)) +
+          geom_col(position = "dodge", alpha = 0.85, width = 0.7) +
+          scale_fill_manual(values = palette) +
+          coord_flip() +
+          labs(x = NULL, y = y_label, title = paste0("Centrality — ", y_label), fill = NULL) +
+          theme_minimal(base_size = base_sz) +
+          theme(legend.position = "top", panel.grid.minor = element_blank())
+
+      } else {
+        req(net_matrix_A(), net_matrix_B())
+        nA <- net_matrix_A(); nB <- net_matrix_B()
+        same_vars <- identical(colnames(nA), colnames(nB))
+        col_a <- input$cent_col_a %||% "#2980b9"
+        col_b <- input$cent_col_b %||% "#e74c3c"
+        cent_A <- compute_centrality(nA, measure)
+        cent_B <- compute_centrality(nB, measure)
+        if (same_vars) {
+          # ── Dumbbell/slope comparison, matching the manuscript's Figure 7
+          # ("Expected Influence Comparison, Clinical vs. Non-Clinical") —
+          # circle/triangle points per group connected by a line per node,
+          # faceted by community (if Step 7 community membership is
+          # available), with a dashed reference line at zero. Standardized
+          # (z-score) values are an optional supplementary companion
+          # (input$cent_standardized), matching the manuscript's S2-style
+          # relationship between a raw main-text figure and its z-scored
+          # supplementary counterpart.
+          nodes    <- colnames(nA)
+          std_mode <- isTRUE(input$cent_standardized)
+          valA <- if (std_mode) as.numeric(scale(cent_A)) else cent_A
+          valB <- if (std_mode) as.numeric(scale(cent_B)) else cent_B
+
+          comm_idx    <- map_communities_to_nodes(nodes)
+          comm_labels <- rv$community_labels
+          facet_lbl   <- if (!is.null(comm_idx) && !is.null(comm_labels)) {
+            ifelse(comm_idx >= 1 & comm_idx <= length(comm_labels), comm_labels[comm_idx], "Ungrouped")
+          } else rep("All nodes", length(nodes))
+
+          ord_key <- (valA + valB) / 2
+          node_lbls <- get_net_labels(nodes)
+
+          df <- data.frame(
+            Node = node_lbls, Community = facet_lbl,
+            A = valA, B = valB, order_key = ord_key,
+            stringsAsFactors = FALSE
+          )
+          # Order nodes within each community facet by their combined value,
+          # matching the manuscript figures' within-community ordering.
+          df <- df[order(df$Community, df$order_key), ]
+          df$Node <- factor(df$Node, levels = unique(df$Node))
+
+          df_long <- data.frame(
+            Node      = rep(df$Node, 2),
+            Community = rep(df$Community, 2),
+            Group     = rep(c(label_A(), label_B()), each = nrow(df)),
+            Value     = c(df$A, df$B)
+          )
+          seg_df <- data.frame(Node = df$Node, Community = df$Community, x = df$A, xend = df$B)
+
+          x_lab <- if (std_mode) paste0(y_label, " (standardized, z-score)") else y_label
+          title_lab <- if (std_mode)
+            paste0(y_label, " Comparison (Standardized) — Supplementary companion")
+          else
+            paste0(y_label, " Comparison, ", label_A(), " vs. ", label_B())
+
+          p <- ggplot() +
+            geom_vline(xintercept = 0, linetype = "dashed", colour = "grey60") +
+            geom_segment(data = seg_df, aes(x = x, xend = xend, y = Node, yend = Node),
+                         colour = "grey70", linewidth = 0.6) +
+            geom_point(data = df_long, aes(x = Value, y = Node, colour = Group, shape = Group), size = 2.6) +
+            scale_colour_manual(values = setNames(c(col_a, col_b), c(label_A(), label_B()))) +
+            scale_shape_manual(values = setNames(c(16, 17), c(label_A(), label_B()))) +
+            labs(x = x_lab, y = NULL, colour = "Group", shape = "Group", title = title_lab) +
+            theme_minimal(base_size = base_sz) +
+            theme(legend.position = "top", panel.grid.minor = element_blank())
+
+          if (length(unique(df$Community)) > 1)
+            p <- p + facet_grid(rows = vars(Community), scales = "free_y", space = "free_y")
+          p
+        } else {
+          pA <- ggplot(data.frame(Node = names(cent_A), Value = cent_A), aes(x = reorder(Node, Value), y = Value)) +
+            geom_col(fill = col_a, alpha = 0.85) + coord_flip() +
+            labs(x = NULL, y = y_label, title = label_A()) + theme_minimal(base_size = base_sz)
+          pB <- ggplot(data.frame(Node = names(cent_B), Value = cent_B), aes(x = reorder(Node, Value), y = Value)) +
+            geom_col(fill = col_b, alpha = 0.85) + coord_flip() +
+            labs(x = NULL, y = y_label, title = label_B()) + theme_minimal(base_size = base_sz)
+          patchwork::wrap_plots(pA, pB, ncol = 2)
+        }
+      }
+    }
+
+    output$centrality_comparison_plot <- renderPlot({ req(networks_ready()); draw_centrality_plot() })
+
+    # ── Multi-group bridge tab ────────────────────────────────────────────────
+    output$multi_bridge_ui <- renderUI({
+      if (is.null(rv$community_membership)) {
+        return(div(class = "alert alert-warning",
+                   bsicons::bs_icon("exclamation-triangle"),
+                   " Community detection (Communities) must be run first — bridge centrality requires community membership assignments.",
+                   tags$br(),
+                   tags$small(class = "text-muted mt-1 d-block",
+                              "Run Communities, then return here and click Run Comparison again.")))
+      }
+      mats   <- net_matrices_multi()
+      labels <- group_labels_multi()
+      if (length(mats) == 0) return(div(class = "text-muted p-3", "Run the multi-group comparison first."))
+
+      if (!requireNamespace("networktools", quietly = TRUE)) {
+        return(div(class = "alert alert-warning",
+                   "Install the ", tags$code("networktools"), " package to compute bridge centrality."))
+      }
+
+      tagList(
+        div(class = "alert alert-light border mb-3 small",
+            tags$b("Bridge centrality "), "measures how strongly each node connects to nodes outside its community. ",
+            "Values are computed per group using the community structure from Communities. ",
+            "Comparisons should be made cautiously — community membership may differ across groups in practice. ",
+            tags$a("Jones, Ma & McNally (2021)", href = REFS$jones_bridge[2], target = "_blank"), "."),
+        selectInput(ns("bridge_measure"), "Bridge measure:",
+                    choices = BRIDGE_MEASURES,
+                    selected = "Bridge Strength"),
+        plotOutput(ns("multi_bridge_plot"), height = "400px"),
+        div(class = "mt-2",
+            figure_download_ui(ns, "dl_bridge"))
+      )
+    })
 
     draw_multi_bridge <- function() {
       req(rv$community_membership)
@@ -1173,6 +1684,14 @@ comparisonServer <- function(id, rv) {
         theme_minimal(base_size = input$cent_font %||% 12) +
         theme(legend.position = "top", panel.grid.minor = element_blank())
     }
+
+    register_figure_downloads(
+      output, "dl_bridge", rv,
+      filename = function(ext) plain_filename(paste0("Multi_Group_Bridge_Comparison_", slugify(input$bridge_measure %||% "Bridge_Strength")), ext),
+      draw   = function() print(draw_multi_bridge()),
+      width  = function() input$cent_export_w %||% 10,
+      height = 6, label = "Bridge comparison figure"
+    )
 
     # ── All-Pairs NCT (multi-group / k-group extension) ──────────────────────
     # NCT() itself only ever compares two networks — this runs it once for
@@ -1577,6 +2096,52 @@ comparisonServer <- function(id, rv) {
                    choices = c("Set A" = "A", "Set B" = "B"), selected = "A", inline = TRUE)
     })
 
+    observeEvent(input$run_custom_perm, {
+      req(rv$weight_matrix, input$custom_stat)
+      set_a <- input$custom_set_a
+      set_b <- input$custom_set_b
+
+      if (length(set_a) == 0 || length(set_b) == 0) {
+        showNotification("Select at least one node for both Set A and Set B.", type = "error", duration = NULL)
+        return()
+      }
+      if (length(intersect(set_a, set_b)) > 0) {
+        showNotification("Set A and Set B must not overlap — remove shared nodes from one set.", type = "error", duration = NULL)
+        return()
+      }
+      needs_within <- input$custom_stat %in% c("within", "diff_within")
+      if (needs_within && (length(set_a) < 2 || length(set_b) < 2)) {
+        showNotification("Each set needs at least 2 nodes to compute a within-set mean edge weight.", type = "error", duration = NULL)
+        return()
+      }
+
+      n_perm <- input$custom_nperm %||% 1000
+      within_set <- input$custom_within_set %||% "A"
+
+      withProgress(message = "Running custom permutation test…", value = 0.2, {
+        mat <- as.matrix(rv$weight_matrix)
+        res <- tryCatch(
+          custom_permutation_test(mat, set_a, set_b, input$custom_stat, within_set, n_perm),
+          error = function(e) { showNotification(paste("Permutation test error:", e$message), type = "error", duration = NULL); NULL }
+        )
+        incProgress(0.8, "Done")
+
+        if (!is.null(res)) {
+          custom_perm_res(res)
+          log_decision(
+            rv, step = "Network Comparison", decision = "Custom permutation test",
+            choice = sprintf("Set A = {%s} vs Set B = {%s}; statistic = %s; %d permutations; observed = %.4f, p = %.4f",
+                              paste(get_net_labels(set_a), collapse = ", "),
+                              paste(get_net_labels(set_b), collapse = ", "),
+                              custom_stat_label(input$custom_stat, within_set),
+                              n_perm, res$observed, res$p_value),
+            rationale = "Ad hoc permutation test for a user-defined hypothesis about edge-weight differences between two node sets, not covered by NCT or the standard centrality/bridge difference tests.",
+            citation_keys = character(0)
+          )
+        }
+      })
+    })
+
     output$custom_perm_results_ui <- renderUI({
       res <- custom_perm_res()
       if (is.null(res)) return(NULL)
@@ -1609,12 +2174,394 @@ comparisonServer <- function(id, rv) {
         theme_bw(base_size = 12) +
         theme(panel.grid.minor = element_blank(), panel.grid.major = element_blank())
     })
-      }
-    }
-      }
-      )
-    }
-    )
+
+  })
+}
+
+# ── Local helpers ─────────────────────────────────────────────────────────────
+
+# The exact list keys networktools::bridge() returns for an undirected graph
+# (verified against its source — case/spacing must match exactly or `[[`
+# silently returns NULL rather than erroring). All are computed in a single
+# bridge() call, so extracting all of them costs nothing extra per iteration.
+BRIDGE_MEASURES <- c("Bridge Strength", "Bridge Betweenness",
+                     "Bridge Expected Influence (1-step)", "Bridge Expected Influence (2-step)")
+
+# Standard (non-bridge) centrality measures made available to the generalized
+# difference-test machinery below. Names are display labels (used as column
+# names / dropdown choices); values are the `measure` codes compute_centrality()
+# understands.
+STANDARD_CENTRALITY_MEASURES <- c(Strength = "strength", "Expected Influence" = "ei",
+                                   Betweenness = "betweenness", Closeness = "closeness")
+
+# ── Generalized bootstrap + permutation difference-test machinery ────────────
+#
+# The functions below were originally written as bridge_boot_group() /
+# bridge_permutation_test(), hardcoded to BRIDGE_MEASURES via networktools::
+# bridge(). They have been generalized to centrality_boot_group() /
+# centrality_permutation_test(), which accept a `measure_fn(mat)` — any
+# function that takes an estimated weight matrix and returns either a named
+# numeric vector (one value per node) or a nodes x measures numeric matrix.
+# bridge_boot_group() / bridge_permutation_test() are now thin wrappers that
+# build a bridge-measure-extracting `measure_fn` closing over `comm` and
+# BRIDGE_MEASURES, then delegate — the resampling/shuffling loop, CI method,
+# and p-value calculation are byte-for-byte the same as before.
+
+# Explains why bridge_boot_group()/centrality_boot_group() came back NULL for
+# one or both groups (i.e. even the FULL-SAMPLE point estimate failed, not
+# just some bootstrap resamples — a much harder failure than the "too few
+# resamples converged" warning already shown elsewhere in this file). This is
+# the two-group counterpart of mod_stability.R's diagnose_bootstrap_failure():
+# same underlying causes (too few observations per node, missingness,
+# zero/near-constant variables), but checked per-group and reported so the
+# user knows WHICH group is the problem, since a comparison can fail even
+# when one of the two groups would estimate perfectly well on its own.
+diagnose_group_comparison_failure <- function(dA, dB, labA, labB, bootA, bootB) {
+  check_one <- function(df, label) {
+    if (is.null(df) || !is.data.frame(df) || nrow(df) == 0)
+      return(sprintf("%s: no complete-case data available.", label))
+    n <- nrow(df); p <- ncol(df)
+    ratio <- if (p > 0) round(n / p, 1) else NA_real_
+    zero_var <- names(df)[sapply(df, function(x) {
+      v <- suppressWarnings(stats::var(x, na.rm = TRUE))
+      is.na(v) || v < 1e-8
+    })]
+    near_const <- setdiff(names(df)[sapply(df, function(x) {
+      x <- stats::na.omit(x)
+      length(x) > 0 && (max(table(x)) / length(x)) > 0.95
+    })], zero_var)
+
+    reasons <- character(0)
+    if (!is.na(ratio) && ratio < 5)
+      reasons <- c(reasons, sprintf("low observations-per-node ratio (N = %d, %d nodes → %.1f obs/node; aim for ≥ 10×)", n, p, ratio))
+    if (length(zero_var) > 0)
+      reasons <- c(reasons, sprintf("zero/near-zero variance variable(s): %s", paste(zero_var, collapse = ", ")))
+    if (length(near_const) > 0)
+      reasons <- c(reasons, sprintf("highly skewed/near-constant variable(s) (>95%% one value): %s", paste(near_const, collapse = ", ")))
+    if (length(reasons) == 0)
+      reasons <- "no obvious data issue detected — this may be a borderline case where EBICglasso failed to converge on the full sample for this specific gamma/tuning value; try a larger gamma (more regularisation) in Estimate."
+
+    sprintf("%s (n = %d): %s", label, n, paste(reasons, collapse = "; "))
   }
+
+  lines <- character(0)
+  if (is.null(bootA)) lines <- c(lines, check_one(dA, labA))
+  if (is.null(bootB)) lines <- c(lines, check_one(dB, labB))
+  if (length(lines) == 0) return(NULL)
+
+  div(
+    class = "alert alert-danger mt-2", style = "font-size:0.85rem;",
+    tags$b(bsicons::bs_icon("exclamation-triangle-fill"), " Bootstrap failed for one or both groups: "),
+    tags$hr(class = "my-2"),
+    tags$p(class = "mb-1",
+      tags$b("What this means: "),
+      "The full-sample network/measure estimate itself failed for at least one group ",
+      "(not just some individual bootstrap resamples) — a harder failure than low-precision CIs. ",
+      "This reflects a property of that group's data, not an app error."),
+    tags$ul(class = "mb-1", lapply(lines, tags$li)),
+    tags$p(class = "mb-0 small text-muted",
+      "General remedies: increase that group's sample size, apply multiple imputation instead of pairwise/listwise deletion (Import), ",
+      "exclude near-constant/rare variables (Import → Variable Setup), or increase EBIC gamma (Estimate) for a sparser, more stable model.")
   )
 }
+
+# Bootstraps ONE group's data: computes the point-estimate measure(s) (via
+# `measure_fn`) on the full sample, then case-resamples (with replacement)
+# n_boot times, re-estimating the EBICglasso network and `measure_fn` on each
+# resample to build a 95% percentile CI per node per measure. Returns
+# matrices shaped nodes x measures.
+centrality_boot_group <- function(data, measure_fn, measure_names, gamma, n_boot, n_cores) {
+  net0 <- tryCatch(bootnet::estimateNetwork(data, default = "EBICglasso", tuning = gamma, verbose = FALSE),
+                   error = function(e) NULL)
+  if (is.null(net0)) return(NULL)
+  mat0  <- as.matrix(net0$graph)
+  point <- tryCatch(measure_fn(mat0), error = function(e) NULL)
+  if (is.null(point)) return(NULL)
+  if (!is.matrix(point)) point <- matrix(point, nrow = 1)  # guard against single-node edge case
+  dimnames(point) <- list(colnames(mat0), measure_names)
+
+  n <- nrow(data)
+  run_one <- function(i) {
+    idx <- sample.int(n, n, replace = TRUE)
+    d_b <- data[idx, , drop = FALSE]
+    tryCatch({
+      net_b <- bootnet::estimateNetwork(d_b, default = "EBICglasso", tuning = gamma, verbose = FALSE)
+      out   <- measure_fn(as.matrix(net_b$graph))
+      if (!is.matrix(out)) out <- matrix(out, nrow = 1)
+      out
+    }, error = function(e) NULL)
+  }
+
+  results <- if (n_cores > 1L && requireNamespace("parallel", quietly = TRUE)) {
+    cl <- parallel::makeCluster(n_cores)
+    on.exit(parallel::stopCluster(cl), add = TRUE)
+    parallel::clusterEvalQ(cl, { library(bootnet) })
+    parallel::clusterExport(cl, c("data", "gamma", "n", "measure_fn"), envir = environment())
+    parallel::parLapply(cl, seq_len(n_boot), run_one)
+  } else {
+    lapply(seq_len(n_boot), run_one)
+  }
+
+  ok   <- Filter(function(x) !is.null(x) && all(dim(x) == dim(point)), results)
+  n_ok <- length(ok)
+  if (n_ok < 10) {
+    na_mat <- matrix(NA_real_, nrow(point), ncol(point), dimnames = dimnames(point))
+    return(list(point = point, ci_lo = na_mat, ci_hi = na_mat,
+                n_ok = n_ok, n_boot = n_boot, nodes = rownames(point)))
+  }
+  arr   <- array(unlist(ok), dim = c(nrow(point), ncol(point), n_ok))
+  ci_lo <- apply(arr, c(1, 2), stats::quantile, probs = 0.025, na.rm = TRUE)
+  ci_hi <- apply(arr, c(1, 2), stats::quantile, probs = 0.975, na.rm = TRUE)
+  dimnames(ci_lo) <- dimnames(point); dimnames(ci_hi) <- dimnames(point)
+  list(point = point, ci_lo = ci_lo, ci_hi = ci_hi,
+       n_ok = n_ok, n_boot = n_boot, nodes = rownames(point))
+}
+
+# Bridge-specific wrapper — preserves the exact original call site
+# (bridge_boot_group(data, comm, gamma, n_boot, n_cores)) and behaviour.
+# `comm` and `BRIDGE_MEASURES` are captured as local bindings (not looked up
+# in the global environment) so the measure_fn closure serializes correctly
+# to parallel workers.
+bridge_boot_group <- function(data, comm, gamma, n_boot, n_cores) {
+  measures <- BRIDGE_MEASURES
+  measure_fn <- function(mat) {
+    br <- tryCatch(networktools::bridge(mat, communities = comm, useCommunities = "all", directed = FALSE),
+                   error = function(e) NULL)
+    if (is.null(br)) return(NULL)
+    point <- sapply(measures, function(m) as.numeric(br[[m]]))
+    if (!is.matrix(point)) point <- matrix(point, nrow = 1)
+    dimnames(point) <- list(colnames(mat), measures)
+    point
+  }
+  centrality_boot_group(data, measure_fn, measures, gamma, n_boot, n_cores)
+}
+
+# Permutation test for the group difference in ANY named numeric
+# vector-per-node measure computed by `measure_fn`: pools both groups' raw
+# data, shuffles the group assignment (preserving each group's original N)
+# n_perm times, re-estimates an EBICglasso network per shuffle, and
+# recomputes `measure_fn`'s per-node differences under each shuffle to build
+# a per-node, per-measure null distribution — parallel to how NCT permutes
+# labels for its own global-strength / structure / edge tests. `measure_fn(mat)`
+# must return either a named numeric vector (single measure) or a nodes x
+# measures numeric matrix. Returns $diffs as an array shaped
+# [node, measure, permutation].
+centrality_permutation_test <- function(dataA, dataB, measure_fn, measure_names, gamma, n_perm, n_cores) {
+  nA <- nrow(dataA); nB <- nrow(dataB)
+  common_cols <- intersect(colnames(dataA), colnames(dataB))
+  dataA  <- dataA[, common_cols, drop = FALSE]
+  dataB  <- dataB[, common_cols, drop = FALSE]
+  pooled <- rbind(dataA, dataB)
+  ntot   <- nA + nB
+  p      <- length(common_cols)
+  n_meas <- length(measure_names)
+
+  run_one <- function(i) {
+    perm_idx <- sample.int(ntot, ntot)
+    dA <- pooled[perm_idx[seq_len(nA)], , drop = FALSE]
+    dB <- pooled[perm_idx[(nA + 1):ntot], , drop = FALSE]
+    tryCatch({
+      netA <- bootnet::estimateNetwork(dA, default = "EBICglasso", tuning = gamma, verbose = FALSE)
+      netB <- bootnet::estimateNetwork(dB, default = "EBICglasso", tuning = gamma, verbose = FALSE)
+      mA <- measure_fn(as.matrix(netA$graph))
+      mB <- measure_fn(as.matrix(netB$graph))
+      if (!is.matrix(mA)) mA <- matrix(mA, ncol = 1)
+      if (!is.matrix(mB)) mB <- matrix(mB, ncol = 1)
+      mA - mB
+    }, error = function(e) NULL)
+  }
+
+  results <- if (n_cores > 1L && requireNamespace("parallel", quietly = TRUE)) {
+    cl <- parallel::makeCluster(n_cores)
+    on.exit(parallel::stopCluster(cl), add = TRUE)
+    parallel::clusterEvalQ(cl, { library(bootnet) })
+    parallel::clusterExport(cl, c("pooled", "nA", "ntot", "gamma", "measure_fn"), envir = environment())
+    parallel::parLapply(cl, seq_len(n_perm), run_one)
+  } else {
+    lapply(seq_len(n_perm), run_one)
+  }
+
+  ok <- Filter(function(x) !is.null(x) && is.matrix(x) && nrow(x) == p && ncol(x) == n_meas, results)
+  if (length(ok) == 0) return(list(diffs = array(dim = c(p, n_meas, 0)), n_ok = 0L))
+  arr <- array(unlist(ok), dim = c(p, n_meas, length(ok)))
+  list(diffs = arr, n_ok = length(ok))
+}
+
+# Bridge-specific wrapper — preserves the exact original call site
+# (bridge_permutation_test(dataA, dataB, comm, gamma, n_perm, n_cores)) and
+# behaviour (all BRIDGE_MEASURES computed together per shuffle, identical
+# pooled/shuffle/recompute logic and p-value calculation as before).
+bridge_permutation_test <- function(dataA, dataB, comm, gamma, n_perm, n_cores) {
+  measures <- BRIDGE_MEASURES
+  measure_fn <- function(mat) {
+    br  <- networktools::bridge(mat, communities = comm, useCommunities = "all", directed = FALSE)
+    out <- sapply(measures, function(m) as.numeric(br[[m]]))
+    if (!is.matrix(out)) out <- matrix(out, nrow = 1)
+    dimnames(out) <- list(colnames(mat), measures)
+    out
+  }
+  centrality_permutation_test(dataA, dataB, measure_fn, measures, gamma, n_perm, n_cores)
+}
+
+nct_box <- function(title, stat, p, description) {
+  p_val  <- round(p, 4); stat_r <- round(stat, 3)
+  sig    <- !is.na(p_val) && p_val < 0.05
+  p_text <- if (is.na(p_val)) "—" else if (p_val < 0.0001) "< .0001" else sprintf("%.4f", p_val)
+
+  value_box(
+    title = title,
+    value = tags$div(
+      style = "font-size:1.05rem; line-height:1.6; white-space:normal; overflow:visible;",
+      tags$div(tags$span(class = "small text-uppercase text-muted", "Statistic "), tags$b(stat_r)),
+      tags$div(
+        tags$span(class = "small text-uppercase text-muted", "p-value "),
+        tags$b(paste0("p = ", p_text)),
+        tags$span(class = if (sig) "badge bg-danger ms-1" else "badge bg-secondary ms-1",
+                  if (sig) "Significant" else "n.s.")
+      )
+    ),
+    showcase = bsicons::bs_icon(if (sig) "exclamation-triangle-fill" else "check-circle", size = "1.5em"),
+    p(class = "small text-muted mb-0 mt-1", description),
+    theme = if (sig) "danger" else "secondary"
+  )
+}
+
+# Plain-language summary of the two headline NCT tests, worded around the
+# actual observed p-values/statistics rather than a generic explanation.
+nct_interpretation_panel <- function(res, lbl_a, lbl_b) {
+  gs_p  <- round(res$glstrinv.pval, 4); gs_sig <- !is.na(gs_p) && gs_p < 0.05
+  ns_p  <- round(res$nwinv.pval,   4); ns_sig <- !is.na(ns_p) && ns_p < 0.05
+
+  gs_txt <- if (gs_sig)
+    sprintf("Overall connectivity differs significantly between %s and %s (p = %s) — one network has reliably more/less total edge weight than the other.", lbl_a, lbl_b, gs_p)
+  else
+    sprintf("No evidence that overall connectivity differs between %s and %s (p = %s).", lbl_a, lbl_b, gs_p)
+
+  ns_txt <- if (ns_sig)
+    sprintf("The overall pattern of edge weights differs significantly between the two networks (p = %s). Check the edge-specific table below to see which connections are driving this.", ns_p)
+  else
+    sprintf("No evidence that the overall pattern of edge weights differs between the two networks (p = %s).", ns_p)
+
+  n_sig_edges <- tryCatch({
+    pv <- res$einv.pvals
+    if (is.data.frame(pv)) {
+      pcol <- grep("p", names(pv), ignore.case = TRUE, value = TRUE)
+      pcol <- if (length(pcol)) pcol[1] else names(pv)[ncol(pv)]
+      sum(pv[[pcol]] < 0.05, na.rm = TRUE)
+    } else if (is.atomic(pv)) sum(as.numeric(pv) < 0.05, na.rm = TRUE) else NA_integer_
+  }, error = function(e) NA_integer_)
+
+  div(class = "alert alert-light border", style = "font-size:0.85rem;",
+      tags$b("In plain language:"),
+      tags$ul(class = "mb-1 mt-1",
+        tags$li(gs_txt),
+        tags$li(ns_txt),
+        if (!is.na(n_sig_edges))
+          tags$li(if (n_sig_edges > 0)
+            sprintf("%d individual edge(s) differ significantly between groups after Holm correction — see the table below.", n_sig_edges)
+          else
+            "No individual edges differ significantly between groups after Holm correction.")
+      ))
+}
+
+compute_centrality <- function(mat, measure = "strength") {
+  switch(measure,
+    strength    = colSums(abs(mat), na.rm = TRUE),
+    ei          = colSums(mat, na.rm = TRUE),
+    betweenness = { g <- igraph::graph_from_adjacency_matrix(abs(mat), mode = "undirected", weighted = TRUE, diag = FALSE); igraph::betweenness(g, normalized = TRUE) },
+    closeness   = { g <- igraph::graph_from_adjacency_matrix(abs(mat), mode = "undirected", weighted = TRUE, diag = FALSE); igraph::closeness(g, normalized = TRUE) },
+    colSums(abs(mat), na.rm = TRUE)
+  )
+}
+
+# ── Custom permutation test (ad hoc node-set hypothesis) ──────────────────────
+#
+# A minimal, generic permutation-test framework for arbitrary user-defined
+# hypotheses about edge weights between two node sets in the currently
+# estimated network (e.g. "is the average within-set edge weight in an
+# anxiety-item subset different from a depression-item subset?"). This is
+# deliberately separate from the two-network comparison machinery above (NCT,
+# bridge/centrality difference tests) — it operates on a single network
+# (rv$weight_matrix) and one user-chosen partition of its nodes into two
+# (non-overlapping, not necessarily exhaustive) sets.
+
+# Computes one of the three fixed summary statistics for a given node-index
+# partition of `mat` (a square node x node weight matrix):
+#   "within"      — mean |edge weight| among all pairs within `within_set`
+#                    ("A" or "B", selecting idx_a or idx_b)
+#   "between"     — mean |edge weight| of edges connecting a Set-A node to a
+#                    Set-B node
+#   "diff_within" — (mean within-Set-A) minus (mean within-Set-B)
+compute_custom_stat <- function(mat, idx_a, idx_b, stat, within_set = "A") {
+  within_mean <- function(idx) {
+    if (length(idx) < 2) return(NA_real_)
+    sub  <- abs(mat[idx, idx, drop = FALSE])
+    vals <- sub[upper.tri(sub)]
+    if (length(vals) == 0) return(NA_real_)
+    mean(vals, na.rm = TRUE)
+  }
+  between_mean <- function(idx1, idx2) {
+    if (length(idx1) == 0 || length(idx2) == 0) return(NA_real_)
+    mean(as.vector(abs(mat[idx1, idx2, drop = FALSE])), na.rm = TRUE)
+  }
+  switch(stat,
+    within      = if (identical(within_set, "B")) within_mean(idx_b) else within_mean(idx_a),
+    between     = between_mean(idx_a, idx_b),
+    diff_within = within_mean(idx_a) - within_mean(idx_b),
+    NA_real_
+  )
+}
+
+# Human-readable label for the chosen statistic, used both in the decision
+# log entry and as the plot x-axis title.
+custom_stat_label <- function(stat, within_set = "A") {
+  switch(stat,
+    within      = sprintf("Mean edge weight within Set %s", if (identical(within_set, "B")) "B" else "A"),
+    between     = "Mean edge weight between Set A and Set B",
+    diff_within = "Difference: within-Set-A minus within-Set-B",
+    "Custom statistic"
+  )
+}
+
+# Builds the permutation null distribution for compute_custom_stat(): pools
+# the node indices belonging to Set A and Set B (nA + nB nodes total),
+# reshuffles which pooled nodes are labelled "A" vs "B" (set sizes held
+# fixed) n_perm times, and recomputes the chosen statistic on the *same*
+# observed weight matrix under each relabelling — nodes outside both sets are
+# irrelevant to every statistic offered here and so are left out of the pool
+# entirely. Returns observed stat, null distribution, and a two-sided
+# permutation p-value (proportion of null values whose deviation from the
+# null distribution's own mean is at least as large as the observed
+# deviation — appropriate here because none of the three statistics is
+# naturally centred on zero for the "within" / "between" choices).
+custom_permutation_test <- function(mat, nodes_a, nodes_b, stat, within_set = "A", n_perm = 1000) {
+  all_nodes <- colnames(mat)
+  nodes_a <- intersect(nodes_a, all_nodes)
+  nodes_b <- intersect(nodes_b, all_nodes)
+  nA <- length(nodes_a); nB <- length(nodes_b)
+
+  idx_a_obs <- match(nodes_a, all_nodes)
+  idx_b_obs <- match(nodes_b, all_nodes)
+  observed  <- compute_custom_stat(mat, idx_a_obs, idx_b_obs, stat, within_set)
+
+  pool_idx  <- c(idx_a_obs, idx_b_obs)
+  null_vals <- vapply(seq_len(n_perm), function(i) {
+    shuffled <- sample(pool_idx)
+    idx_a_p  <- shuffled[seq_len(nA)]
+    idx_b_p  <- shuffled[(nA + 1):(nA + nB)]
+    compute_custom_stat(mat, idx_a_p, idx_b_p, stat, within_set)
+  }, numeric(1))
+
+  null_center <- mean(null_vals, na.rm = TRUE)
+  dev_obs     <- abs(observed - null_center)
+  dev_null    <- abs(null_vals - null_center)
+  p_value     <- (1 + sum(dev_null >= dev_obs, na.rm = TRUE)) / (sum(!is.na(dev_null)) + 1)
+
+  list(
+    observed = observed, p_value = p_value, null_vals = null_vals,
+    stat = stat, within_set = within_set, stat_label = custom_stat_label(stat, within_set),
+    n_perm = n_perm, nA = nA, nB = nB
+  )
+}
+
+
