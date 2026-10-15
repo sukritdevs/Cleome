@@ -804,6 +804,25 @@ centralityServer <- function(id, rv) {
         if (fam_mode == "both") 2L else 1L
       }, integer(1)))
     }
+
+    cen_dl_dims <- function() {
+      n  <- nrow(centrality_data())
+      all_measures <- intersect(
+        c(input$measures %||% c("Strength", "ExpectedInfluence"),
+          if (isTRUE(input$show_advanced)) input$advanced_measures),
+        colnames(centrality_data())
+      )
+      nm <- max(1L, dl_panel_count(all_measures))
+      list(w = 3.5 * nm + 2, h = max(5, n * 0.25 + 2.2))
+    }
+    register_figure_downloads(
+      output, "dl_centrality", rv,
+      filename = function(ext) fig_filename(rv, "centrality", "Centrality", ext),
+      draw     = function() { p <- make_dl_centrality(); req(p); print(p) },
+      width    = function() cen_dl_dims()$w,
+      height   = function() cen_dl_dims()$h,
+      label    = "Centrality figure"
+    )
     output$dl_centrality_csv <- downloadHandler(
       filename = function() table_filename(rv, "centrality", "Centrality", "csv"),
       content  = function(file) write.csv(centrality_data(), file, row.names = FALSE)
@@ -815,4 +834,3 @@ centralityServer <- function(id, rv) {
 
   })
 }
-

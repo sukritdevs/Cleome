@@ -1164,6 +1164,31 @@ comparisonServer <- function(id, rv) {
           div(class = "p-3", uiOutput(ns("summary_stats")))
         ),
 
+        # ── Networks ──────────────────────────────────────────────────────────
+        nav_panel("Networks", icon = bsicons::bs_icon("diagram-3"),
+          div(class = "p-3",
+            network_settings_card(),
+            if (!is_multi) {
+              tagList(
+                div(class = "mb-2 d-flex gap-3 align-items-center flex-wrap",
+                    checkboxInput(ns("same_scale"),    "Same edge weight scale for both", value = TRUE),
+                    checkboxInput(ns("fixed_layout"),
+                                  "Independent spring layouts (uncheck for a shared qgraph::averageLayout(), as used in the manuscript's Figure 6)",
+                                  value = FALSE)),
+                plotOutput(ns("side_by_side_plot"), height = "520px"),
+                div(class = "mt-2", figure_download_ui(ns, "dl_comparison"))
+              )
+            } else {
+              tagList(
+                div(class = "mb-2 d-flex gap-3 align-items-center flex-wrap",
+                    checkboxInput(ns("same_scale"), "Same edge weight scale across all groups", value = TRUE)),
+                uiOutput(ns("multi_network_plot_ui")),
+                div(class = "mt-2", figure_download_ui(ns, "dl_multi"))
+              )
+            }
+          )
+        ),
+
         # ── NCT (2-group only) ────────────────────────────────────────────────
         if (!is_multi)
           nav_panel("NCT", icon = bsicons::bs_icon("clipboard-data"),
@@ -1181,6 +1206,38 @@ comparisonServer <- function(id, rv) {
           nav_panel("Centrality Diff. Test", icon = bsicons::bs_icon("bar-chart-steps"),
             div(class = "p-3", uiOutput(ns("centrality_compare_ui")))
           ) else NULL,
+
+        # ── Centrality ────────────────────────────────────────────────────────
+        nav_panel("Centrality", icon = bsicons::bs_icon("star"),
+          div(class = "p-3",
+            centrality_settings_card(),
+            div(class = "mb-3",
+                selectInput(ns("cent_measure"), "Centrality measure:",
+                            choices = c(
+                              "Strength — sum of |edge weights|"               = "strength",
+                              "Expected Influence — signed sum of edge weights" = "ei",
+                              "Betweenness — graph-theoretic (use cautiously)"  = "betweenness",
+                              "Closeness — graph-theoretic (use cautiously)"    = "closeness"
+                            ), selected = "strength", width = "100%"),
+                div(class = "small text-muted mt-1",
+                    bsicons::bs_icon("exclamation-triangle"),
+                    " Betweenness and closeness have poor stability. Prefer Strength or Expected Influence. See ",
+                    tags$a("Bringmann et al. (2019)", href = REFS$bringmann_centrality[2], target = "_blank"), "."),
+                checkboxInput(ns("cent_standardized"),
+                              "Standardized (z-score) — supplementary companion to the raw comparison",
+                              value = FALSE),
+                div(class = "small text-muted",
+                    "Raw values are the primary/main-text comparison. Burger et al. (2023) caution that ",
+                    "z-scoring can inflate apparent differences between nodes — the standardized version is ",
+                    "intended as a supplementary companion figure, not a replacement.")
+            ),
+            uiOutput(ns("centrality_header")),
+            plotOutput(ns("centrality_comparison_plot"), height = "420px"),
+            div(class = "mt-2 d-flex gap-2",
+                figure_download_ui(ns, "dl_centrality", label = NULL),
+                downloadButton(ns("dl_centrality_csv"), "CSV", class = "btn-sm btn-outline-secondary"))
+          )
+        ),
 
         # ── Bridge (multi-group only) ─────────────────────────────────────────
         if (is_multi)
@@ -1295,6 +1352,21 @@ comparisonServer <- function(id, rv) {
       unname(setNames(mem, raw)[node_cols])
     }
 
+    # Download filenames below use plain_filename()/slugify() from
+    # R/helpers/download_naming.R — descriptive names matching the KIND of
+    # comparison shown (Network Comparison, NCT Summary, Centrality/Bridge
+    # Comparison), with group labels embedded and a clear
+    # "_Standardized_Supplementary" suffix on z-scored companion figures.
+    # These are deliberately NOT given a "Figure_N_" prefix like the core
+    # single-network pipeline's downloads (Steps 3-9/DAG): a Step 10
+    # comparison can be re-run any number of times for different group
+    # pairs, so there's no single stable "Figure N" position to assign it —
+    # unlike the core pipeline, where each step has exactly one figure.
+    # (slugify() used to be defined locally here; it's now the shared
+    # slugify() so every download in the app uses identical slugging.)
+
+    net_now <- reactive(net_input_spec(input, "network"))
+
     output$highlight_nodes_ui <- renderUI({
       selectizeInput(ns("highlight_nodes"), NULL,
                      choices = unname(as.character(rv$node_names %||% character(0))),
@@ -1332,9 +1404,89 @@ comparisonServer <- function(id, rv) {
       ))
     }, ignoreInit = TRUE)
 
+    # ── Side-by-side network plot ─────────────────────────────────────────────
+    # NOTE: when input$fixed_layout is FALSE (the default — matching the
+    # manuscript), both panels share ONE node layout computed by
+    # qgraph::averageLayout() across both matrices, so node positions are
+    # directly comparable between groups (per Figure 6's caption: "plotted
+    # with the same node layout (averageLayout)"). When TRUE, each panel
+    # gets its own independent spring layout instead (useful when the two
+    # networks are structurally very different and a shared layout would
+    # look cramped/misleading).
+    # Per-panel community colours: map Step 7 membership onto this network's
+    # nodes BY NAME so an a priori partition stays aligned across subsets.
+    panel_args <- function(mat) {
+      cn <- colnames(mat)
+      list(labels = get_net_labels(cn),
+           node_fill = if (identical(net_now()$node_color_by, "uniform")) NULL else get_node_colors(cn))
+    }
+
+    draw_side_by_side <- function() {
+      req(net_matrix_A(), net_matrix_B())
+      nA <- net_matrix_A(); nB <- net_matrix_B()
+      s  <- net_now()
+      ref <- if (isTRUE(input$same_scale)) max(c(abs(nA), abs(nB)), na.rm = TRUE) else NULL
+
+      shared_layout <- NULL
+      if (!isTRUE(input$fixed_layout) && identical(colnames(nA), colnames(nB))) {
+        shared_layout <- tryCatch(qgraph::averageLayout(nA, nB), error = function(e) NULL)
+      }
+      op <- par(mfrow = c(1, 2)); on.exit(par(op), add = TRUE)
+      for (pn in list(list(m = nA, t = label_A()), list(m = nB, t = label_B()))) {
+        a <- panel_args(pn$m)
+        draw_network_panel(pn$m, a$labels, s, layout = shared_layout, title = pn$t,
+                           edge_ref = ref, node_fill = a$node_fill)
+      }
+    }
+
+    # ── Multi-group network plot ──────────────────────────────────────────────
+    multi_dims <- function() {
+      n <- length(net_matrices_multi()); s <- net_now()
+      ncols <- if (n <= 4) min(2, max(1, n)) else 3
+      list(ncols = ncols, nrows = ceiling(n / ncols),
+           w = ncols * s$fig_width, h = ceiling(n / ncols) * s$fig_height)
+    }
+
+    draw_multi_networks <- function() {
+      mats   <- net_matrices_multi()
+      labels <- group_labels_multi()
+      d      <- multi_dims()
+      s      <- net_now()
+      ref <- if (isTRUE(input$same_scale))
+        max(sapply(mats, function(m) max(abs(m), na.rm = TRUE)), na.rm = TRUE) else NULL
+      op <- par(mfrow = c(d$nrows, d$ncols)); on.exit(par(op), add = TRUE)
+      for (nm in labels) {
+        a <- panel_args(mats[[nm]])
+        draw_network_panel(mats[[nm]], a$labels, s, title = nm, edge_ref = ref, node_fill = a$node_fill)
+      }
+    }
+
+    output$multi_network_plot_ui <- renderUI({
+      d <- multi_dims()
+      plotOutput(ns("multi_network_plot"), height = paste0(d$nrows * 440, "px"))
+    })
+
     output$multi_network_plot <- renderPlot({ req(networks_ready()); draw_multi_networks() }, res = 110)
 
     output$side_by_side_plot <- renderPlot({ req(networks_ready()); draw_side_by_side() }, res = 110)
+
+    cmp_bg <- function() { s <- net_now(); if (isTRUE(s$bg_transparent)) "transparent" else s$bg_color }
+    register_figure_downloads(
+      output, "dl_comparison", rv,
+      filename = function(ext) plain_filename(paste0("Network_Comparison_", slugify(label_A()), "_vs_", slugify(label_B())), ext),
+      draw   = draw_side_by_side,
+      width  = function() 2 * net_now()$fig_width,
+      height = function() net_now()$fig_height,
+      bg = cmp_bg, label = "Network comparison figure"
+    )
+    register_figure_downloads(
+      output, "dl_multi", rv,
+      filename = function(ext) plain_filename("Multi_Group_Network_Comparison", ext),
+      draw   = draw_multi_networks,
+      width  = function() multi_dims()$w,
+      height = function() multi_dims()$h,
+      bg = cmp_bg, label = "Multi-group network figure"
+    )
 
     # ── NCT results ───────────────────────────────────────────────────────────
     output$nct_results_ui <- renderUI({
@@ -1484,6 +1636,22 @@ comparisonServer <- function(id, rv) {
                 colnames = c("Edge", "Observed diff.", "p (Holm)", "Significant?")) |>
         formatStyle("Significant", backgroundColor = styleEqual("Yes *", "#fef9e7"))
     })
+
+    output$dl_nct_csv <- downloadHandler(
+      filename = function() plain_filename(paste0("NCT_Summary_", slugify(label_A()), "_vs_", slugify(label_B())), "csv"),
+      content  = function(file) {
+        res <- nct_res(); req(res)
+        summary_df <- data.frame(
+          Edge   = c("(Global Strength Invariance)", "(Network Structure Invariance)"),
+          Diff_obs = round(c(res$glstrinv.real, res$nwinv.real), 4),
+          p_Holm = round(c(res$glstrinv.pval, res$nwinv.pval), 4),
+          stringsAsFactors = FALSE
+        )
+        edge_df <- nct_edge_df(res)
+        out <- if (!is.null(edge_df)) rbind(summary_df, edge_df) else summary_df
+        write.csv(out, file, row.names = FALSE)
+      }
+    )
 
     # Keep the NCT result table on rv so Report & Export can offer it
     observeEvent(nct_res(), {
@@ -1666,6 +1834,43 @@ comparisonServer <- function(id, rv) {
     }
 
     output$centrality_comparison_plot <- renderPlot({ req(networks_ready()); draw_centrality_plot() })
+
+    register_figure_downloads(
+      output, "dl_centrality", rv,
+      filename = function(ext) {
+        std <- if (isTRUE(input$cent_standardized)) "_Standardized_Supplementary" else ""
+        is_multi <- isolate(input$comp_type) == "multigroup"
+        grp <- if (is_multi) "Multi_Group" else paste0(slugify(label_A()), "_vs_", slugify(label_B()))
+        plain_filename(paste0("Centrality_Comparison_", slugify(input$cent_measure %||% "strength"), std, "_", grp), ext)
+      },
+      draw   = function() print(draw_centrality_plot()),
+      width  = function() input$cent_export_w %||% 10,
+      height = 6, label = "Centrality comparison figure"
+    )
+    output$dl_centrality_csv <- downloadHandler(
+      filename = function() {
+        is_multi <- isolate(input$comp_type) == "multigroup"
+        grp <- if (is_multi) "Multi_Group" else paste0(slugify(label_A()), "_vs_", slugify(label_B()))
+        plain_filename(paste0("Centrality_Comparison_", slugify(input$cent_measure %||% "strength"), "_", grp), "csv")
+      },
+      content  = function(file) {
+        is_multi <- isolate(input$comp_type) == "multigroup"
+        measure  <- input$cent_measure %||% "strength"
+        if (is_multi) {
+          mats   <- net_matrices_multi(); labels <- group_labels_multi()
+          rows   <- do.call(rbind, lapply(labels, function(nm) {
+            cents <- compute_centrality(mats[[nm]], measure)
+            data.frame(Group = nm, Node = names(cents), Value = round(as.numeric(cents), 4))
+          }))
+          write.csv(rows, file, row.names = FALSE)
+        } else {
+          req(net_matrix_A(), net_matrix_B())
+          cA <- compute_centrality(net_matrix_A(), measure)
+          cB <- compute_centrality(net_matrix_B(), measure)
+          write.csv(data.frame(Node = names(cA), A = round(cA, 4), B = round(cB, 4)), file, row.names = FALSE)
+        }
+      }
+    )
 
     # ── Multi-group bridge tab ────────────────────────────────────────────────
     output$multi_bridge_ui <- renderUI({
@@ -1932,6 +2137,67 @@ comparisonServer <- function(id, rv) {
       content  = function(file) write.csv(multi_nct_res(), file, row.names = FALSE)
     )
 
+    # ── Bridge EI (or other measure) comparison, 2-group ─────────────────────
+    output$bridge_compare_ui <- renderUI({
+      res <- bridge_compare_res()
+      if (!requireNamespace("networktools", quietly = TRUE))
+        return(div(class = "alert alert-warning", "Install the ", tags$code("networktools"), " package to run this comparison."))
+      if (is.null(rv$community_membership))
+        return(div(class = "text-muted p-3", bsicons::bs_icon("info-circle"),
+                   " Run Communities first to fix a partition, then enable Bridge Comparison in the Methods panel and re-run."))
+      if (is.null(res)) {
+        err <- bridge_compare_error()
+        if (!is.null(err)) return(err)
+        return(div(class = "text-muted p-3",
+                   "Bridge comparison was not run. Check that \"Bridge centrality comparison…\" is ",
+                   "checked in the Methods panel, then click \"Run Comparison\" again."))
+      }
+
+      measure_sel <- input$bc_view_measure %||% "Bridge Expected Influence (1-step)"
+      if (!measure_sel %in% res$measures) measure_sel <- res$measures[1]
+      n_sig <- sum(res$p_holm[, measure_sel] < 0.05, na.rm = TRUE)
+
+      tagList(
+        selectInput(ns("bc_view_measure"), "Measure to display:",
+                    choices = res$measures, selected = measure_sel, width = "100%"),
+        checkboxInput(ns("bc_standardized"),
+                      "Standardized (z-score) — supplementary companion to the raw comparison",
+                      value = FALSE),
+
+        div(class = "alert alert-light border mb-3", style = "font-size:0.85rem;",
+            tags$b("How to read: "), "Each row is one node's selected measure, computed relative to the fixed ",
+            "community partition from Communities (same partition applied to both groups). ",
+            "Points show the bootstrap estimate; bars are 95% bootstrap CIs (percentile method). ",
+            tags$b("p (Holm)"), " is a permutation test on the group difference — labels shuffled ",
+            format(res$n_perm, big.mark = ","), " times (", res$n_perm_ok, " succeeded), Holm-corrected across ",
+            length(res$nodes), " nodes, computed separately for each measure. Strength, Betweenness, and both ",
+            "Expected Influence variants (1-step and 2-step) were all computed in this one run — switch the ",
+            "dropdown above to compare them without re-running. ",
+            tags$a(REFS$jones_bridge[1], href = REFS$jones_bridge[2], target = "_blank"), "."),
+
+        layout_columns(col_widths = c(4, 4, 4),
+          value_box(title = sprintf("%s bootstrap", res$labA), value = sprintf("%d / %d OK", res$A$n_ok, res$A$n_boot),
+                    showcase = bsicons::bs_icon("arrow-repeat"), theme = if (res$A$n_ok < res$A$n_boot * 0.75) "warning" else "secondary"),
+          value_box(title = sprintf("%s bootstrap", res$labB), value = sprintf("%d / %d OK", res$B$n_ok, res$B$n_boot),
+                    showcase = bsicons::bs_icon("arrow-repeat"), theme = if (res$B$n_ok < res$B$n_boot * 0.75) "warning" else "secondary"),
+          value_box(title = "Nodes significant (Holm)", value = n_sig,
+                    showcase = bsicons::bs_icon("exclamation-triangle-fill"), theme = if (n_sig > 0) "danger" else "secondary")
+        ),
+
+        if (res$A$n_ok < res$A$n_boot * 0.75 || res$B$n_ok < res$B$n_boot * 0.75)
+          div(class = "alert alert-warning small", bsicons::bs_icon("exclamation-triangle"),
+              " A large share of bootstrap resamples failed for one or both groups — that group's bridge centrality may not replicate reliably within its own resamples (a stability problem independent of the group comparison). Treat its CI/point estimate with caution, especially if it's the smaller group."),
+
+        plotOutput(ns("bridge_compare_plot"), height = paste0(max(300, length(res$nodes) * 28), "px")),
+        div(class = "mt-2 d-flex gap-2",
+            figure_download_ui(ns, "dl_bridge_compare", label = NULL),
+            downloadButton(ns("dl_bridge_compare_csv"), "CSV", class = "btn-sm btn-outline-secondary")),
+
+        card(class = "mt-3", card_header(tags$b("Per-node results")),
+             card_body(class = "p-0", DTOutput(ns("bridge_compare_table"))))
+      )
+    })
+
     # Slices bridge_compare_res()'s per-measure matrices down to plain
     # per-node vectors for whichever measure is currently selected.
     bridge_compare_slice <- function() {
@@ -2031,6 +2297,19 @@ comparisonServer <- function(id, rv) {
 
     output$bridge_compare_plot <- renderPlot({ req(bridge_compare_res()); draw_bridge_compare() })
 
+    register_figure_downloads(
+      output, "dl_bridge_compare", rv,
+      filename = function(ext) {
+        std <- if (isTRUE(input$bc_standardized)) "_Standardized_Supplementary" else ""
+        m   <- slugify(input$bc_view_measure %||% "Bridge_EI")
+        plain_filename(paste0("Bridge_Comparison_", m, std, "_", slugify(label_A()), "_vs_", slugify(label_B())), ext)
+      },
+      draw   = function() { req(bridge_compare_res()); print(draw_bridge_compare()) },
+      width  = function() input$cent_export_w %||% 10,
+      height = function() max(4, length(bridge_compare_res()$nodes) * 0.3),
+      label  = "Bridge comparison figure"
+    )
+
     output$bridge_compare_table <- renderDT({
       s <- bridge_compare_slice()
       df <- data.frame(
@@ -2050,6 +2329,25 @@ comparisonServer <- function(id, rv) {
                              "Difference", "p (Holm)", "Significant?")) |>
         formatStyle("Significant", backgroundColor = styleEqual("Yes *", "#fef9e7"))
     })
+
+    output$dl_bridge_compare_csv <- downloadHandler(
+      filename = function() plain_filename(paste0("Bridge_Comparison_", slugify(label_A()), "_vs_", slugify(label_B())), "csv"),
+      content  = function(file) {
+        res <- bridge_compare_res(); req(res)
+        # Long format across all measures (Strength, Betweenness, EI 1-step, EI 2-step)
+        # so both Expected Influence variants are in the same file for direct comparison.
+        rows <- do.call(rbind, lapply(res$measures, function(m) {
+          data.frame(
+            Measure = m, Node = res$labels,
+            A_est = round(res$A$point[, m], 4), A_CI_lo = round(res$A$ci_lo[, m], 4), A_CI_hi = round(res$A$ci_hi[, m], 4),
+            B_est = round(res$B$point[, m], 4), B_CI_lo = round(res$B$ci_lo[, m], 4), B_CI_hi = round(res$B$ci_hi[, m], 4),
+            Diff = round(res$diff[, m], 4), p_raw = round(res$p_raw[, m], 4), p_Holm = round(res$p_holm[, m], 4),
+            stringsAsFactors = FALSE
+          )
+        }))
+        write.csv(rows, file, row.names = FALSE)
+      }
+    )
 
     centrality_compare_slice <- function() {
       res <- centrality_compare_res(); req(res)
