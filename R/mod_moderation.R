@@ -241,6 +241,25 @@ moderationServer <- function(id, rv) {
           tags$span(class = "spinner-border spinner-border-sm flex-shrink-0"),
           "Fitting moderated network — this can take longer than an ordinary network due to the extra interaction terms.")
     })
+      # Same reasoning as the UI-build block above — must match, or picking
+      # an excluded-from-network variable (e.g. gender) as moderator would
+      # subscript-error here since it wouldn't exist in rv$analysis_data.
+      df_all <- rv$data_processed %||% rv$data
+
+      net_vars <- setdiff(input$mod_vars, input$mod_moderator)
+      if (length(net_vars) < 3) {
+        showNotification("Select at least 3 network variables (other than the moderator).",
+                          type = "error")
+        return()
+      }
+      all_vars <- c(net_vars, input$mod_moderator)
+      df <- df_all[, all_vars, drop = FALSE]
+      df <- df[complete.cases(df), , drop = FALSE]
+      if (nrow(df) < 30) {
+        showNotification("Fewer than 30 complete cases available — moderated networks need a reasonably large sample.",
+                          type = "error", duration = NULL)
+        return()
+      }
 
       # type/level derivation deliberately mirrors the SAME g/b/c convention
       # already used (and already proven working on this project's actual
@@ -250,6 +269,20 @@ moderationServer <- function(id, rv) {
       # so the same variable is never typed differently depending on which
       # tab happens to call mgm().
       vm <- rv$var_manifest
+      types <- sapply(colnames(df), function(v) {
+        t <- if (!is.null(vm)) vm[[v]]$type %||% "continuous" else "continuous"
+        switch(t, continuous = "g", ordinal = "g", binary = "b", categorical = "c", "g")
+      })
+      levels <- sapply(colnames(df), function(v) {
+        if (types[v] %in% c("b", "c")) length(unique(na.omit(df[[v]]))) else 1
+      })
+      mod_idx <- which(colnames(df) == input$mod_moderator)
+      mod_is_continuous <- types[input$mod_moderator] == "g"
+      mod_levels <- if (!mod_is_continuous) sort(unique(na.omit(df[[input$mod_moderator]]))) else NULL
+
+      fit_running(TRUE); fit_error(NULL)
+      shinyjs::disable("run_mod")
+      showNotification("Fitting moderated network…", id = "mod_fit_msg", duration = NULL, type = "message")
 
       result <- tryCatch({
         fit <- mgm::mgm(
@@ -270,6 +303,10 @@ moderationServer <- function(id, rv) {
         list(fit = fit, grid = grid, wadj_list = wadj_list, net_vars = net_vars,
              moderator = input$mod_moderator, n = nrow(df))
       }, error = function(e) { fit_error(conditionMessage(e)); NULL })
+
+      removeNotification("mod_fit_msg")
+      fit_running(FALSE)
+      shinyjs::enable("run_mod")
 
       if (!is.null(result)) {
         fit_result(result)
@@ -293,6 +330,9 @@ moderationServer <- function(id, rv) {
                      selected = isolate(input$highlight_nodes), multiple = TRUE,
                      options = list(placeholder = "None selected"))
     })
+    net_controls_server(input, session, "network", base = MOD_BASE_SPEC)
+
+    output$mod_networks_plot <- renderPlot(draw_mod_networks(), res = 110)
 
     output$mod_edge_table <- renderDT({
       res <- fit_result(); req(res)

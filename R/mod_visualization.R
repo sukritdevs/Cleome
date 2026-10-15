@@ -229,6 +229,14 @@ visualizationServer <- function(id, rv) {
     },
     res = 110)
 
+    # ── Layout reset ─────────────────────────────────────────────────────────
+    net_controls_server(input, session, "network", on_reset_layout = function() {
+      rv$viz_manual_positions <- NULL
+      rv$viz_layout <- NULL
+      if (identical(input$layout_algo, "manual")) updateSelectInput(session, "layout_algo", selected = "spring")
+      showNotification("Node positions reset to the computed layout.", type = "message")
+    })
+
     # ── Mirror the FULL spec into rv (report, APA export, replication script,
     # project save) and restore it from a loaded project ──────────────────────
     observe({
@@ -404,4 +412,3 @@ visualizationServer <- function(id, rv) {
     }, res = 110)
   })
 }
-

@@ -1,3 +1,5 @@
+#' @include mod_moderation.R
+NULL
 
 # Relative Importance Network — parallel/alternative analysis, not a
 # renumbered step (same convention as DAG, Batch, and Moderated Networks).
@@ -99,6 +101,10 @@ relimpServer <- function(id, rv) {
         div(class = "alert alert-info", icon("info-circle"),
             " Import data in Import first.")
     })
+
+    fit_result  <- reactiveVal(NULL)
+    fit_error   <- reactiveVal(NULL)
+    fit_running <- reactiveVal(FALSE)
 
     output$relimp_content <- renderUI({
       req(rv$data)
@@ -253,6 +259,9 @@ relimpServer <- function(id, rv) {
                      selected = isolate(input$highlight_nodes), multiple = TRUE,
                      options = list(placeholder = "None selected"))
     })
+    net_controls_server(input, session, "dag", base = RELIMP_BASE_SPEC)
+
+    output$relimp_plot <- renderPlot(draw_relimp_plot(), res = 110)
 
     output$relimp_table <- renderDT({
       res <- fit_result(); req(res)
