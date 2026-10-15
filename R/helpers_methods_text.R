@@ -60,6 +60,21 @@ methods_sections <- function(rv) {
                    bggm = c("williams_bggm"), character(0))
     add("Network estimation", paste0(est, cor_txt, lam, stat), c(keys, "isvoranu_epskamp"))
   }
+
+  # ── Visualisation ───────────────────────────────────────────────────────────
+  if (net) {
+    v <- net_spec(rv$viz_display_settings, "network")
+    lay <- switch(v$layout_algo,
+      circle = "a circular layout", circle_grouped = "a circular layout grouped by node colour group",
+      grid = "a grid layout", manual = "a manually arranged layout",
+      kk = "the Kamada\u2013Kawai algorithm", mds = "multidimensional scaling of inverse edge weights",
+      random = "a random seeded layout",
+      "the Fruchterman\u2013Reingold force-directed algorithm (Fruchterman & Reingold, 1991)")
+    thr <- if (v$edge_threshold > 0) sprintf(" Edges with an absolute weight below %.2f were hidden for display only.", v$edge_threshold) else ""
+    add("Network visualisation",
+        sprintf("Networks were visualised with the qgraph package (Epskamp et al., 2012) using %s. Edge width and saturation are proportional to absolute edge weight, positive and negative edges are drawn in different colours.%s", lay, thr),
+        c("epskamp_qgraph", "fruchterman_reingold"))
+  }
   if (net && !is.null(rv$bridge_result)) {
     bs <- rv$bridge_display_settings %||% list()
     add("Bridge centrality",

@@ -49,6 +49,30 @@ resolve_edge_colors <- function(pal_name, pos_picker, neg_picker) {
 NET_SHAPES <- c(Circle = "circle", Square = "square", Diamond = "diamond",
                 Triangle = "triangle", Hexagon = "hexagon", Ellipse = "ellipse")
 
+NET_LAYOUT_CHOICES <- c(
+  "Spring — Fruchterman-Reingold (qgraph)" = "spring",
+  "Force-directed (igraph FR)"                 = "fr",
+  "Kamada-Kawai"                               = "kk",
+  "Multidimensional scaling (distance-based)"  = "mds",
+  "Circle"                                     = "circle",
+  "Circle grouped by colour groups"            = "circle_grouped",
+  "Grid"                                       = "grid",
+  "Random (seeded)"                            = "random",
+  "Manual (drag nodes in Interactive view)"    = "manual"
+)
+
+NET_DAG_LAYOUT_CHOICES <- c(
+  "Hierarchical — Sugiyama (recommended)" = "sugiyama",
+  "Tree (roots on top)"                        = "tree",
+  "Force-directed (igraph FR)"                 = "fr",
+  "Kamada-Kawai"                               = "kk",
+  "Multidimensional scaling"                   = "mds",
+  "Circle"                                     = "circle",
+  "Grid"                                       = "grid",
+  "Random (seeded)"                            = "random",
+  "Manual (drag nodes in Interactive view)"    = "manual"
+)
+
 NET_PRESETS <- c(
   "— none —"                   = "none",
   "APA publication (grayscale-safe)"     = "apa",
@@ -111,6 +135,19 @@ net_default_spec <- function(kind = c("network", "dag"), base = NULL) {
   }
   d
 }
+
+# Soft limits used by the sliders. These are guidance for the UI, NOT clamps:
+# net_spec() only rejects values that are impossible (negative sizes, NA...),
+# so a value typed into a numeric box or restored from a project can exceed
+# the slider range and still draw.
+NET_LIMITS <- list(
+  node_size = c(1, 400), node_size_max = c(1, 600), border_width = c(0, 40),
+  label_size = c(1, 120), label_dist = c(0, 200),
+  edge_threshold = c(0, 10), edge_min_width = c(0, 100), edge_max_width = c(0.1, 200),
+  edge_opacity = c(0, 1), edge_curve = c(-2, 2), arrow_size = c(0, 20), arrow_width = c(0.1, 10),
+  edge_label_size = c(1, 80), highlight_width = c(0, 60),
+  fig_width = c(2, 60), fig_height = c(2, 60), node_alpha = c(0, 1)
+)
 
 #' Fill a (possibly partial / legacy) settings list out to a complete spec.
 #'
@@ -191,6 +228,38 @@ net_resolve_spec <- function(spec) {
     }
   }
   s
+}
+
+# ── Style presets (full, real bundles — none is a "dead" toggle) ──────────────
+net_preset_spec <- function(name, kind = "network") {
+  dag <- identical(kind, "dag")
+  switch(name,
+    apa = c(list(
+      node_color = "#E8E8E8", node_border = "#333333", border_width = 2,
+      label_color = "#000000", bg_color = "#FFFFFF", bg_transparent = FALSE,
+      edge_opacity = 1, node_size = 26, label_size = 11, edge_max_width = 6, edge_min_width = 1,
+      node_color_by = "uniform"),
+      if (dag) list(edge_color = "#222222", undirected_color = "#555555")
+      else list(pos_color = "#2C3E50", neg_color = "#7F7F7F", neg_dashed = TRUE)),
+    bw = c(list(
+      node_color = "#FFFFFF", node_border = "#000000", border_width = 1.8,
+      label_color = "#000000", bg_color = "#FFFFFF", bg_transparent = FALSE,
+      edge_opacity = 1, node_color_by = "uniform", palette = "Pastel1", shape_by = "none"),
+      if (dag) list(edge_color = "#000000", undirected_color = "#555555")
+      else list(pos_color = "#000000", neg_color = "#555555", neg_dashed = TRUE)),
+    cb = c(list(palette = "okabe_ito", node_border = "#222222", edge_opacity = 0.9),
+           if (dag) list(edge_color = "#222222", undirected_color = "#56B4E9")
+           else list(pos_color = unname(CB_SAFE_PALETTE["blue"]), neg_color = unname(CB_SAFE_PALETTE["orange"]))),
+    dark = c(list(
+      bg_color = "#1A1A2E", bg_transparent = FALSE, node_color = "#E94560", node_border = "#FFFFFF",
+      label_color = "#FFFFFF", edge_opacity = 0.9),
+      if (dag) list(node_color = "#16213E", edge_color = "#E8E8E8", undirected_color = "#9AA5B1")
+      else list(pos_color = "#00B4D8", neg_color = "#FF6B6B")),
+    hc = list(high_contrast = TRUE, bg_color = "#FFFFFF", bg_transparent = FALSE, edge_opacity = 1),
+    talk = list(label_size = 18, node_size = 44, edge_max_width = 12, border_width = 3,
+                fig_width = 13.33, fig_height = 7.5, label_bold = TRUE),
+    list()
+  )
 }
 
 # ── Edge tables ───────────────────────────────────────────────────────────────
@@ -928,4 +997,3 @@ draw_network_panel <- function(wm, labels, spec, layout = NULL, title = NULL, ed
   net_render(prep)
   invisible(prep)
 }
-

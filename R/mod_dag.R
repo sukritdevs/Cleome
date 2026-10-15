@@ -472,6 +472,13 @@ dagServer <- function(id, rv) {
       )
     })
 
+    net_controls_server(input, session, "dag", on_reset_layout = function() {
+      rv$dag_manual_positions <- NULL
+      rv$dag_layout_store     <- NULL
+      if (identical(input$layout_algo, "manual")) updateSelectInput(session, "layout_algo", selected = "sugiyama")
+      showNotification("Node positions reset to the computed layout.", type = "message")
+    })
+
     # Preview height follows the export canvas shape, so what you see has the
     # same proportions as the file you save.
     dag_plot_height <- function(out_id) {

@@ -51,6 +51,22 @@ net_controls_ui <- function(ns, kind = c("network", "dag"), base = NULL) {
     open = c("Layout"), multiple = TRUE,
 
     accordion_panel(
+      "Layout", icon = bsicons::bs_icon("grid-3x3"),
+      sel("layout_algo", "Algorithm:", if (dag) NET_DAG_LAYOUT_CHOICES else NET_LAYOUT_CHOICES),
+      div(class = "d-flex gap-2 align-items-end",
+          numericInput(ns("layout_seed"), "Seed:", value = d$layout_seed, step = 1, width = "100px"),
+          actionButton(ns("reroll_layout"), "Re-roll", icon = icon("shuffle"),
+                       class = "btn-sm btn-outline-secondary mb-3"),
+          actionButton(ns("reset_layout"), "Reset positions", icon = icon("rotate-left"),
+                       class = "btn-sm btn-outline-secondary mb-3")),
+      chk("layout_fill", "Stretch layered / grid layouts to fill the canvas"),
+      div(class = "small text-muted",
+          "Positions are computed once and shared by the interactive view, the preview, every ",
+          "download and the report. Drag nodes in the Interactive view to arrange them by hand ",
+          "(switches to “Manual”); “Reset positions” clears that.")
+    ),
+
+    accordion_panel(
       "Nodes", icon = bsicons::bs_icon("circle-fill"),
       if (dag) sel("node_color_by", "Colour nodes by:",
                    c("Uniform" = "uniform", "Role in the DAG (root / mediator / terminal)" = "role",
@@ -126,6 +142,29 @@ net_controls_ui <- function(ns, kind = c("network", "dag"), base = NULL) {
       col("highlight_color", "Highlight colour:"),
       nsl("highlight_width", "Highlight width:", "Outline width of the highlighted nodes.")
     ),
+
+    accordion_panel(
+      "Canvas, legend & style", icon = bsicons::bs_icon("palette-fill"),
+      textInput(ns("title"), "Figure title (optional):", value = d$title),
+      col("bg_color", "Background:"),
+      chk("bg_transparent", "Transparent background (PNG/SVG/PDF/TIFF)"),
+      sel("legend_pos", "Group legend:", c("Right" = "right", "Bottom" = "bottom", "Hidden" = "none")),
+      if (!dag) chk("show_edge_legend", "Show positive/negative edge key"),
+      layout_columns(
+        col_widths = c(6, 6),
+        numericInput(ns("fig_width"),  "Width (in):",  value = d$fig_width,  min = 1, step = 0.5),
+        numericInput(ns("fig_height"), "Height (in):", value = d$fig_height, min = 1, step = 0.5)
+      ),
+      div(class = "small text-muted mb-2",
+          "The preview uses this exact canvas shape, and every export uses it too — text, nodes and ",
+          "lines scale together, so the saved file matches what you see."),
+      chk("high_contrast", "High-contrast mode (black outlines, bold labels, solid edges)"),
+      tags$hr(),
+      sel("preset", "Style preset:", NET_PRESETS),
+      div(class = "d-flex gap-2",
+          actionButton(ns("apply_preset"), "Apply preset", class = "btn-sm btn-outline-primary"),
+          actionButton(ns("reset_defaults"), "Reset all styling", class = "btn-sm btn-outline-secondary"))
+    )
   )
 }
 
@@ -170,3 +209,56 @@ net_update_inputs <- function(session, spec, keys = NULL) {
   }
   invisible(NULL)
 }
+
+#' Server-side wiring shared by both pages: slider <-> exact-box sync (with
+#' range widening), seed re-roll, presets and reset.
+#'
+#' @param on_reset_layout function() called by "Reset positions" (clears the
+#'   page's cached/manual positions).
+net_controls_server <- function(input, session, kind = "network", on_reset_layout = function() NULL,
+                                base = NULL) {
+  for (id in names(NET_SLIDERS)) {
+    local({
+      k <- id
+      rng <- NET_SLIDERS[[k]]
+      observeEvent(input[[paste0(k, "_num")]], {
+        v <- suppressWarnings(as.numeric(input[[paste0(k, "_num")]]))
+        if (length(v) != 1 || is.na(v)) return()
+        lim <- NET_LIMITS[[k]]
+        if (!is.null(lim)) v <- min(lim[2], max(lim[1], v))
+        cur <- suppressWarnings(as.numeric(input[[k]]))
+        if (length(cur) == 1 && !is.na(cur) && isTRUE(all.equal(cur, v))) return()
+        shiny::updateSliderInput(session, k, value = v, min = min(rng[1], v), max = max(rng[2], v))
+      }, ignoreInit = TRUE)
+      observeEvent(input[[k]], {
+        v <- suppressWarnings(as.numeric(input[[k]]))
+        cur <- suppressWarnings(as.numeric(input[[paste0(k, "_num")]]))
+        if (length(v) == 1 && !is.na(v) && !(length(cur) == 1 && !is.na(cur) && isTRUE(all.equal(cur, v))))
+          shiny::updateNumericInput(session, paste0(k, "_num"), value = v)
+      }, ignoreInit = TRUE)
+    })
+  }
+
+  observeEvent(input$reroll_layout, {
+    shiny::updateNumericInput(session, "layout_seed", value = sample.int(99999L, 1L))
+  })
+  observeEvent(input$reset_layout, on_reset_layout())
+
+  observeEvent(input$apply_preset, {
+    pr <- input$preset %||% "none"
+    vals <- net_preset_spec(pr, kind)
+    if (length(vals) == 0) {
+      showNotification("Choose a style preset first.", type = "message")
+      return()
+    }
+    net_update_inputs(session, vals)
+    showNotification(sprintf("%s preset applied.", names(NET_PRESETS)[match(pr, NET_PRESETS)]), type = "message")
+  })
+
+  observeEvent(input$reset_defaults, {
+    net_update_inputs(session, net_default_spec(kind, base))
+    showNotification("Styling reset to defaults.", type = "message")
+  })
+  invisible(NULL)
+}
+
