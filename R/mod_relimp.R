@@ -252,6 +252,50 @@ relimpServer <- function(id, rv) {
       }
     })
 
+    output$relimp_results_ui <- renderUI({
+      err <- fit_error()
+      if (!is.null(err)) return(div(class = "alert alert-danger mt-2", tags$b("Error: "), err))
+      res <- fit_result()
+      if (is.null(res)) return(NULL)
+
+      orient <- relimp_orient_strengths(res$wm, rv$r2_values)
+      orient_note <- switch(orient$orientation,
+        row = "Row sums are labelled \"In-strength (predictability)\" below — they matched this session's Predictability R² values closely.",
+        col = "Column sums are labelled \"In-strength (predictability)\" below — they matched this session's Predictability R² values closely.",
+        "Orientation shown as raw row/column sums - run Predictability first to auto-label which one is \"in-strength\" (they should equal R² exactly for this method)."
+      )
+
+      tagList(
+        card(class = "mt-3",
+          card_header("Directed network"),
+          card_body(
+            plotOutput(ns("relimp_plot"), height = "520px"),
+            div(class = "mt-2", figure_download_ui(ns, "dl_relimp"))
+          )
+        ),
+        card(class = "mt-3",
+          card_header("Row/column sums per node"),
+          card_body(
+            div(class = "alert alert-light border small", orient_note),
+            DTOutput(ns("relimp_table")),
+            div(class = "mt-2", downloadButton(ns("dl_relimp_csv"), "CSV", class = "btn-sm btn-outline-secondary"))
+          )
+        ),
+        interpret_note(
+          interpret = list(
+            tags$p("Read each arrow as \u201cthe source variable accounts for this share of the target's explained variance\u201d. The ", tags$b("in-strength"),
+                   " of a node (all arrows pointing into it) equals its R\u00b2, its predictability; the ", tags$b("out-strength"),
+                   " (all arrows leaving it) is how much of the rest of the network it helps to predict. A node with high out-strength is an important predictor of others, which is not the same as being a cause."),
+            tags$p("Compare with the EBICglasso network from Estimate: edges that appear in both are the most robust connections, whereas edges present only here reflect predictive contribution rather than conditional dependence.")
+          ),
+          report = "A relative importance network (LMG metric; Gr\u00f6mping, 2006) was estimated to show how the explained variance of each symptom was distributed across the other symptoms (cf. Robinaugh et al., 2014). Arrows point from predictor to predicted symptom; in-strength equals node predictability (R\u00b2).",
+          ref_keys = c("groemping_relaimpo", "robinaugh_2014_relimp")
+        )
+      )
+    })
+
+    relimp_spec <- reactive(net_input_spec(input, "dag", base = RELIMP_BASE_SPEC))
+
     output$highlight_nodes_ui <- renderUI({
       res <- fit_result()
       selectizeInput(ns("highlight_nodes"), NULL,
@@ -261,7 +305,33 @@ relimpServer <- function(id, rv) {
     })
     net_controls_server(input, session, "dag", base = RELIMP_BASE_SPEC)
 
+    observe({ rv$relimp_display_settings <- relimp_spec() })
+    observeEvent(rv$ui_restore_token, {
+      vals <- rv$relimp_display_settings
+      req(vals)
+      net_update_inputs(session, net_spec(vals, "dag", base = RELIMP_BASE_SPEC))
+    }, ignoreInit = TRUE)
+
+    draw_relimp_plot <- function() {
+      res <- fit_result(); req(res)
+      s   <- relimp_spec()
+      wm  <- res$wm
+      lbl <- relabel_nodes(res$nodes, node_label_map(rv))
+      dimnames(wm) <- list(lbl, lbl)
+      draw_network_panel(wm, lbl, s, directed = TRUE, kind = "dag")
+    }
+
     output$relimp_plot <- renderPlot(draw_relimp_plot(), res = 110)
+
+    register_figure_downloads(
+      output, "dl_relimp", rv,
+      filename = function(ext) plain_filename("Relative_Importance_Network", ext),
+      draw   = draw_relimp_plot,
+      width  = function() relimp_spec()$fig_width,
+      height = function() relimp_spec()$fig_height,
+      bg     = function() { s <- relimp_spec(); if (isTRUE(s$bg_transparent)) "transparent" else s$bg_color },
+      label  = "Relative importance figure"
+    )
 
     output$relimp_table <- renderDT({
       res <- fit_result(); req(res)
@@ -296,4 +366,3 @@ relimpServer <- function(id, rv) {
     }, ignoreNULL = TRUE)
   })
 }
-
