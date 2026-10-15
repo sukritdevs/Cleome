@@ -984,6 +984,23 @@ dagServer <- function(id, rv) {
       }
     })
 
+    # ── DAG <-> undirected network comparison ─────────────────────────────────
+    # Descriptive-only overlap between this DAG and the main undirected
+    # network (rv$weight_matrix / rv$network_object from Step 3), addressing
+    # FUTURE_PLANS.md's "DAG <-> undirected network integration" item. Only
+    # ever reads rv$weight_matrix/rv$node_names — never writes them, and does
+    # not feed into Steps 4-9 (see this file's header comment on why the two
+    # pipelines stay separate).
+    dag_compare_result <- reactive({
+      req(rv$dag_adjacency)
+      req(rv$weight_matrix)
+      compare_dag_undirected_edges(
+        rv$dag_adjacency, rv$dag_node_names,
+        rv$weight_matrix, rv$node_names,
+        weight_threshold = input$dag_compare_threshold %||% 0
+      )
+    })
+
     output$dag_compare_ui <- renderUI({
       req(rv$dag_adjacency)  # nothing to show before a DAG has been fit at all
 
@@ -1858,4 +1875,3 @@ plot_dag_publication <- function(adj, node_labels = NULL, layout = NULL,
   net_render(prep)
   invisible(prep)
 }
-

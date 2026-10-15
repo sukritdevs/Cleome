@@ -36,6 +36,22 @@ methods_sections <- function(rv) {
   # ── Sample and variables ────────────────────────────────────────────────────
   n <- p$n %||% (if (!is.null(rv$data)) nrow(rv$data) else NA)
   pv <- p$p %||% (if (net) ncol(rv$weight_matrix) else NA)
+  if (!is.na(n) || !is.na(pv)) {
+    types <- if (!is.null(rv$var_manifest) && net) {
+      tt <- vapply(colnames(rv$weight_matrix), function(v) rv$var_manifest[[v]]$type %||% "continuous", "")
+      tab <- table(tt)
+      .mt_list(sprintf("%d %s", as.integer(tab), names(tab)))
+    } else ""
+    grp <- if (!is.null(rv$group_defs) && length(rv$group_defs) > 0) {
+      sprintf(" Variables were organised into %d a priori group%s (%s).", length(rv$group_defs),
+              if (length(rv$group_defs) == 1) "" else "s", .mt_list(vapply(rv$group_defs, `[[`, "", "name")))
+    } else ""
+    ratio <- if (!is.na(n) && !is.na(pv) && pv > 0) sprintf(" This gave %.1f observations per variable.", n / pv) else ""
+    add("Sample and variables",
+        sprintf("The network included %s variables%s, measured in %s participants.%s%s",
+                .mt_int(pv), if (nzchar(types)) sprintf(" (%s)", types) else "", .mt_int(n), ratio, grp),
+        c("fried_cramer", "epskamp_bootnet"))
+  }
 
   # ── Missing data ────────────────────────────────────────────────────────────
   miss <- methods_extra_sentences(rv)$missing_data
@@ -75,6 +91,38 @@ methods_sections <- function(rv) {
         sprintf("Networks were visualised with the qgraph package (Epskamp et al., 2012) using %s. Edge width and saturation are proportional to absolute edge weight, positive and negative edges are drawn in different colours.%s", lay, thr),
         c("epskamp_qgraph", "fruchterman_reingold"))
   }
+
+  # ── Centrality ──────────────────────────────────────────────────────────────
+  if (net && !is.null(rv$centrality_df)) {
+    cs <- rv$centrality_display_settings %||% list()
+    nm <- c(Strength = "strength", ExpectedInfluence = "expected influence (1-step)", ExpectedInfluence2step = "expected influence (2-step)",
+            Betweenness = "betweenness", Closeness = "closeness")
+    meas <- cs$raw_measures %||% c("Strength", "ExpectedInfluence")
+    meas <- c(meas, cs$raw_advanced_measures)
+    scl <- function(m) switch(m %||% "raw", raw = "raw scores", z = "z-standardised scores", both = "both raw and z-standardised scores", "raw scores")
+    entry <- .mt_dlog(rv, "Centrality", "Centrality measure scaling")
+    add("Centrality",
+        sprintf("Node centrality was quantified with %s (Opsahl et al., 2010; Robinaugh, Millner, & McNally, 2016). Strength, betweenness and closeness were shown as %s and expected influence as %s, following the recommendation to report raw scores rather than z-scores alone (Burger et al., 2023). Results were interpreted only for measures with adequate stability (see below).",
+                .mt_list(unname(nm[intersect(meas, names(nm))])), scl(cs$mode), scl(cs$mode_ei)),
+        c("opsahl_centrality", "robinaugh_ei", "burger_reporting_standards", "bringmann_centrality"))
+  }
+
+  # ── Communities and bridge ──────────────────────────────────────────────────
+  if (net && !is.null(rv$community_membership)) {
+    k <- length(unique(rv$community_membership)); src <- rv$community_source %||% "manual"
+    cp <- ap$communities %||% list()
+    alg <- switch(as.character(src),
+      manual = "Communities were defined a priori from theory and the questionnaire structure.",
+      walktrap = sprintf("Communities were detected with the walktrap algorithm (%s random-walk steps; Pons & Latapy, 2005).", cp$walktrap_steps %||% 4),
+      louvain = "Communities were detected with the Louvain algorithm (Blondel et al., 2008), taking the modal solution over repeated runs.",
+      leiden = sprintf("Communities were detected with the Leiden algorithm (resolution = %s; Traag et al., 2019).", cp$leiden_res %||% 1),
+      infomap = "Communities were detected with the Infomap algorithm (Rosvall & Bergstrom, 2008).",
+      spinglass = "Communities were detected with the spinglass algorithm.",
+      ega = "Communities (dimensions) were identified with Exploratory Graph Analysis (Golino & Epskamp, 2017).",
+      sprintf("Communities were determined using %s.", src))
+    add("Community structure", sprintf("%s This yielded %d communit%s: %s.", alg, k, if (k == 1) "y" else "ies", .mt_list(rv$community_labels)),
+        c("pons_walktrap", "blondel_louvain", "traag_leiden", "rosvall_infomap", "golino_ega"))
+  }
   if (net && !is.null(rv$bridge_result)) {
     bs <- rv$bridge_display_settings %||% list()
     add("Bridge centrality",
@@ -95,6 +143,22 @@ methods_sections <- function(rv) {
   # ── Accuracy and stability ──────────────────────────────────────────────────
   b_acc  <- tryCatch(length(rv$boot_accuracy$boots), error = function(e) 0L)
   b_stab <- tryCatch(length(rv$boot_stability$boots), error = function(e) 0L)
+  if (b_acc > 0 || b_stab > 0) {
+    parts <- character()
+    if (b_acc > 0) {
+      st <- tryCatch(stability_accuracy_stats(rv$boot_accuracy), error = function(e) NULL)
+      parts <- c(parts, sprintf("Edge-weight accuracy was assessed with non-parametric case bootstrapping (B = %s), summarised by the mean and range of the width of the 95%% bootstrapped confidence intervals%s (Epskamp, Borsboom, & Fried, 2018; Burger et al., 2023).",
+                                .mt_int(b_acc), if (!is.null(st)) sprintf(" (mean = %.3f, range %.3f–%.3f)", st$mean_width, st$min_width, st$max_width) else ""))
+    }
+    if (b_stab > 0) {
+      cs <- rv$cs_coefficients
+      cs_txt <- if (!is.null(cs) && length(cs) > 0)
+        sprintf(" The CS-coefficients were %s.", .mt_list(sprintf("%.2f for %s", unlist(cs), tolower(.pretty_measure(names(cs)))))) else ""
+      parts <- c(parts, sprintf("Centrality stability was assessed with case-dropping subset bootstrapping (B = %s); the correlation-stability (CS) coefficient is the largest proportion of cases that can be dropped while the correlation between the original and subset centrality orderings stays at or above .70, with values of at least .25 required and .50 preferred.%s",
+                                .mt_int(b_stab), cs_txt))
+    }
+    add("Accuracy and stability", paste(parts, collapse = " "), c("epskamp_bootnet", "burger_reporting_standards"))
+  }
 
   # ── Comparison ──────────────────────────────────────────────────────────────
   cmp <- ap$comparison
@@ -107,6 +171,20 @@ methods_sections <- function(rv) {
     if (isTRUE(cmp$do_nct) || !is.null(nct))
       txt <- paste(txt, sprintf("The Network Comparison Test (van Borkulo et al., 2023) was used to test invariance of network structure and global strength with %s permutations, and of individual edges with Holm correction.", format(cmp$nct_iter %||% 1000, big.mark = ",")))
     add("Network comparison", txt, c("van_borkulo_nct", "burger_reporting_standards"))
+  }
+
+  # ── DAG ─────────────────────────────────────────────────────────────────────
+  if (!is.null(rv$dag_object)) {
+    d <- ap$dag %||% list()
+    dl <- .mt_dlog(rv, "DAG Estimation", "Algorithm")
+    desc <- if (identical(rv$dag_method, "pc")) sprintf("the PC algorithm (alpha = %s)", d$pc_alpha %||% 0.05)
+            else if (isTRUE(rv$dag_hc_bootstrap)) sprintf("score-based hill-climbing with the %s score (%s restarts, %s perturbations), averaged over %s bootstrap resamples with %s (Scutari, 2010; Briganti, Scutari, & McNally, 2023)",
+                   d$score %||% "BIC", d$restart %||% 50, d$perturb %||% 100, .mt_int(rv$dag_n_boot),
+                   if (identical(d$threshold_mode, "manual")) sprintf("a fixed retention threshold of %.2f", d$threshold %||% 0.85) else "the data-driven retention threshold of Scutari & Nagarajan (2013)")
+            else sprintf("score-based hill-climbing with the %s score (Scutari, 2010)", d$score %||% "BIC")
+    add("Directed acyclic graph",
+        sprintf("An exploratory directed acyclic graph was estimated with %s. Arrow directions are hypotheses about possible ordering and not evidence of causation (Ryan, Bringmann, & Schuurman, 2022).", desc),
+        c("scutari_bnlearn", "briganti_bayesian_networks_tutorial", "scutari_nagarajan_threshold", "kalisch_buhlmann_pc", "ryan_causal_network"))
   }
 
   # ── Moderation / relative importance / batch ────────────────────────────────
@@ -162,4 +240,3 @@ methods_paragraph_text <- function(rv) {
   refs <- methods_reference_lines(methods_reference_keys(secs))
   paste0(paste(body, collapse = "\n\n"), "\n\nREFERENCES\n", paste(refs, collapse = "\n"))
 }
-

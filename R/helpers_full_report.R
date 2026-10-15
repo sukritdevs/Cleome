@@ -64,6 +64,15 @@ build_full_report_html <- function(rv, sections, figures = TRUE) {
   )
   body <- character()
 
+  # ── Methods ────────────────────────────────────────────────────────────────
+  if ("methods" %in% secs) {
+    ms <- tryCatch(methods_sections(rv), error = function(e) list())
+    body <- c(body, "<h2>Methods</h2>",
+              if (length(ms) == 0) "<p><i>No analyses have been run yet.</i></p>"
+              else vapply(ms, function(s) sprintf("<p><b>%s.</b> %s</p>", html_esc(s$heading), linkify_citations(s$text)), ""))
+    ref_keys <- c(ref_keys, methods_reference_keys(ms))
+  }
+
   # ── Network summary ────────────────────────────────────────────────────────
   if ("summary" %in% secs) {
     wm <- rv$weight_matrix
@@ -94,11 +103,70 @@ build_full_report_html <- function(rv, sections, figures = TRUE) {
     }
   }
 
+  # ── Centrality ─────────────────────────────────────────────────────────────
+  if ("centrality" %in% secs && !is.null(rv$centrality_df)) {
+    d <- rv$centrality_df
+    num <- vapply(d, is.numeric, logical(1))
+    raw <- d; raw[num] <- lapply(raw[num], round, digits = 3)
+    z <- d; z[num] <- lapply(d[num], .et_zscore); z[num] <- lapply(z[num], round, digits = 3)
+    body <- c(body, "<h2>Centrality Indices</h2>",
+              .fr_para("Raw centrality scores are reported alongside standardised scores because z-scores can exaggerate the differences between indices and hide how much raw values vary between nodes (Burger et al., 2023). Expected influence preserves edge signs (Robinaugh, Millner, & McNally, 2016)."),
+              .fr_table(raw, nt(), "Raw Centrality Indices", note = "Raw scores as returned by qgraph."),
+              .fr_table(z, nt(), "Standardised (z-score) Centrality Indices", note = "z-scores computed across nodes."),
+              fig("centrality"))
+    ref_keys <- c(ref_keys, "robinaugh_ei", "burger_reporting_standards", "opsahl_centrality")
+  }
+
+  # ── Accuracy and stability ─────────────────────────────────────────────────
+  if ("stability" %in% secs && (!is.null(rv$cs_coefficients) || !is.null(rv$boot_accuracy))) {
+    acc <- tryCatch(stability_accuracy_stats(rv$boot_accuracy), error = function(e) NULL)
+    tbl <- tryCatch(stability_tables(p, acc, rv$cs_coefficients, tryCatch(length(rv$boot_stability$boots), error = function(e) NULL)),
+                    error = function(e) list())
+    txt <- tryCatch(stability_results_text(acc, rv$cs_coefficients, p), error = function(e) list())
+    body <- c(body, "<h2>Centrality Stability (CS-Coefficients) and Edge Accuracy</h2>",
+              if (!is.null(txt$acc_html)) paste0("<p>", txt$acc_html, "</p>"), tbl$acc, fig("edge_accuracy"), fig("edge_difference"),
+              if (!is.null(txt$cs_html)) paste0("<p>", txt$cs_html, "</p>"), tbl$cs, fig("stability"),
+              .fr_para("CS-coefficients of at least .25 are required and .50 or more preferred before centrality rankings are interpreted (Epskamp, Borsboom, & Fried, 2018)."))
+    ref_keys <- c(ref_keys, "epskamp_bootnet", "burger_reporting_standards")
+  }
+
   # ── Communities ────────────────────────────────────────────────────────────
   if ("communities" %in% secs && !is.null(rv$community_membership)) {
     nodes <- rv$node_names %||% paste0("V", seq_along(rv$community_membership))
     df <- data.frame(Variable = unname(nodes), Community = rv$community_labels[rv$community_membership], stringsAsFactors = FALSE)
     body <- c(body, "<h2>Community Membership</h2>", .fr_table(df, nt(), "Community Membership of Each Variable"))
+  }
+
+  # ── Bridge ─────────────────────────────────────────────────────────────────
+  if ("bridge" %in% secs && !is.null(rv$bridge_result)) {
+    bt <- export_table_build(rv, "bridge")
+    if (!is.null(bt)) {
+      keep <- c("Node", "Community", grep("^Bridge", colnames(bt), value = TRUE)); keep <- keep[keep %in% colnames(bt) & !grepl("\\(z\\)$", keep)]
+      body <- c(body, "<h2>Bridge Centrality</h2>",
+                .fr_para("Bridge centrality identifies nodes that connect communities (Jones, Ma, & McNally, 2021). It is a property of the estimated network and should be treated as hypothesis-generating."),
+                .fr_table(bt[, keep, drop = FALSE], nt(), "Bridge Centrality Indices"), fig("bridge"))
+      ref_keys <- c(ref_keys, "jones_bridge")
+    }
+  }
+
+  # ── Predictability ─────────────────────────────────────────────────────────
+  if ("predictability" %in% secs && !is.null(rv$r2_values)) {
+    pr <- export_table_build(rv, "predictability")
+    r2 <- rv$r2_values
+    body <- c(body, "<h2>Predictability</h2>",
+              .fr_para(sprintf("Mean node predictability was %.2f (range %.2f–%.2f), i.e. on average %.0f%% of a node's variance was explained by its neighbours (Haslbeck & Fried, 2017).",
+                               mean(r2, na.rm = TRUE), min(r2, na.rm = TRUE), max(r2, na.rm = TRUE), 100 * mean(r2, na.rm = TRUE))),
+              .fr_table(pr[, c("Label", "R2"), drop = FALSE], nt(), "Node Predictability (R²)"), fig("predictability"))
+    ref_keys <- c(ref_keys, "haslbeck_predictability")
+  }
+
+  # ── DAG ────────────────────────────────────────────────────────────────────
+  if ("dag" %in% secs && !is.null(rv$dag_adjacency)) {
+    de <- export_table_build(rv, "dag_edges")
+    body <- c(body, "<h2>Directed Acyclic Graph</h2>",
+              .fr_para("The directed graph is exploratory. Arrows describe a possible ordering consistent with the data, not established causal effects (Ryan, Bringmann, & Schuurman, 2022; Briganti, Scutari, & McNally, 2023)."),
+              if (!is.null(de)) .fr_table(de, nt(), "Arrows of the Estimated Directed Graph"), fig("dag_bic"), fig("dag_direction"), fig("dag"))
+    ref_keys <- c(ref_keys, "briganti_bayesian_networks_tutorial", "ryan_causal_network")
   }
 
   # ── Decisions ──────────────────────────────────────────────────────────────
@@ -119,4 +187,3 @@ build_full_report_html <- function(rv, sections, figures = TRUE) {
     sprintf('<p class="draft">Generated with Cleome on %s. Machine-generated draft: verify every value and add your own interpretation before submission.</p>', format(Sys.Date(), "%d %B %Y")),
     "</body></html>")
 }
-

@@ -222,6 +222,26 @@ build_replication_script <- function(rv) {
     add("\n")
   }
 
+  # ── DAG ────────────────────────────────────────────────────────────────────
+  if (!is.null(rv$dag_object)) {
+    add(.rs_section(nxt(), "Directed acyclic graph (DAG)"))
+    dl <- .apa_dlog_latest(rv, "DAG Estimation", "Algorithm")
+    dv <- rv$dag_display_settings %||% list()
+    add("df_dag <- df[complete.cases(df), ]\n")
+    if (identical(rv$dag_method, "pc")) {
+      add("cor_mat <- qgraph::cor_auto(df_dag)\n",
+          "dag_fit <- pcalg::pc(suffStat = list(C = cor_mat, n = nrow(df_dag)), indepTest = pcalg::gaussCItest, alpha = ",
+          .rs_num(ap$dag$pc_alpha, "0.05"), ", labels = colnames(df_dag))\n")
+    } else if (isTRUE(rv$dag_hc_bootstrap)) {
+      add("dag_boot <- bnlearn::boot.strength(df_dag, R = ", .rs_num(rv$dag_n_boot, "500"), ", algorithm = \"hc\",\n",
+          "  algorithm.args = list(score = ", .rs_q(ap$dag$score %||% "bic-g"), ", restart = ", .rs_num(ap$dag$restart, "50"), ", perturb = ", .rs_num(ap$dag$perturb, "100"), "))\n",
+          "dag_fit  <- bnlearn::averaged.network(dag_boot", if (identical(ap$dag$threshold_mode, "manual")) paste0(", threshold = ", .rs_num(ap$dag$threshold, "0.85")) else "", ")\n")
+    } else {
+      add("dag_fit <- bnlearn::hc(df_dag, score = ", .rs_q(ap$dag$score %||% "bic-g"), ", restart = ", .rs_num(ap$dag$restart, "50"), ", perturb = ", .rs_num(ap$dag$perturb, "100"), ")\n")
+    }
+    add("# app result: ", if (!is.null(dl)) dl$choice else "", "\n\n")
+  }
+
   # ── comparison ─────────────────────────────────────────────────────────────
   cmp <- ap$comparison
   if (!is.null(cmp)) {
@@ -270,4 +290,3 @@ build_replication_script <- function(rv) {
   add("sessionInfo()\n")
   paste(out, collapse = "")
 }
-
