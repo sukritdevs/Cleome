@@ -521,6 +521,22 @@ communitiesServer <- function(id, rv) {
       )
     })
 
+    output$algo_params <- renderUI({
+      switch(input$algo,
+        walktrap  = numericInput(ns("walktrap_steps"), "Random walk steps:", 4, 2, 10),
+        louvain   = numericInput(ns("louvain_runs"), "Runs (modal solution used):", 100, 10, 500),
+        leiden    = numericInput(ns("leiden_res"), "Resolution parameter:", 1, 0.1, 5),
+        infomap   = numericInput(ns("infomap_trials"), "Number of trials (best solution used):", 10, 1, 100),
+        spinglass = div(
+          critical_warning("Spinglass requires a fully connected network. It will fail
+                           if any edges are zero (which is common after EBICglasso
+                           regularisation). Only use with unregularised networks."),
+          numericInput(ns("spinglass_spins"), "Number of spins:", 25, 5, 100)
+        ),
+        NULL
+      )
+    })
+
     output$algo_info <- renderUI({
       switch(input$algo,
         walktrap = div(class = "alert alert-secondary small p-2 mt-2",

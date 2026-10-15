@@ -298,6 +298,31 @@ decisionlogServer <- function(id, rv) {
 
       # 3. Centrality stability (CS-coefficients) -------------------------------
       cs <- rv$cs_coefficients
+      check3 <- if (is.null(cs) || length(cs) == 0) {
+        .dl_compliance_card(
+          "fail", "Centrality stability not yet assessed",
+          "No case-dropping bootstrap has been run to compute CS-coefficients (Stability).",
+          citation_keys = c("epskamp_bootnet")
+        )
+      } else {
+        cs_vals <- unlist(cs)
+        cs_txt  <- paste(sprintf("%s = %s", names(cs), round(cs_vals, 2)), collapse = ", ")
+        if (any(cs_vals < 0.25, na.rm = TRUE)) {
+          .dl_compliance_card(
+            "warning", "Centrality stability assessed — some coefficients below threshold",
+            "One or more CS-coefficients fall below the 0.25 threshold. Per this app's own stability_badge() thresholds and Epskamp et al. (2018), centrality rankings below this level should not be interpreted or reported.",
+            detail = paste0("CS-coefficients: ", cs_txt),
+            citation_keys = c("epskamp_bootnet")
+          )
+        } else {
+          .dl_compliance_card(
+            "pass", "Centrality stability assessed and adequate",
+            "All computed CS-coefficients meet or exceed the 0.25 minimum threshold.",
+            detail = paste0("CS-coefficients: ", cs_txt),
+            citation_keys = c("epskamp_bootnet")
+          )
+        }
+      }
 
       # 4. Raw AND z-scored Expected Influence both considered ------------------
       # mod_centrality.R logs step="Centrality", decision="Centrality measure
