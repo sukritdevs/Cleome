@@ -347,6 +347,22 @@ app_server <- function(input, output, session) {
   # ── Named projects ─────────────────────────────────────────────────────────
   projects_version <- reactiveVal(0L)
 
+  save_project_as <- function(name) {
+    snap <- reactiveValuesToList(rv)
+    snap$shown_alerts <- NULL
+    snap$project_name <- name
+    tryCatch({
+      save_project_snapshot(snap, name, dir = project_store_dir())
+      rv$project_name <- name
+      saved_sig(isolate(state_sig()))
+      projects_version(projects_version() + 1L)
+      TRUE
+    }, error = function(e) {
+      showNotification(paste("Could not save project:", conditionMessage(e)), type = "error", duration = NULL)
+      FALSE
+    })
+  }
+
   show_projects_modal <- function() {
     showModal(modalDialog(
       title = tags$span(bsicons::bs_icon("folder2-open"), " Projects"),
@@ -563,4 +579,3 @@ app_server <- function(input, output, session) {
   decisionlogServer(   "decisionlog", rv)
   pipelineServer(      "pipeline", rv, root = session)
 }
-
