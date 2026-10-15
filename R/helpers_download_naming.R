@@ -63,6 +63,26 @@ slugify <- function(x) {
 
 dl_date <- function() format(Sys.Date(), "%Y-%m-%d")
 
+# ── Master figure order (must match mod_reporting.R's
+# build_report_figure_specs() 1-8 exactly — see the comment at the top of
+# that function) ─────────────────────────────────────────────────────────
+#' NOTE on the three "dag*" keys: bnlearn hill-climbing has two genuinely
+#' different presentation modes (see mod_dag.R) — a single one-shot fit,
+#' shown as ONE plain plot ("dag"), or the recommended bootstrap-averaged
+#' fit, shown as TWO companion figures ("dag_bic" = edges weighted by
+#' arc-strength/BIC importance, "dag_direction" = edges weighted by
+#' bootstrap-estimated directional probability). Exactly one of {"dag"} or
+#' {"dag_bic","dag_direction"} is ever available at once (mutually exclusive
+#' on rv$dag_hc_bootstrap), so their shared position in this ordered list
+#' never actually produces overlapping numbers in practice. An earlier
+#' version of this list had only a single "dag" key that was silently
+#' pointing the APA docx / figure bundle at just ONE of the two bootstrap-
+#' mode figures, undercounting what should have been 2 DAG figures whenever
+#' bootstrap mode was used.
+FIGURE_KEYS <- c("network", "centrality", "edge_accuracy", "edge_difference",
+                  "stability", "bridge", "predictability",
+                  "dag", "dag_bic", "dag_direction")
+
 FIGURE_AVAILABLE <- list(
   network         = function(rv) !is.null(rv$weight_matrix),
   centrality      = function(rv) !is.null(rv$centrality_df),
@@ -135,4 +155,3 @@ table_filename <- function(rv, key, desc, ext) {
 plain_filename <- function(desc, ext) {
   paste0(slugify(desc), " (", dl_date(), ").", ext)
 }
-

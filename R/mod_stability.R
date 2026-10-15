@@ -233,6 +233,97 @@ stabilityServer <- function(id, rv) {
           )
         ),
 
+        # ── Tab 2: Edge difference testing ───────────────────────────────────
+        nav_panel(
+          "Edge Difference Tests",
+          icon = bsicons::bs_icon("arrows-collapse"),
+
+          uiOutput(ns("diff_test_banner")),
+          div(
+            class = "d-flex align-items-center gap-2 mb-2",
+            style = "max-width:320px;",
+            tags$span(class = "small text-muted flex-shrink-0", "Plot text size:"),
+            sliderInput(ns("diff_text_size"), NULL, 6, 20, 12, 1, width = "100%")
+          ),
+          # Static container — always present in the DOM from first render.
+          # This used to be generated dynamically inside output$diff_test_ui,
+          # recreated every time boot_accuracy() changed — the same moment
+          # output$diff_plot (which also depends on boot_accuracy()) was
+          # invalidated. The container was torn down/rebuilt in the same
+          # tick the plot image was pushed to it, so the image never landed.
+          # Keeping it static removes the race; only its content changes now.
+          plotOutput(ns("diff_plot"), height = "900px"),
+          div(
+            class = "mt-2 d-flex gap-2",
+            figure_download_ui(ns, "dl_diff", label = NULL)
+          ),
+          interpret_note(
+            interpret = list(
+              tags$p("Two edges that look different in your network may not be statistically distinguishable once sampling variability is taken into account. This matrix compares every pair of edges using their bootstrap distributions: a ", tags$b("black"), " cell means the two edges differ significantly, a ", tags$b("grey"), " cell means no reliable difference. The diagonal shows each edge's own CI width."),
+              tags$p("Do not rank or compare individual edge weights (for example, to say one symptom pair is 'stronger' than another) unless the difference test supports it.")
+            ),
+            report = "Bootstrapped difference tests indicated that the strongest edges (e.g., A\u2013B and C\u2013D) did not differ significantly from one another, so the ordering of the top edges should be interpreted with caution (Epskamp, Borsboom, & Fried, 2018).",
+            ref_keys = c("epskamp_bootnet", "burger_reporting_standards")
+          )
+        ),
+
+        # ── Tab 3: Case-dropping stability ───────────────────────────────────
+        nav_panel(
+          "Centrality Stability (Case-Dropping)",
+          icon = bsicons::bs_icon("person-dash"),
+
+          layout_sidebar(
+            sidebar = sidebar(
+              width = 260,
+              sliderInput(ns("n_boots_stab"), "Bootstrap samples (B):",
+                          min = if (is_mgm) 100 else 500, max = boot_max,
+                          value = boot_default, step = 100),
+              mgm_speed_note,
+              uiOutput(ns("time_est_stab")),
+              checkboxGroupInput(
+                ns("stab_measures"),
+                "Centrality measures:",
+                choices  = c("Strength"              = "strength",
+                             "Expected Influence"    = "expectedInfluence",
+                             "Betweenness"           = "betweenness",
+                             "Closeness"             = "closeness"),
+                selected = c("strength", "expectedInfluence")
+              ),
+              actionButton(ns("run_stability"), "Run Case-Dropping Bootstrap",
+                           class = "btn-primary w-100", icon = icon("play")),
+              uiOutput(ns("stab_progress_ui")),
+              uiOutput(ns("cores_display")),
+              uiOutput(ns("stability_run_status")),
+              tags$hr(),
+              tags$b("Line colours:", class = "small d-block mb-1"),
+              div(class = "d-flex align-items-center gap-2 mb-1",
+                  colourpicker::colourInput(ns("col_strength"), "Strength", value = "#2980b9", showColour = "background"),
+                  tags$span(class = "small", "Strength")),
+              div(class = "d-flex align-items-center gap-2 mb-1",
+                  colourpicker::colourInput(ns("col_ei"), "Exp. Influence", value = "#27ae60", showColour = "background"),
+                  tags$span(class = "small", "Exp. Influence")),
+              div(class = "d-flex align-items-center gap-2 mb-1",
+                  colourpicker::colourInput(ns("col_between"), "Betweenness", value = "#e74c3c", showColour = "background"),
+                  tags$span(class = "small", "Betweenness")),
+              div(class = "d-flex align-items-center gap-2 mb-1",
+                  colourpicker::colourInput(ns("col_close"), "Closeness", value = "#8e44ad", showColour = "background"),
+                  tags$span(class = "small", "Closeness"))
+            ),
+            div(
+              uiOutput(ns("boot_error_diag_stab")),
+              uiOutput(ns("cs_dashboard")),
+              tags$hr(),
+              plotOutput(ns("stability_plot"), height = "400px"),
+              div(
+                class = "mt-2 d-flex gap-2",
+                figure_download_ui(ns, "dl_stab", label = NULL),
+                downloadButton(ns("dl_stab_csv"), "CSV",  class = "btn-sm btn-outline-secondary")
+              ),
+                uiOutput(ns("cs_interpret"))
+            )
+          )
+        ),
+
         # ── Tab 4: Summary dashboard ─────────────────────────────────────────
         nav_panel(
           "Stability Dashboard",
@@ -584,6 +675,21 @@ stabilityServer <- function(id, rv) {
     },
     height = 900)
 
+    register_figure_downloads(
+      output, "dl_diff", rv,
+      filename = function(ext) fig_filename(rv, "edge_difference", "Edge_Difference_Test", ext),
+      draw = function() {
+        b <- boot_accuracy(); req(b)
+        # bootnet's difference plot RETURNS a ggplot rather than drawing it
+        result <- tryCatch(
+          draw_bootnet_difference_plot(b, text_size = input$diff_text_size %||% 12),
+          error = function(e) NULL
+        )
+        if (!is.null(result) && inherits(result, "ggplot")) print(result)
+      },
+      width = 12, height = 11, label = "Edge difference figure"
+    )
+
     # ── Case-dropping progress timer ─────────────────────────────────────────
     stab_running    <- reactiveVal(FALSE)
     stab_start_time <- reactiveVal(NULL)
@@ -742,6 +848,30 @@ stabilityServer <- function(id, rv) {
         plot.new(); text(0.5, 0.5, "Stability plot failed.", cex = 1.2)
       })
     })
+
+    register_figure_downloads(
+      output, "dl_stab", rv,
+      filename = function(ext) fig_filename(rv, "stability", "Centrality_Stability", ext),
+      draw = function() {
+        req(boot_stability())
+        measures <- input$stab_measures
+        color_map <- c(
+          strength          = input$col_strength  %||% "#2980b9",
+          expectedInfluence = input$col_ei        %||% "#27ae60",
+          betweenness       = input$col_between   %||% "#e74c3c",
+          closeness         = input$col_close     %||% "#8e44ad"
+        )
+        custom_colors <- color_map[intersect(names(color_map), measures)]
+        tryCatch({
+          p <- plot(boot_stability(), statistics = measures)
+          if (inherits(p, "ggplot")) print(p + ggplot2::scale_color_manual(values = custom_colors))
+          else print(p)
+        }, error = function(e) {
+          plot.new(); text(0.5, 0.5, "Stability plot failed.", cex = 1.2)
+        })
+      },
+      width = 10, height = 7, label = "Stability figure"
+    )
     output$dl_stab_csv <- downloadHandler(
       filename = function() table_filename(rv, "stability", "Centrality_Stability_CS_Coefficients", "csv"),
       content  = safe_download(function(file) {
@@ -1159,4 +1289,3 @@ stability_report_html <- function(p, b_acc, b_stab, cs, B_stab, ci_args = list()
                   subtitle = paste0("Generated ", format(Sys.Date(), "%d %B %Y")),
                   ref_keys = c("epskamp_bootnet", "burger_reporting_standards"))
 }
-
