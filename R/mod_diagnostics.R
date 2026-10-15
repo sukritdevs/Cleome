@@ -70,6 +70,49 @@ diagnosticsServer <- function(id, rv) {
             " Load data in Import to see diagnostics.")
     })
 
+    # ── Sample size banner (replaces big value boxes) ─────────────────────────
+    output$sample_size_banner <- renderUI({
+      req(rv$data)
+      df <- active_data()
+      n  <- nrow(df)
+      p  <- ncol(df)
+      bi <- sample_size_badge(n, p)
+
+      {
+        ratio <- n / p
+        guidance <- if (ratio < 3)
+          "N:p ratio is critically low. Network edge weights will be highly unstable and should not be interpreted without very large uncertainty acknowledgements. Consider reducing the number of variables or collecting substantially more data."
+        else if (ratio < 5)
+          "N:p ratio is low. Regularisation (e.g. EBICglasso) is essential. Run and report stability analysis before drawing any conclusions. Fried & Cramer (2017) flag N:p < 5 as high-risk."
+        else if (ratio < 10)
+          "N:p ratio is borderline. Stability analysis is essential before publication. Epskamp et al. (2018) recommend N:p ≥ 5 as a minimum; ≥ 10 is preferable for reliable centrality estimates."
+        else if (ratio < 20)
+          "N:p ratio is adequate. Standard analysis is appropriate. Stability analysis is still recommended to verify centrality ordering (Epskamp et al., 2018)."
+        else
+          "N:p ratio is excellent. This sample is well-powered for reliable network estimation and centrality interpretation."
+
+        div(
+          class = paste0("alert alert-", bi$class, " mb-3"),
+          style = "font-size:0.87rem;",
+          div(
+            class = "d-flex align-items-center gap-3 mb-1",
+            tags$i(class = paste0("bi bi-", bi$icon, " fs-4")),
+            div(
+              tags$strong(bi$label),
+              tags$span(class = "text-muted ms-3 small",
+                        paste0("N = ", n, "  |  p = ", p, " variables  |  N:p = ", round(ratio, 1)))
+            )
+          ),
+          div(class = "mt-1", guidance),
+          div(
+            class = "mt-1 small text-muted",
+            "Ratio guidance: < 3 = critical, 3–5 = low, 5–10 = borderline, 10–20 = adequate, ≥ 20 = excellent. ",
+            "See Epskamp, Borsboom, & Fried (2018) and Fried & Cramer (2017)."
+          )
+        )
+      }
+    })
+
     # ── Distributions ──────────────────────────────────────────────────────────
     output$distribution_ui <- renderUI({
       req(rv$data)
