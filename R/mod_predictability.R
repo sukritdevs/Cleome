@@ -154,6 +154,27 @@ predictabilityServer <- function(id, rv) {
       )
     })
 
+    output$pred_interpret <- renderUI({
+      r2 <- pred_result()
+      map <- node_label_map(rv)
+      example <- if (!is.null(r2) && length(r2) > 0) {
+        lbl <- relabel_named_vector(r2, map)
+        sprintf("Mean node predictability was %.2f, meaning that on average %.0f%% of the variance of each node was explained by its neighbouring nodes. Predictability was highest for %s (%.2f) and lowest for %s (%.2f).",
+                mean(lbl, na.rm = TRUE), 100 * mean(lbl, na.rm = TRUE),
+                names(which.max(lbl)), max(lbl, na.rm = TRUE), names(which.min(lbl)), min(lbl, na.rm = TRUE))
+      } else NULL
+      interpret_note(
+        interpret = list(
+          tags$p("For each node, R\u00b2 is the proportion of its variance explained by all the nodes it is connected to. R\u00b2 = 0.30 means its neighbours account for 30% of its variation; the rest is due to factors outside the network (measurement error, unmeasured causes). ",
+                 "It shows how self-contained or externally driven each node is, and how much the network could in principle influence it (Haslbeck & Fried, 2017)."),
+          tags$p("Report it as a companion to centrality, not a replacement. It is an in-sample statistic, so it says nothing about causal direction and should not be compared across studies with different variables or estimation methods. For binary or categorical nodes the accuracy-based measure is shown instead of R\u00b2 (Haslbeck & Waldorp, 2018).")
+        ),
+        report = if (!is.null(example)) tagList(example, tags$div(class = "small text-muted mt-1", "(Filled in from your results; edit before use.)")) else
+          "Mean node predictability was 0.26, meaning that on average 26% of the variance of each node was explained by its neighbours (cf. McNally et al., 2017); predictability was highest for node A (0.36).",
+        ref_keys = c("haslbeck_predictability", "haslbeck_pred_method", "mcnally_ocd_depression_bayesian")
+      )
+    })
+
     draw_pred_plot <- function() {
       r2 <- pred_result()
       req(r2)

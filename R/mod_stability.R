@@ -401,6 +401,42 @@ stabilityServer <- function(id, rv) {
       }
     })
 
+    output$acc_interpret <- renderUI({
+      acc <- stability_accuracy_stats(boot_accuracy())
+      txt <- stability_results_text(acc, NULL, NULL)
+      interpret_note(
+        interpret = list(
+          tags$p("Each row is one edge; the bar spans the 95% bootstrapped confidence interval of its weight when the data are resampled. ",
+                 tags$b("Narrow intervals"), " mean a precisely estimated edge, ", tags$b("wide intervals"), " a poorly estimated one."),
+          tags$p("For regularised networks, judge precision by the ", tags$b("width"), " of the intervals (summarised as their mean and range) rather than by whether an interval includes zero, because regularisation pulls weak edges to exactly zero (Burger et al., 2023). ",
+                 "There is no formal cut-off for an acceptable mean width; compare it with the size of your edges, and be cautious ranking edges whose intervals overlap widely.")
+        ),
+        report = if (!is.null(txt$acc)) tagList(txt$acc, tags$div(class = "small text-muted mt-1", "(Filled in from your bootstrap results; edit before use.)")) else
+          "Edge-weight accuracy was assessed with B = 1,000 non-parametric bootstraps; the mean width of the 95% confidence intervals was X (range a\u2013b) (Epskamp, Borsboom, & Fried, 2018).",
+        ref_keys = c("epskamp_bootnet", "burger_reporting_standards")
+      )
+    })
+
+    output$cs_interpret <- renderUI({
+      cs <- rv$cs_coefficients
+      txt <- stability_results_text(NULL, cs, NULL)
+      interpret_note(
+        interpret = list(
+          tags$p("The bootstrap repeatedly drops a growing share of participants (10% to 80%), re-estimates the network, and checks whether the centrality ordering still agrees with the full-sample ordering. The ",
+                 tags$b("CS-coefficient"), " is the largest share of participants that can be dropped while the average correlation with the original ordering stays at or above 0.70."),
+          tags$ul(
+            tags$li(tags$b("CS \u2265 0.50"), ": good stability, centrality rankings can be interpreted."),
+            tags$li(tags$b("CS 0.25\u20130.49"), ": adequate, interpret cautiously and note it as a limitation."),
+            tags$li(tags$b("CS < 0.25"), ": do not interpret the centrality ranking; report the low stability itself as a finding.")
+          ),
+          tags$p("Report a CS-coefficient for every centrality measure you interpret (Epskamp, Borsboom, & Fried, 2018; Burger et al., 2023).")
+        ),
+        report = if (!is.null(txt$cs)) tagList(txt$cs, tags$div(class = "small text-muted mt-1", "(Filled in from your bootstrap results; edit before use.)")) else
+          "Centrality stability was good for strength (CS = 0.75) and expected influence (CS = 0.75), exceeding the recommended minimum of 0.25 and preferred value of 0.50 (Epskamp, Borsboom, & Fried, 2018).",
+        ref_keys = c("epskamp_bootnet", "burger_reporting_standards", "bringmann_centrality")
+      )
+    })
+
     output$accuracy_summary <- renderUI({
       b <- boot_accuracy()
       if (is.null(b)) return(NULL)
@@ -613,6 +649,30 @@ stabilityServer <- function(id, rv) {
       }
     })
 
+    output$cs_dashboard <- renderUI({
+      cs <- rv$cs_coefficients
+      if (is.null(cs)) return(NULL)
+
+      badge_items <- lapply(names(cs), function(m) {
+        div(class = "mb-2",
+            tags$b(m, ": "),
+            stability_badge(cs[[m]]),
+            tags$br(),
+            tags$small(class = "text-muted",
+                        cs_interpretation(cs[[m]]))
+        )
+      })
+
+      div(
+        class = "alert alert-secondary p-3",
+        tags$h6(tags$b("CS-Coefficients (Correlation Stability)")),
+        badge_items,
+        tags$hr(class = "my-2"),
+        tags$small(class = "text-muted",
+                   "CS ≥ 0.50: Excellent | CS 0.25–0.50: Adequate | CS < 0.25: Do not interpret")
+      )
+    })
+
     output$stability_plot <- renderPlot({
       b <- boot_stability()
       req(b)
@@ -634,6 +694,63 @@ stabilityServer <- function(id, rv) {
       }, error = function(e) {
         plot.new(); text(0.5, 0.5, "Stability plot failed.", cex = 1.2)
       })
+    })
+
+    # ── Summary dashboard: publication-ready, copyable tables ─────────────────
+    output$summary_dashboard <- renderUI({
+      b_acc  <- boot_accuracy()
+      b_stab <- boot_stability()
+      cs     <- rv$cs_coefficients
+      p      <- rv$estimation_params %||% list()
+
+      if (is.null(b_acc) && is.null(b_stab)) {
+        return(div(class = "alert alert-info",
+                   "Run the edge bootstrap (first tab) and the case-dropping bootstrap (third tab) to build the summary tables."))
+      }
+      acc <- stability_accuracy_stats(b_acc)
+      tbl <- stability_tables(p, acc, cs, input$n_boots_stab)
+      txt <- stability_results_text(acc, cs, p)
+      recs <- .stability_burger_recommendations(rv, b_acc, cs, input)
+
+      copy_btn <- function(target, label) {
+        tags$button(type = "button", class = "btn btn-sm btn-outline-primary",
+                    onclick = sprintf("Cleome.copyEl('%s', this)", target),
+                    bsicons::bs_icon("clipboard"), tags$span(class = "ms-1", label))
+      }
+
+      tagList(
+        div(class = "cl-lead",
+            tags$p("These tables follow APA 7 layout. Press ", tags$b("Copy table"), " and paste into Word or Google Docs; the formatting is kept. ",
+                   "Numbers update whenever you re-run a bootstrap.")),
+        if (!is.null(tbl$acc)) div(
+          class = "mb-4",
+          div(class = "d-flex justify-content-between align-items-center mb-1",
+              tags$b("Table 1"), copy_btn("#stab_tbl_acc", "Copy table")),
+          div(id = "stab_tbl_acc", class = "apa-paper", HTML(tbl$acc))
+        ) else div(class = "text-muted small mb-3", "Edge-accuracy bootstrap not run yet."),
+        if (!is.null(tbl$cs)) div(
+          class = "mb-4",
+          div(class = "d-flex justify-content-between align-items-center mb-1",
+              tags$b("Table 2"), copy_btn("#stab_tbl_cs", "Copy table")),
+          div(id = "stab_tbl_cs", class = "apa-paper", HTML(tbl$cs))
+        ) else div(class = "text-muted small mb-3", "Case-dropping bootstrap not run yet."),
+
+        tags$h6(class = "mt-3", "Draft results text"),
+        div(id = "stab_results_text", class = "cl-guide-quote",
+            HTML(paste(c(txt$acc_html, txt$cs_html), collapse = "<br><br>"))),
+        copy_btn("#stab_results_text", "Copy text"),
+
+        interpret_note(
+          interpret = tagList(
+            tags$p("Checked live against this session (Burger et al., 2023 reporting standards); see the Decision Log for the full checklist."),
+            tags$ul(class = "list-unstyled",
+                    lapply(recs$items, function(it)
+                      tags$li(class = "mb-2 d-flex gap-2 align-items-start", it$icon, tags$span(it$text))))
+          ),
+          title = "Reporting checks",
+          ref_keys = c("burger_reporting_standards")
+        )
+      )
     })
 
   })
@@ -811,3 +928,126 @@ stability_accuracy_stats <- function(b_acc) {
        mean_width = mean(w_nz, na.rm = TRUE), min_width = min(w_nz, na.rm = TRUE), max_width = max(w_nz, na.rm = TRUE),
        B = length(b_acc$boots))
 }
+
+#' Draft Results sentences (plain text with citations, and HTML with links).
+stability_results_text <- function(acc, cs, p) {
+  out <- list(acc = NULL, cs = NULL, acc_html = NULL, cs_html = NULL)
+  if (!is.null(acc)) {
+    t <- sprintf(paste0("Edge-weight accuracy was assessed with %s non-parametric bootstrap samples. The mean width of the 95%% bootstrapped confidence intervals ",
+                        "of the non-zero edges was %.3f (range %.3f\u2013%.3f), indicating that edge weights were estimated %s (Epskamp, Borsboom, & Fried, 2018)."),
+                 format(acc$B, big.mark = ","), acc$mean_width, acc$min_width, acc$max_width,
+                 if (acc$mean_width < 0.2) "with good precision" else if (acc$mean_width < 0.4) "with moderate precision" else "with limited precision")
+    out$acc <- t; out$acc_html <- linkify_citations(t)
+  }
+  if (!is.null(cs) && length(cs) > 0) {
+    vals <- vapply(names(cs), function(m) sprintf("%s (<i>CS</i> = %.2f)", tolower(.pretty_measure(m)), as.numeric(cs[[m]])), "")
+    worst <- min(unlist(cs), na.rm = TRUE)
+    verdict <- if (worst >= 0.5) "was good for all measures, exceeding both the minimum (0.25) and the preferred (0.50) recommended values"
+               else if (worst >= 0.25) "was adequate, above the minimum of 0.25 but below the preferred 0.50 for at least one measure, so rankings are interpreted with caution"
+               else "was poor (below 0.25) for at least one measure, so rankings for that measure are not interpreted"
+    t <- sprintf("Centrality stability, assessed with case-dropping subset bootstrapping, %s: %s (Epskamp, Borsboom, & Fried, 2018).",
+                 verdict, paste(vals, collapse = "; "))
+    out$cs <- gsub("</?i>", "", t)
+    out$cs_html <- linkify_citations_keep_tags(t)
+  }
+  out
+}
+
+#' linkify_citations() escapes HTML; this variant lets the simple <i> tags used in
+#' generated sentences through.
+linkify_citations_keep_tags <- function(text) {
+  html <- linkify_citations(text)
+  gsub("&lt;(/?)i&gt;", "<\\1i>", html)
+}
+
+#' The two APA tables (HTML strings, NULL when the underlying bootstrap has not run).
+stability_tables <- function(p, acc, cs, B_stab = NULL) {
+  method_lbl <- switch(as.character(p$method %||% ""), ebicglasso = "EBICglasso", EBICglasso = "EBICglasso",
+                       pcor = "Partial correlations", cor = "Correlations", mgm = "Mixed graphical model",
+                       as.character(p$method %||% "\u2014"))
+  t1 <- if (!is.null(acc)) apa_table_string(
+    "Table 1", "Edge-Weight Accuracy From Non-Parametric Bootstrapping",
+    headers = c("Statistic", "Value"),
+    rows = list(
+      c("Estimation method", html_esc(method_lbl)),
+      c("Sample size (<i>N</i>)", as.character(p$n %||% "\u2014")),
+      c("Number of nodes", as.character(p$p %||% "\u2014")),
+      c("Bootstrap samples (<i>B</i>)", format(acc$B, big.mark = ",")),
+      c("Non-zero edges / possible edges", sprintf("%d / %d", acc$n_nonzero, acc$n_edges)),
+      c("Mean width of 95% CI", sprintf("%.3f", acc$mean_width)),
+      c("Range of 95% CI widths", sprintf("%.3f\u2013%.3f", acc$min_width, acc$max_width))
+    ),
+    note = paste0("CI = bootstrapped percentile confidence interval; widths are summarised over edges that are non-zero in the sample network. ",
+                  "Precision is judged by interval width rather than by whether an interval includes zero (Burger et al., 2023). ",
+                  "Non-parametric bootstrap following Epskamp, Borsboom, & Fried (2018).")
+  ) else NULL
+  t2 <- if (!is.null(cs) && length(cs) > 0) apa_table_string(
+    "Table 2", "Centrality Stability From Case-Dropping Subset Bootstrapping",
+    headers = c("Centrality measure", "<i>CS</i>-coefficient", "Interpretation"),
+    rows = lapply(names(cs), function(m) c(.pretty_measure(m), sprintf("%.2f", as.numeric(cs[[m]])),
+                                            sub(" \u2014.*$", "", cs_interpretation(as.numeric(cs[[m]]))))),
+    note = paste0("<i>CS</i>-coefficient = the maximum proportion of cases that can be dropped so that, with 95% probability, the correlation between the ",
+                  "original and subset centrality orderings remains at least .70",
+                  if (!is.null(B_stab)) sprintf(" (%s case-dropping samples)", format(B_stab, big.mark = ",")) else "",
+                  ". <i>CS</i> \u2265 .50 = good; .25\u2013.49 = adequate, interpret with caution; < .25 = do not interpret (Epskamp, Borsboom, & Fried, 2018).")
+  ) else NULL
+  # linkify citations inside notes
+  fix <- function(x) if (is.null(x)) NULL else gsub("&lt;(/?)i&gt;", "<\\1i>", linkify_citations(x))
+  list(acc = fix(t1), cs = fix(t2))
+}
+
+#' Self-contained, print-friendly HTML report of the stability analyses.
+stability_report_html <- function(p, b_acc, b_stab, cs, B_stab, ci_args = list(), stab_measures = NULL, stab_colors = NULL) {
+  acc <- stability_accuracy_stats(b_acc)
+  tbl <- stability_tables(p, acc, cs, B_stab)
+  txt <- stability_results_text(acc, cs, p)
+  method_lbl <- as.character(p$method %||% "not recorded")
+
+  fig_acc <- if (!is.null(b_acc)) {
+    n_edges <- if (!is.null(acc)) max(acc$n_nonzero, 6) else 20
+    html_figure("Figure 1", "Bootstrapped 95% Confidence Intervals of Edge Weights",
+                png_data_uri(function() do.call(draw_ci_plot, c(list(b_acc), ci_args)),
+                             width = 7, height = min(12, max(4, 0.19 * n_edges + 1.5))),
+                note = "Points show the sample edge weights, bars the 95% percentile bootstrap intervals; green points indicate intervals that exclude zero.")
+  } else ""
+  fig_cs <- if (!is.null(b_stab)) {
+    meas <- stab_measures %||% intersect(c("strength", "expectedInfluence"), names(cs))
+    cmap <- stab_colors[intersect(names(stab_colors), meas)]
+    html_figure("Figure 2", "Correlation Between Original and Case-Dropped Centrality Orderings",
+                png_data_uri(function() {
+                  pl <- plot(b_stab, statistics = meas)
+                  if (inherits(pl, "ggplot") && length(cmap) > 0) pl <- pl + ggplot2::scale_color_manual(values = cmap)
+                  print(pl)
+                }, width = 7, height = 4.5),
+                note = "Lines show the mean correlation with the full-sample ordering as increasing proportions of cases are dropped; the CS-coefficient is where the correlation falls below .70.")
+  } else ""
+
+  params <- paste0('<table class="plain">',
+    sprintf("<tr><td>Estimation method</td><td>%s</td></tr>", html_esc(method_lbl)),
+    sprintf("<tr><td>Sample size (N)</td><td>%s</td></tr>", html_esc(p$n %||% "not recorded")),
+    sprintf("<tr><td>Number of nodes</td><td>%s</td></tr>", html_esc(p$p %||% "not recorded")),
+    if (!is.null(acc)) sprintf("<tr><td>Edge bootstrap samples</td><td>%s</td></tr>", format(acc$B, big.mark = ",")) else "",
+    if (!is.null(B_stab) && !is.null(cs)) sprintf("<tr><td>Case-dropping bootstrap samples</td><td>%s</td></tr>", format(B_stab, big.mark = ",")) else "",
+    "</table>")
+
+  methods_p <- paste0("<p>", linkify_citations(paste0(
+    "Edge-weight accuracy was evaluated with non-parametric case bootstrapping, and centrality stability with case-dropping subset bootstrapping ",
+    "(Epskamp, Borsboom, & Fried, 2018). Following Burger et al. (2023), the number of bootstrap samples, the interval width statistics and the ",
+    "correlation-stability (CS) coefficient for every interpreted centrality measure are reported.")), "</p>")
+
+  body <- paste0(
+    "<h2>Analysis settings</h2>", params,
+    "<h2>Methods</h2>", methods_p,
+    "<h2>Results</h2>",
+    if (!is.null(txt$acc_html)) paste0("<h3>Edge-weight accuracy</h3><p>", txt$acc_html, "</p>") else "<p><i>The edge-weight bootstrap has not been run.</i></p>",
+    if (!is.null(tbl$acc)) tbl$acc else "", fig_acc,
+    if (!is.null(txt$cs_html)) paste0("<h3>Centrality stability</h3><p>", txt$cs_html, "</p>") else "<p><i>The case-dropping bootstrap has not been run.</i></p>",
+    if (!is.null(tbl$cs)) tbl$cs else "", fig_cs,
+    "<h2>Interpretation guide</h2>",
+    "<p>", linkify_citations("Narrow confidence intervals indicate precisely estimated edges; judge precision by interval width rather than by whether an interval includes zero, because regularisation shrinks weak edges to exactly zero (Burger et al., 2023). A CS-coefficient of at least .50 supports interpreting centrality rankings, .25 to .49 supports cautious interpretation, and below .25 means the ranking should not be interpreted (Epskamp, Borsboom, & Fried, 2018)."), "</p>"
+  )
+  report_document("Network Accuracy and Stability Report", body,
+                  subtitle = paste0("Generated ", format(Sys.Date(), "%d %B %Y")),
+                  ref_keys = c("epskamp_bootnet", "burger_reporting_standards"))
+}
+

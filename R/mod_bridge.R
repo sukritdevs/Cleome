@@ -380,6 +380,35 @@ bridgeServer <- function(id, rv) {
           paste0(" Computed — ", length(br[["Bridge Strength"]]), " nodes"))
     })
 
+    # ── Info card ──────────────────────────────────────────────────────────────
+    output$bridge_info <- renderUI({
+      if (is.null(rv$network_object) || is.null(rv$community_membership))
+        return(NULL)
+      tagList(
+        tags$h6(class = "mt-3", "What the measures capture"),
+        tags$dl(
+          class = "cl-kv",
+          tags$dt("Bridge Strength"),
+          tags$dd("Sum of the absolute weights of a node's edges to nodes in other communities. Always 0 or higher (Jones, Ma, & McNally, 2021)."),
+          tags$dt("Bridge Expected Influence (1-step)"),
+          tags$dd("Like Bridge Strength but keeps edge signs, so negative cross-community edges reduce the score. Usually the most informative when a network has negative edges."),
+          tags$dt("Bridge Expected Influence (2-step)"),
+          tags$dd("Also counts influence that reaches other communities through the node's neighbours."),
+          tags$dt("Bridge Betweenness and Closeness"),
+          tags$dd("Based on shortest paths between communities. Often unstable; only interpret them if the bootstrap supports it.")
+        ),
+        interpret_note(
+          interpret = list(
+            tags$p("A node with high bridge centrality is strongly connected to another community and is therefore a candidate pathway for comorbidity or activation spreading between the communities. It depends on your community definition, so change the communities and the values change."),
+            tags$p("Bridge centrality is a property of the estimated network, not evidence that treating that symptom would reduce comorbidity: describe bridge nodes as hypothesis-generating (Jones, Ma, & McNally, 2021). ",
+                   "As with ordinary centrality, show raw scores as well as z-scores and check stability with the bridge bootstrap (Burger et al., 2023).")
+          ),
+          report = "Bridge expected influence was highest for node A (raw = 0.41), followed by node B (raw = 0.33), indicating that these symptoms are the strongest connectors between the two communities (Jones, Ma, & McNally, 2021).",
+          ref_keys = c("jones_bridge", "burger_reporting_standards", "jones_networktools")
+        )
+      )
+    })
+
     # ── Compute bridge ─────────────────────────────────────────────────────────
     # ignoreInit = TRUE: prevents auto-fire when button first appears (value = 0)
     observeEvent(input$run_bridge, ignoreInit = TRUE, ignoreNULL = TRUE, {
