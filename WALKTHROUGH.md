@@ -42,7 +42,9 @@ Open **Visualise**. You should see all 16 nodes, with PHQ items and GAD items vi
 - Switching the layout and confirming the two-cluster structure persists regardless of layout algorithm (a real structural signal, not a layout artefact).
 - Toggling edge thresholding down and up to see how many of the cross-scale edges survive at different thresholds.
 
-Whatever styling choices you land on here (colours, layout, thresholding) will automatically be reflected later in the Report & Export page and any figure you download standalone — that's the "display-settings mirroring" pattern in action; you don't need to redo styling choices at export time.
+Drag a few nodes in the Interactive view, then switch **View mode** to *Publication preview* — the nodes stay where you dropped them (the layout switches to *Manual*). Every download (PNG, SVG, PDF, TIFF), the Report & Export figure bundle and the Word report draw from that same preview, so the saved file is the figure you styled. Pick the raster resolution once under **Figure export** in the top bar (300 / 600 / 1200 dpi); SVG and PDF are vector and need no resolution.
+
+Every size, width and threshold slider has an *exact* box beside it that accepts any number, so you are not limited to the slider's range. The **Directed (DAG)** page uses the same controls plus an *Arrange nodes* view, so DAG figures can be laid out by hand the same way.
 
 ## Stability
 

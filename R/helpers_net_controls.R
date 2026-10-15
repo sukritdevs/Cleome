@@ -1,6 +1,34 @@
 #' @include helpers_network_figure.R
 NULL
 
+# Shared styling controls for every network-like figure (Visualise + DAG).
+#
+# One UI builder and one reader, so the two pages cannot drift apart again and
+# every control is guaranteed to be (a) wired into the figure spec, (b) restored
+# from a saved project and (c) honoured by the on-screen preview, the
+# downloads and the report. Sliders show a sensible range, but each has an
+# "exact value" box beside it that accepts ANY value — typing a number beyond
+# the slider's range widens the slider to include it (no arbitrary caps).
+
+# id -> c(min, max, step) for the sliders; the numeric partner is unbounded.
+NET_SLIDERS <- list(
+  node_size       = c(4, 150, 1),
+  node_size_max   = c(4, 250, 1),
+  border_width    = c(0, 12, 0.25),
+  node_alpha      = c(0, 1, 0.05),
+  label_size      = c(4, 60, 1),
+  label_dist      = c(0, 60, 1),
+  edge_threshold  = c(0, 1, 0.005),
+  edge_min_width  = c(0, 20, 0.25),
+  edge_max_width  = c(0.5, 60, 0.5),
+  edge_opacity    = c(0, 1, 0.05),
+  edge_curve      = c(-1, 1, 0.05),
+  arrow_size      = c(0, 5, 0.1),
+  arrow_width     = c(0.2, 3, 0.1),
+  edge_label_size = c(4, 30, 1),
+  highlight_width = c(0, 20, 0.5)
+)
+
 # widget kind of every spec key (drives restore / presets / reset)
 NET_CONTROL_KINDS <- c(
   layout_algo = "select", layout_seed = "numeric", layout_fill = "checkbox",
@@ -261,4 +289,3 @@ net_controls_server <- function(input, session, kind = "network", on_reset_layou
   })
   invisible(NULL)
 }
-

@@ -132,6 +132,10 @@ app_server <- function(input, output, session) {
     d <- suppressWarnings(as.integer(input$export_dpi))
     if (length(d) == 1 && !is.na(d)) rv$export_dpi <- d
   }, ignoreInit = TRUE)
+  # ...and back again when a saved project restores a different resolution.
+  observeEvent(rv$ui_restore_token, {
+    updateSelectInput(session, "export_dpi", selected = as.character(export_dpi(rv)))
+  }, ignoreInit = TRUE)
 
   # ── Navigation ─────────────────────────────────────────────────────────────
   active_page <- reactiveVal("home")
