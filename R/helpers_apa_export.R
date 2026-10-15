@@ -440,6 +440,20 @@ build_apa_report_docx <- function(rv) {
   # table/figure ends up displayed in — so "Table 3" always means the same
   # content everywhere in the app, independent of importance tier.
   cen_df   <- rv$centrality_df
+  # Arc list (From/To/Type/BIC/Directional Probability) — reuses mod_dag.R's
+  # own edge-list builder (the same data driving the DAG figures' edge
+  # widths) so the table and the narrative sentences added in
+  # result_importance.R's dag/dag_bic/dag_direction entries are always
+  # describing the exact same arcs. TABLE_AVAILABLE$dag already existed in
+  # download_naming.R (for numbering purposes) before this table itself
+  # existed — a table_defs entry was the missing half.
+  dag_df <- if (!is.null(rv$dag_adjacency)) {
+    tryCatch(
+      build_dag_edge_list(rv$dag_adjacency, rv$dag_node_names,
+                           arc_str = rv$dag_arc_strength, boot_strength = rv$dag_boot_strength),
+      error = function(e) NULL
+    )
+  } else NULL
 
   # key -> list(title=, df=, note=) — one entry per possible table, in the
   # SAME key-order as download_naming.R's TABLE_KEYS.

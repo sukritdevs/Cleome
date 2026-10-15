@@ -95,6 +95,14 @@ EXPORT_TABLE_SPECS <- list(
       data.frame(Measure = .pretty_measure(names(cs)), CS = round(as.numeric(unlist(cs)), 3),
                  Interpretation = vapply(unlist(cs), function(x) sub(" —.*$", "", cs_interpretation(x)), ""), stringsAsFactors = FALSE)
     }),
+  dag_nodes = list(
+    label = "DAG node structure", group = "Directed graph", needs = "Estimate a DAG first.",
+    description = "Root, mediator and terminal nodes with in- and out-degree.",
+    available = function(rv) !is.null(rv$dag_adjacency),
+    build = function(rv) {
+      res <- build_dag_node_structure(rv$dag_adjacency, rv$dag_node_names, arc_str = rv$dag_arc_strength, boot_strength = rv$dag_boot_strength)
+      if (is.null(res)) NULL else res$table
+    }),
   batch_summary = list(
     label = "Batch networks summary", group = "Batch", needs = "Run Batch Networks first.",
     description = "One row per preset: sample size, variables, edges and method.",
