@@ -1253,6 +1253,16 @@ dagServer <- function(id, rv) {
       net_render(dag_figure_prep(rv, "none", spec_d()))
     }, height = dag_plot_height("dag_plot"), res = 110)
 
+    output$dag_plot_bic <- renderPlot({
+      req(rv$dag_adjacency, isTRUE(rv$dag_hc_bootstrap))
+      net_render(dag_figure_prep(rv, "bic", spec_d()))
+    }, height = dag_plot_height("dag_plot_bic"), res = 110)
+
+    output$dag_plot_direction <- renderPlot({
+      req(rv$dag_adjacency, isTRUE(rv$dag_hc_bootstrap))
+      net_render(dag_figure_prep(rv, "direction", spec_d()))
+    }, height = dag_plot_height("dag_plot_direction"), res = 110)
+
     # Interactive arrange view. Reads manual positions isolated so a drag does
     # not rebuild the widget (and reset the user's zoom) mid-gesture.
     output$dag_vis <- renderVisNetwork({

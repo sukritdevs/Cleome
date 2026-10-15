@@ -83,11 +83,28 @@ build_full_report_html <- function(rv, sections, figures = TRUE) {
     ref_keys <- c(ref_keys, "epskamp_qgraph")
   }
 
+  if ("edges" %in% secs && !is.null(rv$weight_matrix)) {
+    el <- export_table_build(rv, "edge_list")
+    if (!is.null(el) && nrow(el) > 0) {
+      top <- utils::head(el[, c("Node_1", "Node_2", "Weight")], 20)
+      colnames(top) <- c("Node 1", "Node 2", "Edge weight")
+      body <- c(body, "<h2>Strongest Edges</h2>",
+                .fr_table(top, nt(), sprintf("The %d Strongest Edges in the Network", nrow(top)),
+                          note = sprintf("Showing %d of %d non-zero edges, ordered by absolute weight. The full edge list is available as a CSV export.", nrow(top), nrow(el))))
+    }
+  }
+
   # ── Communities ────────────────────────────────────────────────────────────
   if ("communities" %in% secs && !is.null(rv$community_membership)) {
     nodes <- rv$node_names %||% paste0("V", seq_along(rv$community_membership))
     df <- data.frame(Variable = unname(nodes), Community = rv$community_labels[rv$community_membership], stringsAsFactors = FALSE)
     body <- c(body, "<h2>Community Membership</h2>", .fr_table(df, nt(), "Community Membership of Each Variable"))
+  }
+
+  # ── Decisions ──────────────────────────────────────────────────────────────
+  if ("decisions" %in% secs && length(rv$decision_log %||% list()) > 0) {
+    dt <- export_table_build(rv, "decision_log")
+    if (!is.null(dt)) body <- c(body, "<h2>Analysis Decisions</h2>", .fr_table(dt[, c("Step", "Decision", "Choice")], nt(), "Methodological Decisions Recorded During the Analysis"))
   }
 
   # ── Software (always) ──────────────────────────────────────────────────────

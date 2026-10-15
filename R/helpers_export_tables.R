@@ -56,6 +56,55 @@ EXPORT_TABLE_SPECS <- list(
                  Type = vapply(vm, function(v) v$type %||% "", ""), Group = vapply(vm, function(v) v$group %||% "", ""),
                  Included = vapply(vm, function(v) isTRUE(v$include), TRUE), row.names = NULL, stringsAsFactors = FALSE)
     }),
+  descriptives = list(
+    label = "Variable descriptives", group = "Data", needs = "Estimate a network first.",
+    description = "N, missing values, mean, SD, minimum, maximum, skewness and kurtosis for every variable in the network.",
+    available = function(rv) !is.null(rv$analysis_data) || (!is.null(rv$data) && !is.null(rv$weight_matrix)),
+    build = function(rv) {
+      d <- rv$analysis_data %||% rv$data
+      d <- d[, intersect(colnames(rv$weight_matrix %||% d), colnames(d)), drop = FALSE]
+      d <- d[, vapply(d, is.numeric, logical(1)), drop = FALSE]
+      do.call(rbind, lapply(colnames(d), function(v) {
+        x <- d[[v]]; xo <- x[!is.na(x)]; m <- mean(xo); s <- stats::sd(xo)
+        data.frame(Variable = v, Label = .et_labels(rv, v), N = length(xo), Missing = sum(is.na(x)), Mean = m, SD = s,
+                   Min = min(xo), Max = max(xo),
+                   Skewness = if (s > 0) mean(((xo - m) / s)^3) else NA_real_,
+                   Kurtosis = if (s > 0) mean(((xo - m) / s)^4) - 3 else NA_real_, stringsAsFactors = FALSE)
+      }))
+    }),
+  weight_matrix = list(
+    label = "Edge-weight matrix", group = "Network", needs = "Estimate a network first.",
+    description = "The full symmetric matrix of estimated edge weights (partial correlations for EBICglasso).",
+    available = function(rv) !is.null(rv$weight_matrix),
+    build = function(rv) {
+      wm <- as.data.frame(rv$weight_matrix); lab <- .et_labels(rv, colnames(wm))
+      cbind(Node = lab, setNames(wm, lab), row.names = NULL)
+    }),
+  node_summary = list(
+    label = "Node summary", group = "Network", needs = "Estimate a network first.",
+    description = "One row per node: label, group, type, degree, strength, expected influence, community and predictability.",
+    available = function(rv) !is.null(rv$weight_matrix),
+    build = function(rv) {
+      wm <- rv$weight_matrix; raw <- colnames(wm); nz <- wm != 0 & !is.na(wm); diag(nz) <- FALSE
+      df <- data.frame(Variable = raw, Label = .et_labels(rv, raw),
+                       Group = vapply(raw, function(v) rv$var_manifest[[v]]$group %||% "", ""),
+                       Type = vapply(raw, function(v) rv$var_manifest[[v]]$type %||% "", ""),
+                       Degree = rowSums(nz), Strength = rowSums(abs(wm)), Expected_influence = rowSums(wm), row.names = NULL, stringsAsFactors = FALSE)
+      if (!is.null(rv$community_membership) && length(rv$community_membership) == length(raw))
+        df$Community <- rv$community_labels[rv$community_membership]
+      if (!is.null(rv$r2_values)) df$R2 <- unname(rv$r2_values[raw])
+      df
+    }),
+  centrality = list(
+    label = "Centrality indices (raw and z-scores)", group = "Network", needs = "Calculate centrality first.",
+    description = "Strength, expected influence (1- and 2-step), betweenness and closeness, as raw scores and z-scores.",
+    available = function(rv) !is.null(rv$centrality_df),
+    build = function(rv) {
+      d <- rv$centrality_df; num <- setdiff(colnames(d)[vapply(d, is.numeric, logical(1))], "Node")
+      out <- d[, c("Node", num), drop = FALSE]
+      for (m in num) out[[paste0(m, " (z)")]] <- .et_zscore(d[[m]])
+      out
+    }),
   communities = list(
     label = "Community membership", group = "Network", needs = "Detect or define communities first.",
     description = "Which community every variable belongs to.",
