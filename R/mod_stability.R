@@ -1,3 +1,5 @@
+#' @include mod_centrality.R
+NULL
 
 # Module 6 — Stability and Accuracy Assessment
 # Edge bootstrap (accuracy), difference testing, case-dropping (stability), CS-coefficients
@@ -294,6 +296,13 @@ stabilityServer <- function(id, rv) {
           " (B = ", input$n_boots_stab %||% 1000, ", ", rv$n_cores %||% 1L, " cores)")
     })
 
+    # ── Bootstrap progress timer ──────────────────────────────────────────────
+    # Nielsen Heuristic #1: visibility of system status — users need to know
+    # long-running tasks are progressing (Nielsen, 1994).
+    acc_running    <- reactiveVal(FALSE)
+    acc_start_time <- reactiveVal(NULL)
+    acc_timer      <- reactiveTimer(1500)
+
     output$acc_progress_ui <- renderUI({
       acc_timer()
       if (!acc_running()) return(NULL)
@@ -313,6 +322,10 @@ stabilityServer <- function(id, rv) {
         )
       )
     })
+
+    # ── Run edge accuracy bootstrap ───────────────────────────────────────────
+    boot_accuracy   <- reactiveVal(NULL)
+    acc_error_diag  <- reactiveVal(NULL)
 
     observeEvent(input$run_accuracy, {
       req(rv$network_object)
@@ -391,6 +404,8 @@ stabilityServer <- function(id, rv) {
       })
       NULL
     })
+
+    output$boot_error_diag_acc  <- renderUI({ acc_error_diag() })
 
     output$accuracy_status <- renderUI({
       if (is.null(boot_accuracy())) {
@@ -483,6 +498,27 @@ stabilityServer <- function(id, rv) {
     # networks, but a taller default canvas reduces how often that kicks in.
     height = 1300)
 
+    register_figure_downloads(
+      output, "dl_ci", rv,
+      filename = function(ext) fig_filename(rv, "edge_accuracy", "Edge_Accuracy_CI", ext),
+      draw = function() {
+        b <- boot_accuracy(); req(b)
+        # the SAME text size and toggles the user has live on screen
+        draw_ci_plot(b,
+          show_only_nonzero = isTRUE(input$show_only_nonzero),
+          text_size         = input$ci_plot_width %||% 10,
+          show_point        = isTRUE(input$show_sig_points %||% TRUE),
+          show_bar          = isTRUE(input$show_mean_bar   %||% TRUE),
+          show_ci           = isTRUE(input$show_ci_bars    %||% TRUE)
+        )
+      },
+      width = 14, height = 13, label = "Edge accuracy figure"
+    )
+    output$dl_ci_csv <- downloadHandler(
+      filename = function() table_filename(rv, "edge_accuracy", "Edge_Accuracy_CI", "csv"),
+      content  = safe_download(function(file) write.csv(summary(boot_accuracy()), file, row.names = FALSE), "Edge accuracy table")
+    )
+
     # ── Edge difference tests ─────────────────────────────────────────────────
     output$diff_test_banner <- renderUI({
       b <- boot_accuracy()
@@ -548,6 +584,11 @@ stabilityServer <- function(id, rv) {
     },
     height = 900)
 
+    # ── Case-dropping progress timer ─────────────────────────────────────────
+    stab_running    <- reactiveVal(FALSE)
+    stab_start_time <- reactiveVal(NULL)
+    stab_timer      <- reactiveTimer(1500)
+
     output$stab_progress_ui <- renderUI({
       stab_timer()
       if (!stab_running()) return(NULL)
@@ -567,6 +608,10 @@ stabilityServer <- function(id, rv) {
         )
       )
     })
+
+    # ── Run case-dropping stability ───────────────────────────────────────────
+    boot_stability  <- reactiveVal(NULL)
+    stab_error_diag <- reactiveVal(NULL)
 
     observeEvent(input$run_stability, {
       req(rv$network_object)
@@ -640,6 +685,8 @@ stabilityServer <- function(id, rv) {
       NULL
     })
 
+    output$boot_error_diag_stab <- renderUI({ stab_error_diag() })
+
     output$stability_run_status <- renderUI({
       if (is.null(boot_stability())) {
         div(class = "text-muted small mt-2", "Not run yet.")
@@ -695,6 +742,14 @@ stabilityServer <- function(id, rv) {
         plot.new(); text(0.5, 0.5, "Stability plot failed.", cex = 1.2)
       })
     })
+    output$dl_stab_csv <- downloadHandler(
+      filename = function() table_filename(rv, "stability", "Centrality_Stability_CS_Coefficients", "csv"),
+      content  = safe_download(function(file) {
+        cs <- rv$cs_coefficients
+        if (!is.null(cs))
+          write.csv(data.frame(Measure = names(cs), CS = unlist(cs)), file, row.names = FALSE)
+      }, "Stability table")
+    )
 
     # ── Summary dashboard: publication-ready, copyable tables ─────────────────
     output$summary_dashboard <- renderUI({
@@ -752,6 +807,25 @@ stabilityServer <- function(id, rv) {
         )
       )
     })
+
+    output$dl_stability_report <- downloadHandler(
+      filename = function() plain_filename("Stability_Accuracy_Report", "html"),
+      content  = safe_download(function(file) {
+        b_acc  <- boot_accuracy()
+        b_stab <- boot_stability()
+        html <- stability_report_html(
+          p = rv$estimation_params %||% list(), b_acc = b_acc, b_stab = b_stab,
+          cs = rv$cs_coefficients, B_stab = input$n_boots_stab,
+          ci_args = list(show_only_nonzero = isTRUE(input$show_only_nonzero), text_size = input$ci_plot_width %||% 10,
+                         show_point = isTRUE(input$show_sig_points %||% TRUE), show_bar = isTRUE(input$show_mean_bar %||% TRUE),
+                         show_ci = isTRUE(input$show_ci_bars %||% TRUE)),
+          stab_measures = input$stab_measures,
+          stab_colors = c(strength = input$col_strength %||% "#2980b9", expectedInfluence = input$col_ei %||% "#27ae60",
+                          betweenness = input$col_between %||% "#e74c3c", closeness = input$col_close %||% "#8e44ad")
+        )
+        writeLines(html, file, useBytes = TRUE)
+      }, "Stability report")
+    )
 
   })
 }
@@ -872,11 +946,46 @@ diagnose_bootstrap_failure <- function(net_obj, err_msg, method = NULL) {
     ))
   }
 
+  df <- tryCatch(net_obj$data, error = function(e) NULL)
+
   if (is.null(df) || !is.data.frame(df) || nrow(df) == 0) {
     return(div(class = "alert alert-danger mt-2", style = "font-size:0.85rem;",
                tags$b(bsicons::bs_icon("exclamation-triangle-fill"), " Bootstrap failed: "),
                tags$code(err_msg)))
   }
+
+  n <- nrow(df); p <- ncol(df)
+  ratio       <- round(n / p, 1)
+  pct_missing <- round(100 * sum(is.na(df)) / (n * p), 1)
+
+  zero_var <- names(df)[sapply(df, function(x) {
+    v <- suppressWarnings(var(x, na.rm = TRUE))
+    is.na(v) || v < 1e-8
+  })]
+  near_const <- setdiff(names(df)[sapply(df, function(x) {
+    x <- na.omit(x)
+    length(x) > 0 && (max(table(x)) / length(x)) > 0.95
+  })], zero_var)
+
+  issues <- list()
+  if (ratio < 5)
+    issues[[length(issues) + 1]] <- sprintf(
+      "Low observations-per-node ratio (N = %d, %d nodes → %.1f obs/node). Bootstrap resamples with too few observations per node routinely fail to produce a valid EBICglasso solution. Aim for N ≥ 10× the number of nodes where possible.",
+      n, p, ratio)
+  if (pct_missing > 5)
+    issues[[length(issues) + 1]] <- sprintf(
+      "%.1f%% missing data detected. Pairwise deletion on small bootstrap resamples can leave some variable pairs with too few complete observations to estimate a correlation, causing repeated failures. Consider applying multiple imputation (Import → Strategy) instead of pairwise/listwise deletion.",
+      pct_missing)
+  if (length(zero_var) > 0)
+    issues[[length(issues) + 1]] <- sprintf(
+      "Zero/near-zero variance variable(s): %s. A bootstrap resample can easily draw a subsample where these become perfectly constant, which breaks correlation estimation. Consider excluding them in Import → Variable Setup.",
+      paste(zero_var, collapse = ", "))
+  if (length(near_const) > 0)
+    issues[[length(issues) + 1]] <- sprintf(
+      "Highly skewed/near-constant variable(s) (> 95%% same value): %s. These are prone to becoming constant within a bootstrap resample. Consider excluding or recoding them.",
+      paste(near_const, collapse = ", "))
+  if (length(issues) == 0)
+    issues[[1]] <- "No obvious data issue detected (adequate observations-per-node ratio, low missingness, no near-constant variables) — this may be a borderline case where the network is near the edge of estimability. Try increasing gamma (more regularisation) in Estimate."
 
   div(
     class = "alert alert-danger mt-2",

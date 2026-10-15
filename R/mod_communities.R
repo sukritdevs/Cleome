@@ -879,6 +879,18 @@ communitiesServer <- function(id, rv) {
                 class = "compact stripe")
     })
 
+    output$dl_community_csv <- downloadHandler(
+      filename = function() table_filename(rv, "communities", "Community_Membership", "csv"),
+      content  = function(file) {
+        m     <- rv$community_membership
+        nodes <- rv$node_names %||% paste0("V", seq_along(m))
+        write.csv(
+          data.frame(Variable  = nodes, Community = rv$community_labels[m]),
+          file, row.names = FALSE
+        )
+      }
+    )
+
   })
 }
 
@@ -942,4 +954,3 @@ hex_alpha <- function(hex, alpha = 0.2) {
           round(rgb_vals[3] * 255),
           alpha)
 }
-

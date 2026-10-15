@@ -1,3 +1,5 @@
+#' @include mod_batch.R
+NULL
 
 # Moderated Networks — parallel/alternative analysis, not a renumbered step
 # (same convention as DAG and Batch Networks). Exposes mgm's `moderators=`
@@ -151,6 +153,10 @@ moderationServer <- function(id, rv) {
             " Import data in Import first.")
     })
 
+    fit_result   <- reactiveVal(NULL)
+    fit_error    <- reactiveVal(NULL)
+    fit_running  <- reactiveVal(FALSE)
+
     output$mod_content <- renderUI({
       req(rv$data)
       # Deliberately NOT rv$analysis_data here: that field only exists after
@@ -241,6 +247,9 @@ moderationServer <- function(id, rv) {
           tags$span(class = "spinner-border spinner-border-sm flex-shrink-0"),
           "Fitting moderated network — this can take longer than an ordinary network due to the extra interaction terms.")
     })
+
+    observeEvent(input$run_mod, {
+      req(input$mod_vars, input$mod_moderator)
       # Same reasoning as the UI-build block above — must match, or picking
       # an excluded-from-network variable (e.g. gender) as moderator would
       # subscript-error here since it wouldn't exist in rv$analysis_data.
@@ -322,6 +331,46 @@ moderationServer <- function(id, rv) {
       } else {
         showNotification(paste("Moderated network error:", fit_error()), type = "error", duration = NULL)
       }
+    })
+
+    output$mod_results_ui <- renderUI({
+      err <- fit_error()
+      if (!is.null(err)) return(div(class = "alert alert-danger mt-2", tags$b("Error: "), err))
+      res <- fit_result()
+      if (is.null(res)) return(NULL)
+
+      tagList(
+        card(class = "mt-3",
+          card_header(paste0("Networks conditioned on '", res$moderator, "'")),
+          card_body(
+            plotOutput(ns("mod_networks_plot"), height = "380px"),
+            div(class = "mt-2", figure_download_ui(ns, "dl_mod")),
+            tags$details(
+              class = "cl-guide-more mt-3",
+              tags$summary("Figure style (layout, nodes, edges, labels, canvas)"),
+              div(class = "p-3 mt-2", net_controls_ui(ns, "network", base = MOD_BASE_SPEC))
+            )
+          )
+        ),
+        card(class = "mt-3",
+          card_header("Edges that change most across moderator values"),
+          card_body(
+            DTOutput(ns("mod_edge_table")),
+            div(class = "mt-2", downloadButton(ns("dl_mod_csv"), "CSV", class = "btn-sm btn-outline-secondary"))
+          )
+        ),
+        interpret_note(
+          interpret = list(
+            tags$p("Each panel is the network implied by the model when the moderator is fixed at one value (\u22121 SD, mean and +1 SD for a continuous moderator, or each category otherwise). If an edge looks the same in every panel, it does not depend on the moderator; edges whose weight (or even sign) changes are moderated. The table ranks edges by how much their weight varies across the panels (Range)."),
+            tags$p("Report which edges are moderated, in which direction, and at which moderator values, and treat this as exploratory: moderation terms are interactions estimated with far less power than ordinary edges, so sample size and the number of variables matter (Haslbeck, Borsboom, & Waldorp, 2021). If your question is simply whether two groups differ, the moderation approach of Haslbeck (2022) or the Network Comparison Test on the Compare Groups page may be more direct.")
+          ),
+          report = "A moderated network model (Haslbeck, Borsboom, & Waldorp, 2021) with age as moderator indicated that the connection between A and B was stronger at +1 SD of age (weight = 0.24) than at \u22121 SD (weight = 0.08). Moderation effects are interaction terms and should not be interpreted causally.",
+          ref_keys = c("haslbeck_moderated", "haslbeck_group_moderation")
+        )
+      )
+    })
+
+    mod_spec <- reactive(net_input_spec(input, "network", base = MOD_BASE_SPEC))
 
     output$highlight_nodes_ui <- renderUI({
       res <- fit_result()
@@ -332,7 +381,40 @@ moderationServer <- function(id, rv) {
     })
     net_controls_server(input, session, "network", base = MOD_BASE_SPEC)
 
+    observe({ rv$moderation_display_settings <- mod_spec() })
+    observeEvent(rv$ui_restore_token, {
+      vals <- rv$moderation_display_settings
+      req(vals)
+      net_update_inputs(session, net_spec(vals, "network", base = MOD_BASE_SPEC))
+    }, ignoreInit = TRUE)
+
+    # Every panel shares ONE layout (from the mean absolute weights) and one
+    # edge scale, so differences between panels are differences in the model,
+    # not in the drawing.
+    draw_mod_networks <- function() {
+      res <- fit_result(); req(res)
+      s <- mod_spec()
+      lbl <- relabel_nodes(res$net_vars, node_label_map(rv))
+      ref <- max(sapply(res$wadj_list, function(m) max(abs(m))), 1e-6)
+      avg <- Reduce(`+`, lapply(res$wadj_list, abs)) / length(res$wadj_list)
+      lay <- compute_net_layout(avg, s$layout_algo, s$layout_seed)
+      op <- par(mfrow = c(1, length(res$wadj_list))); on.exit(par(op))
+      for (nm in names(res$wadj_list)) {
+        draw_network_panel(res$wadj_list[[nm]], lbl, s, layout = lay, title = nm, edge_ref = ref)
+      }
+    }
+
     output$mod_networks_plot <- renderPlot(draw_mod_networks(), res = 110)
+
+    register_figure_downloads(
+      output, "dl_mod", rv,
+      filename = function(ext) plain_filename("Moderated_Networks", ext),
+      draw   = draw_mod_networks,
+      width  = function() { res <- fit_result(); req(res); length(res$wadj_list) * mod_spec()$fig_width },
+      height = function() mod_spec()$fig_height,
+      bg     = function() { s <- mod_spec(); if (isTRUE(s$bg_transparent)) "transparent" else s$bg_color },
+      label  = "Moderated networks figure"
+    )
 
     output$mod_edge_table <- renderDT({
       res <- fit_result(); req(res)
@@ -358,4 +440,3 @@ moderationServer <- function(id, rv) {
     }, ignoreNULL = TRUE)
   })
 }
-

@@ -232,6 +232,16 @@ predictabilityServer <- function(id, rv) {
         pred_sort_dir    = "radio"
       ))
     }, ignoreInit = TRUE)
-  }
-  )
+
+    output$dl_pred_csv <- downloadHandler(
+      filename = function() table_filename(rv, "predictability", "Predictability_R2", "csv"),
+      content  = function(file) {
+        r2 <- pred_result()
+        write.csv(data.frame(Label = relabel_nodes(names(r2), node_label_map(rv)), Variable = names(r2), R2 = round(r2, 4)),
+                  file, row.names = FALSE)
+      }
+    )
+  })
 }
+
+

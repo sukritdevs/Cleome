@@ -760,6 +760,23 @@ bridgeServer <- function(id, rv) {
       height   = function() bridge_dl_dims()$h,
       label    = "Bridge figure"
     )
-  }
-  )
+
+    output$dl_bridge_csv <- downloadHandler(
+      filename = function() table_filename(rv, "bridge", "Bridge_Centrality", "csv"),
+      content  = function(file) {
+        br <- bridge_result(); req(br)
+        bs_vals <- br[[ BRIDGE_SLOTS[["bridge.strength"]] ]]
+        nodes   <- rv$node_names %||% names(bs_vals) %||%
+                   paste0("V", seq_along(bs_vals))
+        df <- data.frame(Node = nodes, stringsAsFactors = FALSE)
+        for (canonical in names(BRIDGE_SLOTS)) {
+          vals <- br[[ BRIDGE_SLOTS[[canonical]] ]]
+          if (!is.null(vals) && is.numeric(vals))
+            df[[ BRIDGE_SLOTS[[canonical]] ]] <- round(as.numeric(vals), 4)
+        }
+        write.csv(df, file, row.names = FALSE)
+      }
+    )
+
+  })
 }
