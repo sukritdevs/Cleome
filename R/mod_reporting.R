@@ -993,6 +993,64 @@ reportingServer <- function(id, rv) {
         zip::zip(file, files = list.files(root, recursive = TRUE), root = root)
       }, "Download all results")
     )
-  }
-  )
+
+    output$dl_bundle <- downloadHandler(
+      filename = function() plain_filename("Reproducibility_Bundle", "zip"),
+      content  = safe_download(function(file) {
+        tmp_dir <- tempdir()
+        files   <- c()
+
+        if ("rscript" %in% input$bundle_contents) {
+          rscript_path <- file.path(tmp_dir, plain_filename("Replication_Script", "R"))
+          writeLines(r_script(), rscript_path)
+          files <- c(files, rscript_path)
+        }
+        if ("session" %in% input$bundle_contents) {
+          session_path <- file.path(tmp_dir, plain_filename("Analysis_Session", "rds"))
+          saveRDS(list(
+            weight_matrix      = rv$weight_matrix,
+            node_names         = rv$node_names,
+            centrality_df      = rv$centrality_df,
+            community_membership = rv$community_membership,
+            cs_coefficients    = rv$cs_coefficients,
+            estimation_params  = rv$estimation_params
+          ), session_path)
+          files <- c(files, session_path)
+        }
+        if ("versions" %in% input$bundle_contents) {
+          vers_path <- file.path(tmp_dir, plain_filename("Session_Info", "txt"))
+          writeLines(capture.output(sessionInfo()), vers_path)
+          files <- c(files, vers_path)
+        }
+        if ("figures" %in% input$bundle_contents) {
+          # Written directly into tmp_dir (not a subfolder) since the
+          # zip::zip() call below zips basename(files) relative to
+          # root = tmp_dir — a subfolder's contents would zip to the wrong
+          # relative path and silently fail to appear in the archive.
+          fig_files <- write_report_figures(rv, tmp_dir)
+          if (length(fig_files) > 0) {
+            files <- c(files, fig_files)
+          } else {
+            showNotification(
+              "No results computed yet — nothing to export as figures.",
+              type = "warning", duration = 6
+            )
+          }
+        }
+        if (isTRUE(input$include_data) && !is.null(rv$data)) {
+          data_path <- file.path(tmp_dir, plain_filename("Raw_Data", "csv"))
+          write.csv(rv$data, data_path, row.names = FALSE)
+          files <- c(files, data_path)
+        }
+
+        if (length(files) > 0) {
+          zip::zip(file, files = basename(files), root = tmp_dir)
+        } else {
+          writeLines("No files selected.", file)
+        }
+      }, "Reproducibility bundle")
+    )
+
+  })
 }
+
