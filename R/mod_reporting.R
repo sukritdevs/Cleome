@@ -634,6 +634,36 @@ reportingServer <- function(id, rv) {
       methods_paragraph_text(rv)
     })
 
+    # On-screen draft: one run-in-headed paragraph per analysis that has been run.
+    # Author-year citations are hyperlinked automatically (www/js/tooltips.js).
+    output$methods_text_ui <- renderUI({
+      secs <- methods_sections(rv)
+      if (length(secs) == 0) {
+        return(div(class = "alert alert-info",
+                   "Nothing to describe yet. Import data and run an analysis, and the Methods draft will be written from what you did."))
+      }
+      keys <- methods_reference_keys(secs)
+      tagList(
+        div(
+          class = "d-flex justify-content-between align-items-start mb-2",
+          tags$b("Draft Methods \u2014 edit before submission"),
+          copy_button("pn-methods-prose-text", "methods text", "Copy")
+        ),
+        div(
+          id = "pn-methods-prose-text", class = "methods-prose",
+          lapply(secs, function(s) tags$p(tags$b(paste0(s$heading, ".")), " ", s$text))
+        ),
+        tags$h6(class = "mt-4", "References"),
+        tags$ul(class = "small",
+                lapply(intersect(keys, names(REFS)), function(k) {
+                  r <- REFS[[k]]
+                  tags$li(if (is.na(r[2])) r[1] else tags$a(sub(" \u2014 ", ". ", r[1]), href = r[2], target = "_blank", rel = "noopener"))
+                })),
+        div(class = "alert alert-warning small mt-2", icon("exclamation-triangle"),
+            " Machine-generated draft. Verify all package versions, confirm parameter values, and add your own theoretical framing before submission.")
+      )
+    })
+
     output$dl_methods_txt <- downloadHandler(
       filename = function() plain_filename("Methods_Paragraph", "txt"),
       content  = function(file) writeLines(methods_text_plain(), file)
@@ -719,6 +749,41 @@ reportingServer <- function(id, rv) {
       })
     })
 
+    # ── Configurable importance tiers (FUTURE_PLANS.md: "Configurable
+    # importance tiers") ────────────────────────────────────────────────────
+    # One "Tier: [Main text/Supplementary/Other]" dropdown per classified
+    # result key, defaulting to RESULT_IMPORTANCE_BURGER2023's own tier for
+    # that key ("Default (Burger et al., 2023): Tier N"). Choosing anything
+    # other than "Use default" writes a bare tier-number override into
+    # rv$importance_tier_overrides[[key]], which result_importance_for()
+    # (R/helpers/result_importance.R) then prefers over the built-in default
+    # wherever it's consulted (build_apa_report_docx() in apa_export.R).
+    output$tier_override_ui <- renderUI({
+      keys <- names(RESULT_IMPORTANCE_BURGER2023)
+      # NOTE: .apa_desc_to_title() (apa_export.R) is a plain gsub("_", " ", .)
+      # with no case conversion - it's designed for already-Title_Cased figure
+      # `desc` strings (e.g. "Estimated_Network" -> "Estimated Network"), not
+      # the lowercase snake_case RESULT_IMPORTANCE keys used here (e.g.
+      # "weight_matrix"), so it is deliberately NOT reused for this label.
+      key_to_label <- function(k) {
+        words <- strsplit(gsub("_", " ", k), " ")[[1]]
+        paste(toupper(substring(words, 1, 1)), substring(words, 2), sep = "", collapse = " ")
+      }
+      tagList(lapply(keys, function(k) {
+        default_tier <- RESULT_IMPORTANCE_BURGER2023[[k]]$tier %||% 3L
+        selectInput(
+          ns(paste0("tier_override_", k)),
+          key_to_label(k),
+          choices = setNames(
+            c("default", "1", "2", "3"),
+            c(sprintf("Use default (Tier %d)", default_tier),
+              "Main Text (Tier 1)", "Supplementary Materials (Tier 2)", "Other Results (Tier 3)")
+          ),
+          selected = "default", width = "100%"
+        )
+      }))
+    })
+
     observe({
       keys <- names(RESULT_IMPORTANCE_BURGER2023)
       overrides <- list()
@@ -773,6 +838,160 @@ reportingServer <- function(id, rv) {
           print(fallback, target = file)
         })
       }, "APA Word report")
+    )
+
+    # ── Full report (HTML — reliable, no LaTeX needed) ───────────────────────
+    output$dl_full_report <- downloadHandler(
+      filename = function() plain_filename("Network_Analysis_Full_Report", "html"),
+      content  = safe_download(function(file) {
+       tryCatch({
+        sections <- input$report_sections %||% unname(REPORT_SECTION_CHOICES)
+        html_parts <- build_full_report_html(rv, sections)
+        writeLines(html_parts, file)
+       }, error = function(e) {
+         # This handler previously had no error handling at all — a single
+         # failure anywhere while building html_parts (e.g. the round() on
+         # a non-numeric column bug just fixed above) meant the download
+         # aborted with no file and no visible explanation. Now any failure
+         # surfaces as a notification AND still writes a viewable .html
+         # explaining what broke, so a recurrence is diagnosable instead of
+         # just "the button does nothing".
+         msg <- conditionMessage(e)
+         showNotification(paste("HTML report generation failed:", msg),
+                           type = "error", duration = NULL)
+         writeLines(c(
+           "<!DOCTYPE html><html><body>",
+           paste0("<p>Report generation failed: ", htmltools::htmlEscape(msg), "</p>"),
+           "<p>Please report this error message so it can be fixed.</p>",
+           "</body></html>"
+         ), file)
+       })
+      }, "Full report")
+    )
+
+    # ── Full report (PDF) ─────────────────────────────────────────────────────
+    # Renders the SAME html_parts as output$dl_full_report above (via the
+    # shared build_full_report_html()) through pagedown::chrome_print(),
+    # which drives a locally installed Chrome/Edge/Chromium via the Chrome
+    # DevTools Protocol to print the page to PDF. Deliberately NOT using
+    # rmarkdown::render(..., output_format = "pdf_document"), which would
+    # need a full LaTeX distribution (TinyTeX or similar) installed — a much
+    # heavier and more failure-prone ask for a non-technical user's machine
+    # than "already has Chrome or Edge installed," which is true for the
+    # overwhelming majority of researchers' computers already. See
+    # DEPLOYMENT.md and install_packages.R's comment on `pagedown` for the
+    # same reasoning.
+    output$dl_full_report_pdf <- downloadHandler(
+      filename = function() plain_filename("Network_Analysis_Full_Report", "pdf"),
+      content  = safe_download(function(file) {
+        sections <- input$report_sections %||% unname(REPORT_SECTION_CHOICES)
+
+        if (!requireNamespace("pagedown", quietly = TRUE)) {
+          showNotification(
+            "The 'pagedown' package is required for PDF export and is not installed. Run install_packages.R, or use the HTML report instead and print it to PDF from your browser's own Print dialog.",
+            type = "error", duration = NULL
+          )
+          .write_pdf_fallback_message(file,
+            "The 'pagedown' package is required to generate a PDF report but is not installed.\n\nRun install_packages.R, then try again — or download the HTML report instead and use your browser's own Print > Save as PDF option, which needs no extra software.")
+          return(invisible(NULL))
+        }
+
+        tryCatch({
+          html_parts <- build_full_report_html(rv, sections)
+          tmp_html <- tempfile(fileext = ".html")
+          writeLines(html_parts, tmp_html)
+          on.exit(unlink(tmp_html), add = TRUE)
+
+          # chrome_print() looks for a local Chrome/Edge/Chromium install
+          # automatically (or respects the PAGEDOWN_CHROME env var if set);
+          # if it can't find one, it errors, which the outer tryCatch below
+          # turns into the same graceful fallback-file behaviour every other
+          # export handler in this file uses rather than a silent failure.
+          pagedown::chrome_print(input = tmp_html, output = file, timeout = 120)
+        }, error = function(e) {
+          msg <- conditionMessage(e)
+          showNotification(
+            paste0("PDF report generation failed (", msg,
+                   "). This usually means no compatible browser (Chrome, Edge, or Chromium) was found on this computer. ",
+                   "Install one of those free browsers and try again, or download the HTML report instead and use your browser's own Print > Save as PDF option."),
+            type = "error", duration = NULL
+          )
+          .write_pdf_fallback_message(file,
+            paste0("PDF report generation failed: ", msg,
+                   "\n\nThis usually means no compatible browser (Chrome, Edge, or Chromium) was found on this computer. ",
+                   "Install one of those free browsers and try again, or download the HTML report instead and use your browser's own Print > Save as PDF option, which needs no extra software."))
+        })
+      }, "PDF report")
+    )
+
+    # ── All-results ZIP ───────────────────────────────────────────────────────
+    output$all_zip_summary <- renderUI({
+      n_tbl <- sum(vapply(names(EXPORT_TABLE_SPECS), function(k) export_table_available(rv, k), TRUE))
+      n_fig <- length(tryCatch(build_report_figure_specs(rv), error = function(e) list()))
+      items <- list(
+        list(label = "Full analysis report (HTML)", ok = !is.null(rv$weight_matrix)),
+        list(label = "Stability report (HTML)", ok = !is.null(rv$boot_accuracy) || !is.null(rv$boot_stability)),
+        list(label = "Methods draft (.txt)", ok = !is.null(rv$estimation_params)),
+        list(label = sprintf("%d of %d tables (.csv)", n_tbl, length(EXPORT_TABLE_SPECS)), ok = n_tbl > 0),
+        list(label = sprintf("%d figures (.png) with a caption list", n_fig), ok = n_fig > 0),
+        list(label = "R replication script (.R)", ok = !is.null(rv$weight_matrix)),
+        list(label = "APA Word report (.docx)", ok = !is.null(rv$weight_matrix) && requireNamespace("officer", quietly = TRUE)),
+        list(label = "Session information (.txt)", ok = TRUE)
+      )
+      tagList(
+        tags$p(class = "small text-muted mb-2", "The ZIP is organised into folders (Reports, Tables, Figures, Code) and includes everything computed so far:"),
+        tags$ul(class = "small mb-0", lapply(items, function(it) tags$li(
+          if (it$ok) tags$span(class = "text-success", bsicons::bs_icon("check-circle"), " ", it$label)
+          else tags$span(class = "text-muted", bsicons::bs_icon("circle"), " ", it$label, tags$em(" (not available yet)")))))
+      )
+    })
+
+    output$dl_all_zip <- downloadHandler(
+      filename = function() plain_filename("Cleome Results", "zip"),
+      content  = safe_download(function(file) {
+        root <- file.path(tempdir(), paste0("nat_all_", format(Sys.time(), "%H%M%S")))
+        for (d in c("Reports", "Tables", "Figures", "Code")) dir.create(file.path(root, d), recursive = TRUE, showWarnings = FALSE)
+        on.exit(unlink(root, recursive = TRUE), add = TRUE)
+        listing <- character()
+        note <- function(path, what) listing <<- c(listing, sprintf("%-60s %s", path, what))
+
+        # Reports
+        if (!is.null(rv$estimation_params)) {
+          f <- file.path("Reports", plain_filename("Methods draft", "txt")); writeLines(methods_text_plain(), file.path(root, f)); note(f, "structured Methods draft with references")
+        }
+        if (!is.null(rv$weight_matrix)) {
+          f <- file.path("Reports", plain_filename("Full analysis report", "html"))
+          tryCatch({ writeLines(build_full_report_html(rv, unname(REPORT_SECTION_CHOICES)), file.path(root, f)); note(f, "full report with tables and figures") },
+                   error = function(e) NULL)
+        }
+        if (!is.null(rv$boot_accuracy) || !is.null(rv$boot_stability)) {
+          f <- file.path("Reports", plain_filename("Stability report", "html"))
+          tryCatch({
+            writeLines(stability_report_html(rv$estimation_params %||% list(), rv$boot_accuracy, rv$boot_stability, rv$cs_coefficients,
+                                             tryCatch(length(rv$boot_stability$boots), error = function(e) NULL)), file.path(root, f), useBytes = TRUE)
+            note(f, "publication-ready accuracy and stability report")
+          }, error = function(e) NULL)
+        }
+        if (!is.null(rv$weight_matrix) && requireNamespace("officer", quietly = TRUE)) {
+          f <- file.path("Reports", plain_filename("APA report", "docx"))
+          tryCatch({ print(build_apa_report_docx(rv), target = file.path(root, f)); note(f, "APA-formatted Word report") }, error = function(e) NULL)
+        }
+        # Tables
+        for (k in names(EXPORT_TABLE_SPECS)) {
+          df <- export_table_build(rv, k)
+          if (!is.null(df)) { f <- file.path("Tables", export_table_filename(rv, k, "csv")); utils::write.csv(df, file.path(root, f), row.names = FALSE); note(f, EXPORT_TABLE_SPECS[[k]]$label) }
+        }
+        # Figures
+        figs <- tryCatch(write_report_figures(rv, file.path(root, "Figures")), error = function(e) character(0))
+        for (fp in figs) note(file.path("Figures", basename(fp)), "figure")
+        # Code and environment
+        if (!is.null(rv$weight_matrix)) { f <- file.path("Code", plain_filename("Replication script", "R")); writeLines(r_script(), file.path(root, f)); note(f, "reproduces every analysis run") }
+        f <- file.path("Code", plain_filename("Session info", "txt")); writeLines(capture.output(sessionInfo()), file.path(root, f)); note(f, "R and package versions")
+
+        writeLines(c("Cleome results", paste("Generated:", format(Sys.time(), "%Y-%m-%d %H:%M")), paste("Dataset:", rv$data_name %||% "(unnamed)"), "", "Contents:", listing),
+                   file.path(root, "README.txt"))
+        zip::zip(file, files = list.files(root, recursive = TRUE), root = root)
+      }, "Download all results")
     )
   }
   )

@@ -2349,6 +2349,60 @@ comparisonServer <- function(id, rv) {
       }
     )
 
+    # ── Standard centrality comparison (bootstrap + permutation), 2-group ────
+    # Structurally identical to the bridge_compare_* block above — same
+    # bootstrap-CI + Holm-corrected permutation-test presentation — just
+    # backed by centrality_compare_res() instead of bridge_compare_res().
+    output$centrality_compare_ui <- renderUI({
+      res <- centrality_compare_res()
+      if (is.null(res)) {
+        err <- centrality_compare_error()
+        if (!is.null(err)) return(err)
+        return(div(class = "text-muted p-3",
+                   "Standard centrality comparison was not run. Enable it in the Methods panel and re-run the comparison."))
+      }
+
+      measure_sel <- input$cc_view_measure %||% res$measures[1]
+      if (!measure_sel %in% res$measures) measure_sel <- res$measures[1]
+      n_sig <- sum(res$p_holm[, measure_sel] < 0.05, na.rm = TRUE)
+
+      tagList(
+        selectInput(ns("cc_view_measure"), "Measure to display:",
+                    choices = res$measures, selected = measure_sel, width = "100%"),
+
+        div(class = "alert alert-light border mb-3", style = "font-size:0.85rem;",
+            tags$b("How to read: "), "Each row is one node's selected measure. ",
+            "Points show the bootstrap estimate; bars are 95% bootstrap CIs (percentile method). ",
+            tags$b("p (Holm)"), " is a permutation test on the group difference — labels shuffled ",
+            format(res$n_perm, big.mark = ","), " times (", res$n_perm_ok, " succeeded), Holm-corrected across ",
+            length(res$nodes), " nodes, computed separately for each measure. Strength, Expected Influence, ",
+            "Betweenness, and Closeness were all computed in this one run — switch the dropdown above to compare ",
+            "them without re-running. ",
+            tags$a(REFS$bringmann_centrality[1], href = REFS$bringmann_centrality[2], target = "_blank"), "."),
+
+        layout_columns(col_widths = c(4, 4, 4),
+          value_box(title = sprintf("%s bootstrap", res$labA), value = sprintf("%d / %d OK", res$A$n_ok, res$A$n_boot),
+                    showcase = bsicons::bs_icon("arrow-repeat"), theme = if (res$A$n_ok < res$A$n_boot * 0.75) "warning" else "secondary"),
+          value_box(title = sprintf("%s bootstrap", res$labB), value = sprintf("%d / %d OK", res$B$n_ok, res$B$n_boot),
+                    showcase = bsicons::bs_icon("arrow-repeat"), theme = if (res$B$n_ok < res$B$n_boot * 0.75) "warning" else "secondary"),
+          value_box(title = "Nodes significant (Holm)", value = n_sig,
+                    showcase = bsicons::bs_icon("exclamation-triangle-fill"), theme = if (n_sig > 0) "danger" else "secondary")
+        ),
+
+        if (res$A$n_ok < res$A$n_boot * 0.75 || res$B$n_ok < res$B$n_boot * 0.75)
+          div(class = "alert alert-warning small", bsicons::bs_icon("exclamation-triangle"),
+              " A large share of bootstrap resamples failed for one or both groups — that group's centrality may not replicate reliably within its own resamples. Treat its CI/point estimate with caution, especially if it's the smaller group."),
+
+        plotOutput(ns("centrality_compare_plot"), height = paste0(max(300, length(res$nodes) * 28), "px")),
+        div(class = "mt-2 d-flex gap-2",
+            figure_download_ui(ns, "dl_centrality_compare", label = NULL),
+            downloadButton(ns("dl_centrality_compare_csv"), "CSV", class = "btn-sm btn-outline-secondary")),
+
+        card(class = "mt-3", card_header(tags$b("Per-node results")),
+             card_body(class = "p-0", DTOutput(ns("centrality_compare_table"))))
+      )
+    })
+
     centrality_compare_slice <- function() {
       res <- centrality_compare_res(); req(res)
       m <- input$cc_view_measure %||% res$measures[1]
@@ -2403,6 +2457,15 @@ comparisonServer <- function(id, rv) {
 
     output$centrality_compare_plot <- renderPlot({ req(centrality_compare_res()); draw_centrality_compare() })
 
+    register_figure_downloads(
+      output, "dl_centrality_compare", rv,
+      filename = function(ext) plain_filename(paste0("Centrality_Diff_Test_", slugify(label_A()), "_vs_", slugify(label_B())), ext),
+      draw   = function() { req(centrality_compare_res()); print(draw_centrality_compare()) },
+      width  = function() input$cent_export_w %||% 10,
+      height = function() max(4, length(centrality_compare_res()$nodes) * 0.3),
+      label  = "Centrality difference figure"
+    )
+
     output$centrality_compare_table <- renderDT({
       s <- centrality_compare_slice()
       df <- data.frame(
@@ -2422,6 +2485,23 @@ comparisonServer <- function(id, rv) {
                              "Difference", "p (Holm)", "Significant?")) |>
         formatStyle("Significant", backgroundColor = styleEqual("Yes *", "#fef9e7"))
     })
+
+    output$dl_centrality_compare_csv <- downloadHandler(
+      filename = function() plain_filename(paste0("Centrality_Diff_Test_", slugify(label_A()), "_vs_", slugify(label_B())), "csv"),
+      content  = function(file) {
+        res <- centrality_compare_res(); req(res)
+        rows <- do.call(rbind, lapply(res$measures, function(m) {
+          data.frame(
+            Measure = m, Node = res$labels,
+            A_est = round(res$A$point[, m], 4), A_CI_lo = round(res$A$ci_lo[, m], 4), A_CI_hi = round(res$A$ci_hi[, m], 4),
+            B_est = round(res$B$point[, m], 4), B_CI_lo = round(res$B$ci_lo[, m], 4), B_CI_hi = round(res$B$ci_hi[, m], 4),
+            Diff = round(res$diff[, m], 4), p_raw = round(res$p_raw[, m], 4), p_Holm = round(res$p_holm[, m], 4),
+            stringsAsFactors = FALSE
+          )
+        }))
+        write.csv(rows, file, row.names = FALSE)
+      }
+    )
 
     # ── Custom permutation test (ad hoc node-set hypothesis) ─────────────────
     output$custom_perm_ui <- renderUI({
@@ -2942,5 +3022,4 @@ custom_permutation_test <- function(mat, nodes_a, nodes_b, stat, within_set = "A
     n_perm = n_perm, nA = nA, nB = nB
   )
 }
-
 
