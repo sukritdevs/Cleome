@@ -9,8 +9,9 @@
 # incProgress()/showNotification() are stubbed exactly like
 # test-mgm-firstclass.R's stub_incprogress(). The call sites must be
 # shiny::-qualified for the mock to actually reach them (an unqualified call
-# resolves through the package's imports environment, which the mock can't patch) (both estimate_network_core() and
-# extract_weight_matrix()'s bggm branch already are, following that fix).
+# resolves through the package's imports environment, which the mock can't
+# patch); both estimate_network_core() and extract_weight_matrix()'s bggm
+# branch already are, following that fix.
 stub_shiny_notifications <- function(env = parent.frame()) {
   testthat::local_mocked_bindings(
     incProgress = function(...) invisible(NULL),
