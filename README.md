@@ -39,7 +39,7 @@ Navigation is a left sidebar grouped by intent (**Data** · **Network** · **Ana
 - **Run standard analysis** (Home / top bar) runs Estimate → Centrality → Communities → Bridge → Predictability (optionally the bootstrap steps) in one click (`R/modules/mod_pipeline.R`).
 - **Tooltips**: every input, button, download link and inner tab has a plain-language tooltip (`R/helpers/tooltips.R`, `www/js/tooltips.js`); claims that rest on literature carry a hyperlinked citation popover. A unit test fails when a control is added without a tooltip.
 - **Explanations live in the page**, not in accordion boxes: each analysis has a short "About" text, a "How it is interpreted / reported" block (`interpret_note()`, based on the reporting guidance in Burger et al., 2023 and Epskamp et al., 2018) and a linked reference list.
-- **Ctrl/Cmd + K** jumps to any page; **Ctrl/Cmd + S** saves the project. Light and dark themes follow the OS by default and can be toggled in the sidebar.
+- **Ctrl/Cmd + K** jumps to any page; **Ctrl/Cmd + S** saves the project. Cleome opens in light mode; switch to dark with the **Theme** button in the sidebar (your choice is remembered).
 - Page ids are stable (`import`, `estimation`, `visualize`, ...); the sidebar and its order live in `R/helpers/nav_config.R`.
 
 ### Saving and loading projects
