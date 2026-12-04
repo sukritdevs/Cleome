@@ -167,6 +167,36 @@ if (-not $Rscript) {
 
 Write-Host "Using R at: $Rscript"
 
+# --- Put R on the user's PATH --------------------------------------------------
+# The official R installer never does this, so "R"/"Rscript" don't work in a
+# terminal afterwards. Adds R's bin folder to the *user* PATH (no admin needed),
+# replacing any other R version's bin folder already there so PATH always
+# points at the R Cleome is using. Read/written raw from the registry so
+# %VARIABLE% references in the existing PATH aren't flattened. Never fatal.
+function Add-RToUserPath($rscriptPath) {
+    try {
+        $rBin = Split-Path -Parent $rscriptPath
+        $key = Get-Item -Path "HKCU:\Environment"
+        $raw = [string]$key.GetValue("Path", "", [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        $parts = @($raw -split ';' | Where-Object { $_ -ne '' })
+        if ($parts | Where-Object { $_.TrimEnd('\') -ieq $rBin.TrimEnd('\') }) {
+            Write-Host "R is already on your PATH."
+            return
+        }
+        $kept = @($parts | Where-Object { $_ -notmatch '\\R\\R-[0-9][0-9.]*\\bin(\\x64)?\\?$' })
+        $newPath = (@($kept) + $rBin) -join ';'
+        $kind = if ($key.GetValueNames() -contains "Path") { $key.GetValueKind("Path") } else { "ExpandString" }
+        Set-ItemProperty -Path "HKCU:\Environment" -Name "Path" -Value $newPath -Type $kind
+        # Tell Windows the environment changed, so newly opened terminals see it.
+        [Environment]::SetEnvironmentVariable("CLEOME_PATH_REFRESH", "1", "User")
+        [Environment]::SetEnvironmentVariable("CLEOME_PATH_REFRESH", $null, "User")
+        Write-Host "Added R to your PATH ($rBin) - new terminal windows can now run R and Rscript."
+    } catch {
+        Write-Host "(Could not add R to your PATH automatically: $($_.Exception.Message) - Cleome itself is unaffected.)"
+    }
+}
+Add-RToUserPath $Rscript
+
 # Cleome needs R 4.1 or newer (it uses the native |> pipe).
 $rVersionText = (& $Rscript -e 'cat(as.character(getRversion()))') | Select-Object -Last 1
 try { $rVersion = [version]$rVersionText } catch { $rVersion = $null }
