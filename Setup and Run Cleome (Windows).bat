@@ -26,6 +26,19 @@ if not exist "%~dp0setup_and_run.ps1" (
     exit /b 1
 )
 
+echo ================================================================
+echo   PLEASE READ - FIRST-TIME SETUP CAN TAKE A WHILE
+echo.
+echo   The first time you run this on a computer, it downloads and
+echo   installs R and several hundred R packages. Depending on your
+echo   internet speed this can take 20-60 minutes, and the window may
+echo   sit on one step for several minutes without visible progress.
+echo   That is normal - please do not close this window.
+echo.
+echo   After the first run, launching Cleome takes under a minute.
+echo ================================================================
+echo.
+
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0setup_and_run.ps1"
 
 echo.

@@ -25,11 +25,10 @@ On macOS, the first double-click may be blocked by Gatekeeper ("cannot be opened
 # First-time setup — installs every required/optional package (run once)
 source("install_packages.R")
 
-# Launch the app
-shiny::runApp("app.R")
+# Launch the app (dev-style: no full package install needed)
+pkgload::load_all(".")
+run_app()
 ```
-
-`R/setup/packages.R` is auto-sourced at the top of `app.R` and will install any missing *required* packages on startup, so the app can also self-bootstrap on a fresh machine (optional packages — see below — are not force-installed this way).
 
 ## What the app does, end to end
 
@@ -59,7 +58,7 @@ Variable setup (types, groups, labels, inclusion) and manual community assignmen
 2. **Check Data** — per-variable distribution checks, a step-through variable viewer (arrow buttons / arrow keys), redundancy check (`networktools::goldbricker`) and a summary table.
 3. **Power & Sample Size** — N:p heuristics and a simulation-based check (`powerly`) with cited guidance on performance measures.
 4. **Estimate** — EBICglasso, unregularised partial correlations, Ising, MGM, correlation and BGGM networks.
-5. **Visualise** — publication-style network plots with full styling control.
+5. **Visualise** — interactive and publication-preview network figures from one shared style spec: drag nodes, any value in every size/width box, presets, and exports (PNG/TIFF up to 1200 dpi, SVG, PDF) that always match the preview.
 6. **Stability** — bootstrapped edge accuracy and case-dropping centrality stability (CS-coefficients), with publication-ready APA tables (click-to-copy) and a plain publication-style HTML report.
 7. **Centrality** — strength, betweenness, closeness, expected influence (1- and 2-step); raw values are the default view and standardised scores are optional, following the recommendation to report raw centrality alongside z-scores (Burger et al., 2023).
 8. **Communities** — walktrap, spinglass, Louvain, Leiden, Infomap, EGA or manual assignment; "Create a new community" is a separate, explicit panel.

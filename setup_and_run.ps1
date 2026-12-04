@@ -17,6 +17,8 @@
 
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"   # Invoke-WebRequest is much faster with the progress bar off
+# Older Windows 10 builds default Windows PowerShell 5.1 to TLS 1.0, which CRAN rejects.
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
 function Write-Banner($text) {
     Write-Host ""
@@ -59,9 +61,11 @@ function Find-Rscript {
                     $candidate = Join-Path $installPath "bin\Rscript.exe"
                     if (Test-Path $candidate) { return $candidate }
                 }
-                # Multiple versions can live under subkeys
-                Get-ChildItem $regPath -ErrorAction SilentlyContinue | ForEach-Object {
-                    $ip = (Get-ItemProperty -Path $_.PSPath -ErrorAction SilentlyContinue).InstallPath
+                # Multiple versions can live under subkeys. (A foreach statement,
+                # not ForEach-Object: 'return' inside a ForEach-Object block only
+                # ends that one iteration and leaks the value into the output.)
+                foreach ($sub in @(Get-ChildItem $regPath -ErrorAction SilentlyContinue)) {
+                    $ip = (Get-ItemProperty -Path $sub.PSPath -ErrorAction SilentlyContinue).InstallPath
                     if ($ip) {
                         $candidate = Join-Path $ip "bin\Rscript.exe"
                         if (Test-Path $candidate) { return $candidate }
@@ -103,8 +107,9 @@ if (-not $Rscript) {
     Write-Host "Looking up the latest R release for Windows..."
     $installerUrl = $null
     try {
+        # release.html is a redirect page: <META HTTP-EQUIV="Refresh" CONTENT="0; URL=R-x.y.z-win.exe">
         $releasePage = Invoke-WebRequest -UseBasicParsing -Uri "https://cran.r-project.org/bin/windows/base/release.html"
-        $match = [regex]::Match($releasePage.Content, 'href="(R-[0-9.]+-win\.exe)"')
+        $match = [regex]::Match($releasePage.Content, '(?:href="|URL=)(R-[0-9.]+-win\.exe)')
         if ($match.Success) {
             $installerUrl = "https://cran.r-project.org/bin/windows/base/" + $match.Groups[1].Value
         }
@@ -175,7 +180,9 @@ Write-Host "R version: $rVersionText"
 
 # --- 2. Install/refresh all required (and optional) packages ----------------
 Write-Banner "Checking packages (only missing ones will be installed)"
-Write-Host "This can take several minutes the first time - subsequent launches are fast."
+Write-Host "On a new computer this step installs several hundred packages and can take"
+Write-Host "20-60 minutes. It may look stuck on one package for a while - that is normal,"
+Write-Host "please keep this window open. Later launches skip this and are fast."
 Write-Host ""
 
 & $Rscript "install_packages.R"
@@ -183,6 +190,18 @@ if ($LASTEXITCODE -ne 0) {
     Write-Host ""
     Write-Host "Package installation reported an error. Scroll up to see the R output above."
     Write-Host "You can try re-running this script - installation resumes with whatever is still missing."
+    Pause-AndExit 1
+}
+
+# Cleome is a golem-structured R package, dev-loaded with pkgload::load_all()
+# rather than formally installed on every launch (faster - no reinstall step
+# after every update). install_packages.R's manifest covers the app's own
+# dependencies (DESCRIPTION Imports/Suggests); golem/pkgload/usethis/devtools
+# are the dev-tooling layer that load_all() itself needs, checked separately.
+& $Rscript -e "options(repos = c(CRAN = 'https://cloud.r-project.org'), timeout = max(1800, getOption('timeout'))); pkgs <- c('golem','pkgload','usethis','devtools'); missing <- pkgs[!vapply(pkgs, requireNamespace, logical(1), quietly = TRUE)]; if (length(missing)) install.packages(missing)"
+if ($LASTEXITCODE -ne 0) {
+    Write-Host ""
+    Write-Host "Dev-tooling package installation reported an error. Scroll up to see the R output above."
     Pause-AndExit 1
 }
 
@@ -198,7 +217,7 @@ Write-Host ""
 
 # A random free port avoids "address already in use" if another app (or a
 # previous Cleome window) is still running.
-& $Rscript -e "shiny::runApp('app.R', port = httpuv::randomPort(), launch.browser = TRUE)"
+& $Rscript -e "pkgload::load_all('.', quiet = TRUE); options(shiny.port = httpuv::randomPort(), shiny.launch.browser = TRUE); run_app()"
 $appExit = $LASTEXITCODE
 
 Write-Host ""

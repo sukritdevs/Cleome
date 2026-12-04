@@ -121,8 +121,6 @@ if (length(to_install) > 0) {
   message("All packages already installed.")
 }
 
-message("\nDone. You can now run: shiny::runApp('app.R')")
-
 # ── Optional: pcalg (PC algorithm — DAG estimation, Step "DAG") ───────────────
 # pcalg lives on Bioconductor, not CRAN, and pulls in the Bioconductor
 # 'graph' and 'RBGL' packages as its own dependencies (BiocManager resolves
@@ -150,6 +148,23 @@ if (!requireNamespace("pcalg", quietly = TRUE)) {
 } else {
   message("[Optional] 'pcalg' already installed.")
 }
+
+# ── Verify every package the app needs to start is really there ──────────────
+# install.packages() only *warns* when a package fails (no binary for this R
+# version, download error, ...), so check explicitly and fail loudly here
+# instead of letting the app crash at launch with a cryptic load_all() error.
+desc_imports <- read.dcf("DESCRIPTION", fields = "Imports")[1, "Imports"]
+required <- trimws(sub("\\(.*$", "", strsplit(desc_imports, ",")[[1]]))
+required <- unique(c(required[nzchar(required)], "pkgload"))
+still_missing <- setdiff(required, rownames(installed.packages()))
+if (length(still_missing) > 0) {
+  message("\nERROR: these required packages could not be installed: ",
+          paste(still_missing, collapse = ", "),
+          "\nScroll up for the reason. Check your internet connection and run setup again.")
+  quit(status = 1)
+}
+
+message("\nDone. All required packages are installed. You can now run: pkgload::load_all('.'); run_app()")
 
 # ── Pin package versions with renv (recommended for reproducibility) ──────────
 # Run this block once after all packages are installed to create renv.lock,

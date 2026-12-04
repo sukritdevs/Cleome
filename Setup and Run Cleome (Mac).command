@@ -138,6 +138,16 @@ if ! "$RSCRIPT" install_packages.R; then
     pause_and_exit 1
 fi
 
+# Cleome is a golem-structured R package, dev-loaded with pkgload::load_all()
+# rather than formally installed on every launch. install_packages.R covers
+# the app's own dependencies; golem/pkgload/usethis/devtools are the
+# dev-tooling layer load_all() itself needs, checked separately.
+if ! "$RSCRIPT" -e "pkgs <- c('golem','pkgload','usethis','devtools'); missing <- pkgs[!vapply(pkgs, requireNamespace, logical(1), quietly = TRUE)]; if (length(missing)) install.packages(missing)"; then
+    echo ""
+    echo "Dev-tooling package installation reported an error. Scroll up to see the R output above."
+    pause_and_exit 1
+fi
+
 # ── 3. Launch the app ─────────────────────────────────────────────────────────
 banner "Setup complete — launching Cleome"
 echo "Your web browser will open automatically."
@@ -145,7 +155,7 @@ echo "Keep this Terminal window open while you use the app."
 echo "Close this window (or press Ctrl+C) to stop the app."
 echo ""
 
-"$RSCRIPT" -e "shiny::runApp('app.R', launch.browser = TRUE)"
+"$RSCRIPT" -e "pkgload::load_all('.', quiet = TRUE); options(shiny.launch.browser = TRUE); run_app()"
 
 echo ""
 echo "App closed."
