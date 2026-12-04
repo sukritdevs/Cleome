@@ -31,7 +31,7 @@ echo   PLEASE READ - FIRST-TIME SETUP CAN TAKE A WHILE
 echo.
 echo   The first time you run this on a computer, it downloads and
 echo   installs R and several hundred R packages. Depending on your
-echo   internet speed this can take 20-60 minutes, and the window may
+echo   internet speed this can take 15-45 minutes, and the window may
 echo   sit on one step for several minutes without visible progress.
 echo   That is normal - please do not close this window.
 echo.
