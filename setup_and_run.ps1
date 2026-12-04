@@ -181,7 +181,7 @@ Write-Host "R version: $rVersionText"
 # --- 2. Install/refresh all required (and optional) packages ----------------
 Write-Banner "Checking packages (only missing ones will be installed)"
 Write-Host "On a new computer this step installs several hundred packages and can take"
-Write-Host "20-60 minutes. It may look stuck on one package for a while - that is normal,"
+Write-Host "15-45 minutes. It may look stuck on one package for a while - that is normal,"
 Write-Host "please keep this window open. Later launches skip this and are fast."
 Write-Host ""
 

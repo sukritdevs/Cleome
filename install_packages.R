@@ -16,6 +16,14 @@ if (is.na(current_cran_repo) || current_cran_repo == "@CRAN@") {
 # especially on slower home connections.
 options(timeout = max(1800, getOption("timeout")))
 
+# Always prefer CRAN's ready-made Windows/macOS binaries over compiling a
+# slightly newer source version. Without this, a non-interactive run on a
+# machine that happens to have Rtools/Xcode on PATH compiles dozens of
+# packages from source (much slower, and fails when a package's build-time
+# dependency isn't installed yet), while a fresh machine silently uses
+# binaries — so the same script behaved differently on different machines.
+options(install.packages.compile.from.source = "never")
+
 # Ensure packages go into a library this user can write to. On a fresh machine
 # R is installed (by an administrator) under C:\Program Files, whose library is
 # read-only for normal users, and R only adds the personal library
