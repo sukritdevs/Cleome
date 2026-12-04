@@ -1,9 +1,6 @@
 ^dev$
 ^data-raw$
-^deploy$
 ^\.github$
-^Dockerfile$
-^\.dockerignore$
 ^install_packages\.R$
 ^Setup and Run.*$
 ^Run Tests.*$

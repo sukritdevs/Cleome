@@ -5,7 +5,6 @@
 *.ps1     text eol=crlf
 *.command text eol=lf
 *.sh      text eol=lf
-Dockerfile text eol=lf
 *.rds binary
 *.png binary
 *.svg text
