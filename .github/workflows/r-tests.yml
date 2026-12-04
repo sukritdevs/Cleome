@@ -63,12 +63,35 @@ jobs:
       # based HTML report path.
       - uses: r-lib/actions/setup-pandoc@v2
 
+      # Fortran/BLAS for the network packages, cairo/fonts/image libs for
+      # Cairo/svglite/ragg/flextable, glpk/gmp for igraph, nlopt for lme4-based
+      # dependencies, icu for stringi. Prebuilt Linux binaries still need these
+      # shared libraries present at load time.
       - name: Install system dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
+            gfortran libblas-dev liblapack-dev \
             libcurl4-openssl-dev libssl-dev libxml2-dev libgit2-dev \
-            gfortran libblas-dev liblapack-dev
+            libcairo2-dev libxt-dev libfontconfig1-dev libfreetype6-dev \
+            libharfbuzz-dev libfribidi-dev libpng-dev libjpeg-dev libtiff-dev \
+            libwebp-dev libglpk-dev libgmp-dev libnlopt-dev libicu-dev
+
+      # The project's .Rprofile (renv activation) replaces the user-level
+      # profile in which setup-r records its package repository, so R ends up
+      # with no CRAN mirror ("trying to use CRAN without setting a mirror").
+      # Rprofile.site is always read, so set the repository there: Posit
+      # Package Manager's prebuilt Linux binaries (which need R's version in
+      # the HTTP user agent to serve binaries instead of sources).
+      - name: Configure package repository
+        run: |
+          cat <<EOF | sudo tee -a "$(R RHOME)/etc/Rprofile.site"
+          options(repos = c(CRAN = "${RSPM:-https://cloud.r-project.org}"),
+                  HTTPUserAgent = sprintf("R/%s R (%s)", getRversion(),
+                    paste(getRversion(), R.version\$platform, R.version\$arch, R.version\$os)),
+                  Ncpus = 4L)
+          EOF
+          Rscript -e 'print(getOption("repos"))'
 
       # Cache the R library across runs, keyed on install_packages.R's
       # contents (and the R version) so adding/removing a package here
