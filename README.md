@@ -1,5 +1,25 @@
 # Cleome — A Network Analysis Tool
 
+## TL;DR — how to start (Windows)
+
+No programming or R knowledge needed. You only need an internet connection.
+
+1. **Download** — on this page, click the green **Code** button → **Download ZIP**.
+2. **Unzip** — in your Downloads folder, right-click the ZIP → **Extract All…** → **Extract**.
+   (Don't run anything from inside the ZIP itself; it won't work.)
+3. **Start** — open the extracted folder and double-click **`Setup and Run Cleome (Windows)`**.
+   - If a blue *"Windows protected your PC"* box appears: click **More info** → **Run anyway**.
+   - If it asks *"Download and install R automatically now?"*: press **Enter**.
+   - If Windows asks *"Do you want to allow this app to make changes?"* (for R): click **Yes**.
+4. **Wait** — the **first** start installs everything and takes about **15–45 minutes**. It may look stuck for a few minutes at a time; that's normal. Leave the black window open.
+5. **Use it** — Cleome opens in your web browser by itself. Click **Try an example dataset** to explore.
+
+Next time, just double-click the same file again — it starts in under a minute. Closing the black window closes Cleome.
+
+On a Mac, use `Setup and Run Cleome (Mac).command` instead (see *Quick start* below).
+
+---
+
 A single-file-entry, module-based R Shiny application for psychological network analysis. It wraps the standard R network-analysis ecosystem (`qgraph`, `bootnet`, `EGAnet`, `networktools`, `bnlearn`, `mgm`, `IsingFit`, and related packages) in a guided, educational, point-and-click interface aimed at psychology researchers who don't write R code themselves, while still producing analyses and manuscript exports that hold up to methodological scrutiny (Epskamp et al., 2018; Burger et al., 2023).
 
 There is no build step and no separate frontend process. The whole app is R + Shiny, packaged as a [golem](https://github.com/ThinkR-open/golem)-structured R package (`Cleome`) and launched via `run_app()`.
