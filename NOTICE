@@ -1,0 +1,23 @@
+Cleome - A Network Analysis Tool
+Copyright (C) 2026 sukritdevs
+https://github.com/sukritdevs/Cleome
+
+This program is free software: you can redistribute it and/or modify it
+under the terms of the GNU Affero General Public License as published by
+the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. See the LICENSE file for the full text.
+
+This program is distributed in the hope that it will be useful, but WITHOUT
+ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License
+for more details.
+
+Additional term under section 7(b) of the GNU AGPL v3 (attribution):
+
+  Any copy, modified version, or work based on this program - including a
+  version made available to users over a network - must preserve this
+  NOTICE file and must credit the original work as "Cleome by sukritdevs"
+  with a link to https://github.com/sukritdevs/Cleome. For a version with
+  an interactive user interface, this credit must appear in the
+  Appropriate Legal Notices the interface displays (for example, an
+  "About" or footer area).

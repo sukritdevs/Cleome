@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+message: "If you use Cleome in your research, or build on its code, please cite it as below."
+title: "Cleome: A Network Analysis Tool"
+abstract: >-
+  A Shiny application for psychological network analysis, guiding researchers
+  without programming experience through data import, network estimation,
+  visualisation, stability, centrality, communities, bridge analysis,
+  predictability, network comparison and publication-ready reporting.
+type: software
+authors:
+  - alias: sukritdevs
+version: 0.1.0
+license: AGPL-3.0-or-later
+repository-code: "https://github.com/sukritdevs/Cleome"
+keywords:
+  - psychological networks
+  - network psychometrics
+  - shiny
+  - R

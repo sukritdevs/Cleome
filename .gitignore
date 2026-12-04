@@ -1,0 +1,21 @@
+# R session / workspace
+.Rhistory
+.RData
+.RDataTmp*
+.Rproj.user/
+*.Rproj
+
+# rsconnect deployment credentials (contains account tokens)
+rsconnect/
+
+# Real respondent data -- never commit participant data
+/data/
+*.sav
+outputs/
+*.docx
+*.log
+
+# OS cruft
+.DS_Store
+Thumbs.db
+

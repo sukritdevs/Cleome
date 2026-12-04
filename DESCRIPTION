@@ -1,0 +1,132 @@
+Package: Cleome
+Title: Cleome - A Network Analysis Tool
+Version: 0.1.0
+Description: A web-based Shiny application for psychological network analysis.
+    Provides a complete workflow from data import through network estimation,
+    visualisation, centrality analysis, bootstrap stability assessment,
+    community detection, bridge analysis, predictability, network comparison,
+    and publication-ready export — with embedded educational content at every step.
+Authors@R: person("sukritdevs", role = c("aut", "cre", "cph"))
+License: AGPL (>= 3)
+URL: https://github.com/sukritdevs/Cleome
+Encoding: UTF-8
+Imports:
+    golem,
+    shiny (>= 1.8.0),
+    bslib (>= 0.7.0),
+    bsicons,
+    shinyWidgets,
+    shinyjs,
+    shinyFeedback,
+    DT,
+    ggplot2,
+    patchwork,
+    visNetwork,
+    colourpicker,
+    corrplot,
+    heatmaply,
+    qgraph,
+    bootnet,
+    EGAnet,
+    igraph,
+    networktools,
+    mgm,
+    IsingFit,
+    mice,
+    rio,
+    readxl,
+    haven,
+    MASS,
+    openxlsx,
+    officer,
+    rmarkdown,
+    knitr,
+    glue,
+    svglite,
+    ragg,
+    htmlwidgets,
+    Cairo,
+    zip,
+    RColorBrewer,
+    jsonlite,
+    nortest,
+    future,
+    promises,
+    tools
+Suggests:
+    NetworkComparisonTest,
+    BGGM,
+    leiden,
+    threejs,
+    plotly,
+    DiagrammeR,
+    pcalg,
+    bnlearn,
+    huge,
+    powerly,
+    relaimpo,
+    pagedown,
+    testthat (>= 3.0.0),
+    shinytest2,
+    pkgload,
+    devtools,
+    roxygen2,
+    usethis,
+    attachment
+Config/testthat/edition: 3
+Config/roxygen2/version: 8.1.0
+Collate: 
+    'app_config.R'
+    'utils.R'
+    'helpers_figure_export.R'
+    'helpers_network_figure.R'
+    'helpers_net_controls.R'
+    'helpers_layout_compat.R'
+    'helpers_ux_helpers.R'
+    'helpers_nav_config.R'
+    'helpers_tooltips.R'
+    'helpers_learn_pages.R'
+    'helpers_info_panels.R'
+    'helpers_citations.R'
+    'helpers_citation_links.R'
+    'helpers_report_html.R'
+    'helpers_misconceptions.R'
+    'helpers_decision_log.R'
+    'helpers_apa_export.R'
+    'helpers_replication_script.R'
+    'helpers_export_tables.R'
+    'helpers_methods_text.R'
+    'helpers_full_report.R'
+    'helpers_variable_presets.R'
+    'helpers_network_estimation_core.R'
+    'helpers_batch_core.R'
+    'helpers_download_naming.R'
+    'helpers_result_importance.R'
+    'helpers_project_store.R'
+    'helpers_ui_state.R'
+    'i18n.R'
+    'i18n_strings_en.R'
+    'i18n_strings_es.R'
+    'mod_import.R'
+    'mod_diagnostics.R'
+    'mod_powercalc.R'
+    'mod_estimation.R'
+    'mod_dag.R'
+    'mod_batch.R'
+    'mod_moderation.R'
+    'mod_relimp.R'
+    'mod_visualization.R'
+    'mod_centrality.R'
+    'mod_stability.R'
+    'mod_communities.R'
+    'mod_bridge.R'
+    'mod_predictability.R'
+    'mod_comparison.R'
+    'mod_reporting.R'
+    'mod_decisionlog.R'
+    'mod_home.R'
+    'mod_pipeline.R'
+    'app_ui.R'
+    'app_server.R'
+    'globals.R'
+    'run_app.R'

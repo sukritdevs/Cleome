@@ -1,0 +1,101 @@
+name: R tests
+
+# FUTURE_PLANS.md: "Continuous integration. Even a lightweight GitHub Actions
+# workflow that runs R CMD check-style package installation and the testthat
+# suite on push would catch missing-package and syntax issues before they
+# reach a user session."
+#
+# Cleome is a golem-structured R package (see DESCRIPTION), but this workflow
+# deliberately still mirrors what a person setting up the project for the
+# first time does — run install_packages.R, then tests/testthat.R (which
+# itself now calls pkgload::load_all() before test_dir()) — rather than
+# switching to R CMD check / r-lib/actions/setup-r-dependencies. The large
+# Suggests list of optional stats/DAG packages (NetworkComparisonTest, BGGM,
+# pcalg, bnlearn, huge, powerly, relaimpo, pagedown) would produce real NOTEs
+# under R CMD check that shouldn't gate CI; devtools::check() is a manual
+# dev-loop step (see dev/02_dev.R), not a CI gate.
+#
+# IMPORTANT: tests/testthat.R only reliably signals failure via a nonzero
+# process exit code as of the fix that added `if (!.test_ok) quit(status = 1)`
+# to the end of that script (testthat::test_dir()'s own `stop_on_failure =
+# TRUE` default throws an R error on failure, which testthat.R's tryCatch()
+# catches — but nothing previously turned that into an actual exit code, so
+# this workflow would have silently shown green on every run, test failures
+# included, without that fix).
+#
+# NOTE on tests/testthat/test-shinytest2-workflow.R: `Rscript
+# install_packages.R` below now installs 'shinytest2' itself (it's a normal
+# CRAN package, no compilation — see that script's comment), but this job
+# does NOT install a headless Chrome/Chromium binary, so those end-to-end
+# UI tests will still self-skip here (see CONTRIBUTING.md) — the package
+# being present isn't enough on its own; shinytest2/chromote also needs an
+# actual browser to drive. Adding real e2e coverage to CI would mean adding
+# a Chrome/Chromium binary step (e.g. via browser-actions/setup-chrome) —
+# deliberately left as a follow-up rather than added by default, since it
+# meaningfully slows down every run of this otherwise-fast job.
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch: {}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    # Keep this reasonably fresh without pinning to a single version — bump
+    # if the project later adds an renv.lock (see install_packages.R's
+    # commented-out renv block) and switch this job to renv::restore()
+    # instead for fully reproducible, version-pinned CI installs.
+    env:
+      R_KEEP_PKG_SOURCE: yes
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      # qgraph/bootnet/glasso/mgm/IsingFit and friends need a Fortran
+      # compiler and a handful of system libraries (libcurl, libxml2,
+      # libgit2) to build from source; Pandoc is needed for the rmarkdown-
+      # based HTML report path.
+      - uses: r-lib/actions/setup-pandoc@v2
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libcurl4-openssl-dev libssl-dev libxml2-dev libgit2-dev \
+            gfortran libblas-dev liblapack-dev
+
+      # Cache the R library across runs, keyed on install_packages.R's
+      # contents (and the R version) so adding/removing a package here
+      # busts the cache automatically instead of silently reusing a stale
+      # library that's missing the new dependency.
+      - name: Cache R packages
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.R_LIBS_USER }}
+          key: r-pkgs-${{ runner.os }}-${{ hashFiles('install_packages.R') }}
+          restore-keys: r-pkgs-${{ runner.os }}-
+
+      - name: Install R package dependencies (+ testthat/pkgload for the runner itself)
+        run: |
+          Rscript -e 'pkgs <- c("testthat","pkgload"); missing <- pkgs[!vapply(pkgs, requireNamespace, logical(1), quietly = TRUE)]; if (length(missing)) install.packages(missing)'
+          Rscript install_packages.R
+
+      - name: Run test suite
+        run: Rscript tests/testthat.R
+
+      # Always upload the log (even on failure) so a failing run's full
+      # output is downloadable from the Actions UI without re-running
+      # locally — same log file the Windows/Mac launcher scripts produce.
+      - name: Upload test log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: last_test_run_log
+          path: tests/last_test_run.log
+          if-no-files-found: warn

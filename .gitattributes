@@ -1,0 +1,11 @@
+# Normalise text files; keep launcher line endings correct for their OS,
+# including in GitHub's "Download ZIP" (which honours these attributes).
+* text=auto
+*.bat     text eol=crlf
+*.ps1     text eol=crlf
+*.command text eol=lf
+*.sh      text eol=lf
+Dockerfile text eol=lf
+*.rds binary
+*.png binary
+*.svg text
