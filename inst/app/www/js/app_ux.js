@@ -5,24 +5,27 @@
 (function () {
   "use strict";
 
-  var THEME_KEY = "cleome_theme";
+  // Saved only when the user clicks the Theme button. (The old keys below were
+  // written automatically from the OS setting on every load, so they're
+  // ignored: the app opens in light mode unless dark was explicitly chosen.)
+  var THEME_KEY = "cleome_theme_choice";
   var root = document.documentElement;
 
   /* ── Theme ─────────────────────────────────────────────────────────────── */
   function storedTheme() {
     try {
+      localStorage.removeItem("cleome_theme");
+      localStorage.removeItem("cleome_dark_mode");
       var t = localStorage.getItem(THEME_KEY);
-      if (t) return t;
-      // migrate the old boolean key
-      if (localStorage.getItem("cleome_dark_mode") === "1") return "dark";
+      if (t === "dark" || t === "light") return t;
     } catch (e) { /* storage unavailable */ }
-    return (window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches) ? "dark" : "light";
+    return "light";
   }
-  function applyTheme(t) {
+  function applyTheme(t, remember) {
     root.setAttribute("data-bs-theme", t);
     root.setAttribute("data-theme", t);
     if (document.body) document.body.classList.toggle("pn-dark", t === "dark");
-    try { localStorage.setItem(THEME_KEY, t); } catch (e) {}
+    if (remember) { try { localStorage.setItem(THEME_KEY, t); } catch (e) {} }
     var btn = document.getElementById("cl-theme-btn");
     if (btn) btn.setAttribute("aria-pressed", t === "dark" ? "true" : "false");
     if (window.Shiny && Shiny.setInputValue) Shiny.setInputValue("dark_mode_state", t === "dark");
@@ -55,7 +58,7 @@
   };
 
   Cleome.toggleTheme = function () {
-    applyTheme(root.getAttribute("data-bs-theme") === "dark" ? "light" : "dark");
+    applyTheme(root.getAttribute("data-bs-theme") === "dark" ? "light" : "dark", true);
   };
 
   Cleome.openSidebar  = function () { document.body.classList.add("cl-sidebar-open"); };
