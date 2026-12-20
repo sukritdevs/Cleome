@@ -275,3 +275,88 @@ test_that("a typed-in expected structure is fitted and compared with the derived
     ega_sensitivity = FALSE, pa_iter = 30, prespecified = list(F1 = c("x1", "nope"), F2 = c("y1", "y2")))))
   expect_false("Pre-specified structure" %in% res2$cfa_compare$model)
 })
+
+# ── custom split: a share of 0 skips that stage ──────────────────────────────
+
+quick_wf <- function(props, ...) suppressWarnings(suppressMessages(psy_run_workflow(
+  sim_scale(), items12, props = props, boot_iter = 40, boot_type = "parametric", ncores = 1, seed = 5,
+  ega_sensitivity = FALSE, pa_iter = 30, ...)))
+
+test_that("psy_split_samples leaves a stage empty when its share is 0", {
+  s <- psy_split_samples(400, c(EFA = 0, EGA = .5, CFA = .5), seed = 1)
+  expect_equal(levels(s), c("EFA", "EGA", "CFA"))
+  expect_equal(as.integer(table(s)), c(0, 200, 200))
+  s <- psy_split_samples(400, c(EFA = .5, EGA = .5, CFA = 0), seed = 1)
+  expect_equal(as.integer(table(s)), c(200, 200, 0))
+  s <- psy_split_samples(400, c(EFA = 0, EGA = 1, CFA = 0), seed = 1)
+  expect_equal(as.integer(table(s)), c(0, 400, 0))
+  expect_false(anyNA(s))
+})
+
+test_that("the EGA share cannot be 0, and bad shares are refused", {
+  d <- sim_scale()
+  expect_error(psy_run_workflow(d, items12, props = c(EFA = .5, EGA = 0, CFA = .5)), "EGA sample cannot be empty")
+  expect_error(psy_run_workflow(d, items12, props = c(EFA = -1, EGA = 1, CFA = 1)), "0 or more")
+})
+
+test_that("with no EFA sample the structure comes from the EGA alone", {
+  res <- quick_wf(c(EFA = 0, EGA = .5, CFA = .5))
+  expect_null(res$efa)
+  expect_equal(unname(res$n[["EFA"]]), 0)
+  expect_false(is.null(res$cfa))
+  expect_equal(length(res$structure$factors), res$ega$n_communities)
+  expect_true(is.na(res$structure$efa_ega_agree))
+  expect_false(any(res$structure$table$flag_efa))
+  tabs <- psy_tables(res)
+  expect_true("Table 1. EGA by item" %in% names(tabs))
+  expect_false("EFA factor" %in% names(tabs[[1]]))
+  meth <- paste(psy_methods_text(res), collapse = " ")
+  expect_false(grepl("Exploratory factor analysis\\.", meth))
+  expect_match(meth, "the EGA sample", fixed = TRUE)
+  expect_match(paste(psy_results_text(res), collapse = " "), "the CFA sample", fixed = TRUE)
+  scr <- psy_replication_script(res)
+  expect_false(grepl("fa.parallel", scr, fixed = TRUE))
+  expect_no_error(parse(text = scr))
+})
+
+test_that("with no CFA sample the workflow stops at the final structure", {
+  d <- sim_scale()
+  res <- quick_wf(c(EFA = .5, EGA = .5, CFA = 0), group = "site", criteria = c(Other = "other"),
+                  prespecified = list(F1 = paste0("x", 1:4), F2 = paste0("y", 1:4)))
+  expect_null(res$cfa); expect_null(res$cfa_compare); expect_null(res$validity)
+  expect_null(res$invariance); expect_null(res$group_diffs); expect_null(res$s3)
+  expect_equal(unname(res$n[["CFA"]]), 0)
+  expect_false(is.null(res$efa))
+  expect_gt(length(res$structure$factors), 0)
+  tabs <- psy_tables(res)
+  expect_false(any(grepl("^Table 2|^Table 3|^Table 4|^Table 6", names(tabs))))
+  expect_match(paste(psy_results_text(res), collapse = " "), "No confirmatory sample", fixed = TRUE)
+  expect_false(grepl("Confirmatory factor analysis was run", paste(psy_methods_text(res), collapse = " "), fixed = TRUE))
+  scr <- psy_replication_script(res)
+  expect_false(grepl("cfa(model", scr, fixed = TRUE))
+  expect_no_error(parse(text = scr))
+  # the stability check repeats the EFA, which exists here
+  expect_no_error(suppressWarnings(psy_split_robustness(d, items12, res$efa$nfactors, res$ega$membership,
+                                                        props = res$props, n_splits = 2, seed = 1)))
+})
+
+test_that("EGA alone still gives a structure, tables, text and a script", {
+  res <- quick_wf(c(EFA = 0, EGA = 1, CFA = 0))
+  expect_null(res$efa); expect_null(res$cfa)
+  expect_equal(unname(res$n[["EGA"]]), 900)
+  expect_gt(length(res$structure$factors), 0)
+  expect_gt(length(psy_tables(res)), 0)
+  expect_gt(length(psy_methods_text(res)), 0)
+  expect_gt(length(psy_results_text(res)), 0)
+  expect_no_error(parse(text = psy_replication_script(res)))
+  # the stability check needs an EFA sample
+  expect_error(psy_split_robustness(sim_scale(), items12, 3, res$ega$membership, props = res$props, n_splits = 2), "needs an EFA sample")
+})
+
+test_that("an edited structure can be rebuilt without a confirmatory sample", {
+  res <- quick_wf(c(EFA = 0, EGA = 1, CFA = 0))
+  keep <- res$structure$keep[-1]
+  st <- psy_restructure(res$structure$table, keep)
+  expect_false(res$structure$keep[1] %in% st$keep)
+  expect_gt(length(st$factors), 0)
+})

@@ -9,7 +9,10 @@ NULL
 #         -> validity -> measurement invariance -> group differences -> write-up
 # The computation lives in R/helpers_psychometrics*.R; this file is the interface.
 
-PSY_SPLITS <- c("30 / 30 / 40 (default)" = "30,30,40", "25 / 25 / 50" = "25,25,50", "33 / 33 / 34" = "33,33,34", "40 / 30 / 30" = "40,30,30")
+# EFA / EGA / CFA shares. A share of 0 skips that stage (EGA cannot be skipped).
+PSY_SPLITS <- c("30 / 30 / 40 (default)" = "30,30,40", "25 / 25 / 50" = "25,25,50", "33 / 33 / 34" = "33,33,34", "40 / 30 / 30" = "40,30,30",
+                "No EFA: 0 / 50 / 50" = "0,50,50", "No CFA (explore only): 50 / 50 / 0" = "50,50,0",
+                "EGA only: 0 / 100 / 0" = "0,100,0", "Custom…" = "custom")
 
 psychometricsUI <- function(id) {
   ns <- NS(id)
@@ -58,7 +61,14 @@ psychometricsServer <- function(id, rv) {
           checkboxInput(ns("psy_stratify"), "Keep each group's share equal in the three samples", value = TRUE),
           selectizeInput(ns("psy_criteria"), "Related measures for validity (optional):", choices = num_cols(), selected = NULL, multiple = TRUE),
           tags$hr(),
-          selectInput(ns("psy_split"), "Split into EFA / EGA / CFA samples (%):", choices = PSY_SPLITS, selected = "30,30,40"),
+          selectInput(ns("psy_split"), "Split into EFA / EGA / CFA samples (%):", choices = PSY_SPLITS, selected = isolate(input$psy_split) %||% "30,30,40"),
+          conditionalPanel(
+            sprintf("input['%s'] == 'custom'", ns("psy_split")),
+            div(class = "d-flex gap-2",
+                numericInput(ns("psy_split_efa"), "EFA %", value = isolate(input$psy_split_efa) %||% 30, min = 0, max = 100, step = 5),
+                numericInput(ns("psy_split_ega"), "EGA %", value = isolate(input$psy_split_ega) %||% 30, min = 0, max = 100, step = 5),
+                numericInput(ns("psy_split_cfa"), "CFA %", value = isolate(input$psy_split_cfa) %||% 40, min = 0, max = 100, step = 5))),
+          uiOutput(ns("psy_split_info")),
           numericInput(ns("psy_seed"), "Random seed:", value = 2026, min = 1, step = 1),
           radioButtons(ns("psy_boot_type"), "Bootstrap for EGA:", inline = TRUE,
                        choices = c("Parametric" = "parametric", "Resampling" = "resampling"), selected = "parametric"),
@@ -72,7 +82,7 @@ psychometricsServer <- function(id, rv) {
             info_panel(
               "psychometrics",
               plain = c("Checks whether a questionnaire measures what you think it does, using two kinds of evidence side by side: factor analysis (items are caused by hidden factors) and network analysis (items influence each other). When both point to the same structure, you can trust it more.",
-                        "The workflow splits your respondents into three groups so that each step uses fresh data: one to explore with factor analysis, one to explore with a network, and one to confirm the result, test validity, and compare groups."),
+                        "The workflow splits your respondents into three groups so that each step uses fresh data: one to explore with factor analysis, one to explore with a network, and one to confirm the result, test validity, and compare groups. You can change the split, or set the factor-analysis or the confirmation share to 0 to skip that step (the network step always runs)."),
               technical = "Exploratory factor analysis (weighted least squares, polychoric correlations, promax) and exploratory graph analysis (EBICglasso + Walktrap, with bootstrap item stability and structural consistency) each propose a structure; items flagged by either are removed; the remaining structure is confirmed with WLSMV CFA in an independent sample, then tested for convergent and incremental validity and measurement invariance (Wu & Estabrook thresholds, loadings, intercepts).",
               warning = "Needs enough people: a few hundred at least, because the sample is divided in three. Items should be responses to the same questionnaire, not a mix of unrelated variables.",
               ref_keys = c("anyan_2026", "golino_ega", "wu_estabrook"), title = "About the EGA pipeline"),
@@ -165,9 +175,51 @@ psychometricsServer <- function(id, rv) {
       if (length(es$problems)) return(div(class = "small text-warning mb-2", paste(es$problems, collapse = " ")))
       if (is.null(es$structure)) return(NULL)
       n_in <- length(unlist(es$structure)); n_all <- length(input$psy_items)
-      div(class = "small text-success mb-2",
-          sprintf("%d factors, %d of %d items assigned.%s", length(es$structure), n_in, n_all,
-                  if (n_in < n_all) " Unassigned items are left out of this model only." else ""))
+      cfa_off <- isTRUE(split_props()$raw[3] == 0)
+      tagList(
+        div(class = "small text-success mb-2",
+            sprintf("%d factors, %d of %d items assigned.%s", length(es$structure), n_in, n_all,
+                    if (n_in < n_all) " Unassigned items are left out of this model only." else "")),
+        if (cfa_off) div(class = "small text-warning mb-2", "The CFA sample is set to 0, so this expected structure will not be tested."))
+    })
+
+    # ── Split of the respondents ──────────────────────────────────────────────
+    # The three shares (EFA, EGA, CFA) from the preset or the custom boxes. A share of 0 skips that stage;
+    # EGA cannot be skipped. `props` is NULL when the input cannot be used, `problems` says why.
+    split_props <- reactive({
+      sel <- input$psy_split %||% "30,30,40"
+      v <- if (identical(sel, "custom")) c(input$psy_split_efa, input$psy_split_ega, input$psy_split_cfa) else strsplit(sel, ",")[[1]]
+      v <- suppressWarnings(as.numeric(v))
+      problems <- character()
+      if (length(v) != 3 || anyNA(v)) problems <- "Enter a percentage (0 or more) for each of the three samples."
+      else if (any(v < 0)) problems <- "Percentages cannot be negative."
+      else if (v[2] <= 0) problems <- "The EGA sample cannot be 0: it is the core of this pipeline. EFA and CFA can be set to 0 to skip them."
+      list(raw = v, problems = problems,
+           props = if (length(problems)) NULL else stats::setNames(v / sum(v), c("EFA", "EGA", "CFA")))
+    })
+
+    output$psy_split_info <- renderUI({
+      sp <- split_props()
+      if (length(sp$problems)) return(div(class = "small text-danger mb-2", sp$problems))
+      its <- input$psy_items
+      n <- if (!is.null(rv$data) && length(its) && all(its %in% names(rv$data))) sum(stats::complete.cases(rv$data[its])) else NA_integer_
+      pr <- sp$props
+      msgs <- list()
+      if (!is.na(n)) {
+        sz <- round(pr * n)
+        msgs <- c(msgs, list(tags$div(sprintf("About %s respondents (of %d with complete answers).",
+                                              paste(sprintf("%s %d", names(sz), sz)[pr > 0], collapse = " · "), n))))
+        small <- names(pr)[pr > 0 & sz < 3 * length(its) & names(pr) != "CFA"]
+        if (length(small)) msgs <- c(msgs, list(tags$div(class = "text-warning",
+                                                         sprintf("The %s sample has fewer than 3 people per item; results may be unstable.", paste(small, collapse = " and ")))))
+      }
+      skipped <- names(pr)[pr == 0]
+      if (length(skipped)) msgs <- c(msgs, list(tags$div(class = "text-info",
+        sprintf("Skipped: %s. %s", paste(skipped, collapse = " and "),
+                paste(c(if ("EFA" %in% skipped) "The structure then comes from the EGA alone.",
+                        if ("CFA" %in% skipped) "There is then no confirmatory test, validity, invariance or group comparison."), collapse = " ")))))
+      if (!isTRUE(all.equal(sum(sp$raw), 100))) msgs <- c(msgs, list(tags$div("The shares do not add up to 100, so they are rescaled.")))
+      div(class = "small text-muted mb-2", msgs)
     })
 
     # ── Run ───────────────────────────────────────────────────────────────────
@@ -192,8 +244,9 @@ psychometricsServer <- function(id, rv) {
                     paste("Expected structure:", paste(es$problems, collapse = " "))))
       crit <- input$psy_criteria
       criteria <- if (length(crit)) stats::setNames(crit, vapply(crit, function(v) node_label_for(rv, v), "")) else NULL
-      props <- as.numeric(strsplit(input$psy_split %||% "30,30,40", ",")[[1]]) / 100
-      names(props) <- c("EFA", "EGA", "CFA")
+      sp <- split_props()
+      validate(need(is.null(sp$problems) || !length(sp$problems), paste("Split:", paste(sp$problems, collapse = " "))))
+      props <- sp$props
       withProgress(message = "EGA pipeline", value = 0, {
         steps <- c("EFA" = .1, "EGA" = .45, "EGA sensitivity" = .7, "CFA" = .85, "Invariance" = .95)
         res <- psy_run_workflow(
@@ -216,12 +269,16 @@ psychometricsServer <- function(id, rv) {
       res$prespecified <- expected_structure()$structure   # kept so an edited structure is still compared with it
       store_result(res)
       record_analysis(rv, "psychometrics", list(items = res$items, group = res$group, strata = res$strata, seed = res$seed,
-                                               props = as.numeric(strsplit(input$psy_split %||% "30,30,40", ",")[[1]]) / 100,
+                                               props = as.numeric(res$props),
                                                boot_iter = res$boot_iter, boot_type = res$boot_type, sensitivity = !is.null(res$ega_alt),
                                                criteria = input$psy_criteria))
       log_decision(rv, step = "EGA pipeline", decision = "Structure",
-                   choice = sprintf("%d items, %d factors after EFA + EGA (seed %d)", length(res$structure$keep), length(res$structure$factors), res$seed),
-                   rationale = "Dimensionality was triangulated across exploratory factor analysis and exploratory graph analysis in separate samples, then confirmed in a third.",
+                   choice = sprintf("%d items, %d factors after %s (seed %d)", length(res$structure$keep), length(res$structure$factors),
+                                    if (is.null(res$efa)) "EGA" else "EFA + EGA", res$seed),
+                   rationale = paste0(
+                     if (is.null(res$efa)) "Dimensionality was explored with exploratory graph analysis"
+                     else "Dimensionality was triangulated across exploratory factor analysis and exploratory graph analysis in separate samples",
+                     if (is.null(res$cfa)) ", with no separate confirmatory sample." else ", then confirmed in an independent sample."),
                    citation_keys = c("anyan_2026", "golino_ega"))
       showNotification("EGA pipeline finished.", type = "message")
     })
@@ -254,6 +311,12 @@ psychometricsServer <- function(id, rv) {
       nm <- trimws(strsplit(input$psy_factor_names %||% "", ",")[[1]])
       st <- psy_restructure(res$structure$table, keep, nm[nzchar(nm)])
       if (length(st$factors) == 0) return()
+      if (is.null(res$s3)) {   # no confirmatory sample: only the structure itself changes
+        res$structure <- st; res$run_id <- stats::runif(1)
+        store_result(res)
+        showNotification("Structure updated. There is no confirmatory sample, so nothing was re-tested.", type = "message")
+        return()
+      }
       out <- tryCatch(withProgress(message = "Re-running confirmatory stages", value = .5,
                                    psy_confirm(res$s3, st, group = res$group, criteria = res$criteria_map, prespecified = res$prespecified)),
                       error = function(e) { showNotification(paste("CFA:", conditionMessage(e)), type = "error", duration = NULL); NULL })
@@ -285,6 +348,11 @@ psychometricsServer <- function(id, rv) {
       )
     })
 
+    # shown in a result tab whose stage was set to 0% of the sample
+    skipped_note <- function(stage, why)
+      div(class = "alert alert-secondary", bsicons::bs_icon("skip-forward"), tags$b(paste0(" ", stage, " was skipped. ")), why,
+          " Run the workflow again with a share above 0 for this stage if you want it.")
+
     dt <- function(df, ...) DT::datatable(df, rownames = FALSE, options = list(dom = "t", pageLength = 50, scrollX = TRUE), class = "compact stripe", ...)
 
     fmt_p <- function(p) ifelse(is.na(p), "", ifelse(p < .001, "< .001", formatC(p, format = "f", digits = 3)))
@@ -297,10 +365,13 @@ psychometricsServer <- function(id, rv) {
     output$tab_overview <- renderUI({
       res_key(); res <- isolate(rv$psy_result); req(res)
       st <- res$structure; n <- res$n
+      has_efa <- !is.null(res$efa); has_cfa <- !is.null(res$cfa)
       conv <- c(
-        sprintf("EFA (parallel analysis) suggests %d factor%s; EGA finds %d communit%s.", res$efa$n_parallel, if (res$efa$n_parallel == 1) "" else "s",
-                res$ega$n_communities, if (res$ega$n_communities == 1) "y" else "ies"),
-        if (st$efa_ega_agree) "After removing flagged items, EFA and EGA give the same grouping of items." else "After removing flagged items, EFA and EGA group the items differently: look at the Final structure tab.",
+        if (has_efa) sprintf("EFA (parallel analysis) suggests %d factor%s; EGA finds %d communit%s.", res$efa$n_parallel, if (res$efa$n_parallel == 1) "" else "s",
+                             res$ega$n_communities, if (res$ega$n_communities == 1) "y" else "ies")
+        else sprintf("EGA finds %d communit%s. There was no EFA sample, so the structure rests on the network analysis alone.", res$ega$n_communities, if (res$ega$n_communities == 1) "y" else "ies"),
+        if (has_efa) { if (isTRUE(st$efa_ega_agree)) "After removing flagged items, EFA and EGA give the same grouping of items." else "After removing flagged items, EFA and EGA group the items differently: look at the Final structure tab." },
+        if (!has_cfa) "There was no CFA sample, so the structure has not been tested in independent data.",
         if (!is.null(res$ega_alt) && res$ega_alt$n_communities != res$ega$n_communities)
           sprintf("The sensitivity check (%s + %s) finds %d communities, not %d. Report this.", res$ega_alt$model, tools::toTitleCase(res$ega_alt$algorithm), res$ega_alt$n_communities, res$ega$n_communities))
       ix <- res$cfa$indices
@@ -308,16 +379,20 @@ psychometricsServer <- function(id, rv) {
         layout_columns(
           col_widths = c(3, 3, 3, 3),
           value_box(title = "Respondents", value = n[["all"]], showcase = bsicons::bs_icon("people"), theme = "secondary"),
-          value_box(title = "EFA · EGA · CFA samples", value = paste(n[c("EFA", "EGA", "CFA")], collapse = " · "), showcase = bsicons::bs_icon("diagram-3"), theme = "secondary"),
+          value_box(title = "EFA · EGA · CFA samples", value = paste(ifelse(n[c("EFA", "EGA", "CFA")] == 0, "skipped", n[c("EFA", "EGA", "CFA")]), collapse = " · "), showcase = bsicons::bs_icon("diagram-3"), theme = "secondary"),
           value_box(title = "Items kept", value = sprintf("%d of %d", length(st$keep), length(res$items)), showcase = bsicons::bs_icon("list-check"), theme = "secondary"),
-          value_box(title = "CFA fit (CFI / RMSEA)", value = sprintf("%s / %s", .psy_f(ix["cfi"], 3), .psy_f(ix["rmsea"], 3)),
-                    showcase = bsicons::bs_icon("bullseye"), theme = if (ix["cfi"] >= .95 && ix["rmsea"] <= .06) "success" else if (ix["cfi"] >= .90) "warning" else "danger")
+          if (has_cfa) value_box(title = "CFA fit (CFI / RMSEA)", value = sprintf("%s / %s", .psy_f(ix["cfi"], 3), .psy_f(ix["rmsea"], 3)),
+                                 showcase = bsicons::bs_icon("bullseye"), theme = if (ix["cfi"] >= .95 && ix["rmsea"] <= .06) "success" else if (ix["cfi"] >= .90) "warning" else "danger")
+          else value_box(title = "CFA fit (CFI / RMSEA)", value = "skipped", showcase = bsicons::bs_icon("bullseye"), theme = "secondary")
         ),
         tags$ul(class = "mt-3", lapply(Filter(Negate(is.null), conv), tags$li)),
         interpret_note(
-          interpret = c("Agreement between the factor-analytic and the network solution is the main evidence of a robust structure. Disagreement is informative, not a failure: it usually means weakly separated dimensions or a few ambiguous items.",
-                        "The confirmatory model was tested in people who were not used to find the structure, so its fit is an honest test."),
-          report = "Dimensionality was examined with exploratory factor analysis and exploratory graph analysis in independent samples, and the resulting structure was confirmed in a third sample.",
+          interpret = c(if (has_efa) "Agreement between the factor-analytic and the network solution is the main evidence of a robust structure. Disagreement is informative, not a failure: it usually means weakly separated dimensions or a few ambiguous items."
+                        else "With no EFA sample the structure comes from the network analysis alone, so there is no second method to compare it with. Check the bootstrap stability before trusting it.",
+                        if (has_cfa) "The confirmatory model was tested in people who were not used to find the structure, so its fit is an honest test."
+                        else "Without a confirmatory sample, treat this structure as exploratory: it was found and described in the same data."),
+          report = paste0("Dimensionality was examined with ", if (has_efa) "exploratory factor analysis and " else "", "exploratory graph analysis",
+                          if (has_efa) " in independent samples" else "", if (has_cfa) ", and the resulting structure was confirmed in an independent sample." else "."),
           ref_keys = c("anyan_2026"))
       )
     })
@@ -325,6 +400,7 @@ psychometricsServer <- function(id, rv) {
     # ----- EFA -----
     output$tab_efa <- renderUI({
       res_key(); res <- isolate(rv$psy_result); req(res); e <- res$efa
+      if (is.null(e)) return(skipped_note("EFA", "The EFA sample was set to 0%. The structure comes from the EGA alone."))
       tagList(
         tags$p(sprintf("Sample 1 (n = %d), %s correlations, weighted least squares, promax rotation. KMO = %s; Bartlett's chi-square(%d) = %s, p %s.",
                        e$n, e$correlation, .psy_f(e$kmo), e$bartlett$df, formatC(e$bartlett$chisq, format = "f", digits = 2), .psy_p(e$bartlett$p))),
@@ -355,7 +431,7 @@ psychometricsServer <- function(id, rv) {
       res_key(); res <- isolate(rv$psy_result); req(res); g <- res$ega
       b <- g$bootstrap
       tagList(
-        tags$p(sprintf("Sample 2 (n = %d), %s + %s. %d communit%s%s.", g$n, if (g$model == "glasso") "EBICglasso" else "TMFG", tools::toTitleCase(g$algorithm),
+        tags$p(sprintf("%s (n = %d), %s + %s. %d communit%s%s.", .psy_cap(psy_sample_label(res, "EGA")), g$n, if (g$model == "glasso") "EBICglasso" else "TMFG", tools::toTitleCase(g$algorithm),
                        g$n_communities, if (g$n_communities == 1) "y" else "ies",
                        if (!is.null(b)) sprintf("; %s %s bootstrap replicates, median %s dimensions", format(g$boot_iter, big.mark = ","), g$boot_type, b$median) else "")),
         layout_columns(col_widths = c(6, 6),
@@ -395,22 +471,26 @@ psychometricsServer <- function(id, rv) {
     # ----- Final structure -----
     output$tab_structure <- renderUI({
       res_key(); res <- isolate(rv$psy_result); req(res); st <- res$structure
+      has_efa <- !is.null(res$efa); has_cfa <- !is.null(res$cfa)
       tagList(
-        tags$p("Items leave the structure when the EFA flags them (primary loading below .40 or a second loading of .30 or more), or when the EGA gives them stability below .75 or a network loading below .15. The remaining items form the EGA communities."),
+        tags$p(if (has_efa) "Items leave the structure when the EFA flags them (primary loading below .40 or a second loading of .30 or more), or when the EGA gives them stability below .75 or a network loading below .15. The remaining items form the EGA communities."
+               else "With no EFA sample, items leave the structure only when the EGA gives them stability below .75 or a network loading below .15. The remaining items form the EGA communities."),
         DTOutput(ns("psy_struct_tab")),
         tags$hr(),
         tags$h6("Edit the structure"),
-        tags$p(class = "small text-muted", "Bring an item back or take one out, name the factors, and re-run the confirmatory steps. Nothing before this point is recomputed."),
+        tags$p(class = "small text-muted", if (has_cfa) "Bring an item back or take one out, name the factors, and re-run the confirmatory steps. Nothing before this point is recomputed."
+                                           else "Bring an item back or take one out and name the factors. There is no confirmatory sample, so nothing is re-tested."),
         checkboxGroupInput(ns("psy_keep"), "Items kept:", choices = res$items, selected = st$keep, inline = TRUE),
         textInput(ns("psy_factor_names"), "Factor names, comma separated, in the order shown above:", value = paste(names(st$factors), collapse = ", "), width = "100%"),
-        actionButton(ns("psy_refit"), "Re-run CFA, validity, invariance", class = "btn-outline-primary", icon = icon("rotate")),
-        tags$hr(),
-        tags$h6("How stable are these decisions?"),
-        tags$p(class = "small text-muted", "The split is random, so an item that is only just over a cut-off can be removed in one split and kept in another. This repeats the split, the EFA and the EGA (without the bootstrap) many times and shows how often each item is flagged."),
-        div(class = "d-flex gap-3 align-items-end flex-wrap",
-            numericInput(ns("psy_robust_n"), "Number of random splits:", value = 30, min = 5, max = 200, step = 5, width = "200px"),
-            actionButton(ns("psy_robust_run"), "Check stability", class = "btn-outline-primary mb-3", icon = icon("shuffle"))),
-        uiOutput(ns("psy_robust_ui"))
+        actionButton(ns("psy_refit"), if (has_cfa) "Re-run CFA, validity, invariance" else "Update the structure", class = "btn-outline-primary", icon = icon("rotate")),
+        if (has_efa) tagList(
+          tags$hr(),
+          tags$h6("How stable are these decisions?"),
+          tags$p(class = "small text-muted", "The split is random, so an item that is only just over a cut-off can be removed in one split and kept in another. This repeats the split, the EFA and the EGA (without the bootstrap) many times and shows how often each item is flagged."),
+          div(class = "d-flex gap-3 align-items-end flex-wrap",
+              numericInput(ns("psy_robust_n"), "Number of random splits:", value = 30, min = 5, max = 200, step = 5, width = "200px"),
+              actionButton(ns("psy_robust_run"), "Check stability", class = "btn-outline-primary mb-3", icon = icon("shuffle"))),
+          uiOutput(ns("psy_robust_ui")))
       )
     })
 
@@ -450,14 +530,16 @@ psychometricsServer <- function(id, rv) {
       tab <- data.frame(Item = t$item, `EFA factor` = t$efa_factor, `Primary loading` = round(t$efa_primary, 2), `Second loading` = round(t$efa_second, 2),
                         `EGA community` = t$ega_community, `Item stability` = round(t$ega_stability, 3), `Network loading` = round(t$ega_network_loading, 2),
                         Kept = ifelse(t$removed, "no", "yes"), Reason = t$reason, check.names = FALSE)
+      if (is.null(rv$psy_result$efa)) tab <- tab[, !names(tab) %in% c("EFA factor", "Primary loading", "Second loading")]
       flag_rows(dt(tab), tab, "Kept", "no")
     })
 
     # ----- CFA -----
     output$tab_cfa <- renderUI({
       res_key(); res <- isolate(rv$psy_result); req(res)
+      if (is.null(res$cfa)) return(skipped_note("The CFA", "The CFA sample was set to 0%, so the structure has not been tested in independent data."))
       tagList(
-        tags$p(sprintf("Sample 3 (n = %d), %s.", res$cfa$n, if (res$cfa$ordered) "WLSMV on ordinal items, scaled fit indices" else "robust ML")),
+        tags$p(sprintf("%s (n = %d), %s.", .psy_cap(psy_sample_label(res, "CFA")), res$cfa$n, if (res$cfa$ordered) "WLSMV on ordinal items, scaled fit indices" else "robust ML")),
         tags$b("Model comparison"), DTOutput(ns("psy_cfa_cmp")),
         layout_columns(col_widths = c(6, 6), class = "mt-3",
           div(tags$b("Standardised loadings"), plotOutput(ns("psy_load_plot"), height = "360px"), figure_download_ui(ns, "dl_psy_load")),
@@ -491,11 +573,12 @@ psychometricsServer <- function(id, rv) {
     # ----- Validity -----
     output$tab_validity <- renderUI({
       res_key(); res <- isolate(rv$psy_result); req(res)
+      if (is.null(res$cfa)) return(skipped_note("Validity", "It is tested in the CFA sample, which was set to 0%."))
       if (is.null(res$validity))
         return(div(class = "alert alert-info", "Choose related measures in the setup panel (for example a scale that should correlate with this one) and run the workflow again."))
       crit <- names(res$criteria_map %||% character())
       tagList(
-        tags$p("Spearman correlations between factor scores (item means) and the related measures in sample 3, Holm-adjusted across all tests. Stars show adjusted significance."),
+        tags$p(sprintf("Spearman correlations between factor scores (item means) and the related measures in %s, Holm-adjusted across all tests. Stars show adjusted significance.", psy_sample_label(res, "CFA"))),
         plotOutput(ns("psy_val_plot"), height = paste0(120 + 46 * length(unique(res$validity$score)), "px")),
         figure_download_ui(ns, "dl_psy_val"),
         DTOutput(ns("psy_val_tab")),
@@ -536,6 +619,7 @@ psychometricsServer <- function(id, rv) {
     # ----- Invariance -----
     output$tab_invariance <- renderUI({
       res_key(); res <- isolate(rv$psy_result); req(res)
+      if (is.null(res$cfa)) return(skipped_note("Invariance", "It is tested in the CFA sample, which was set to 0%."))
       if (is.null(res$group))
         return(div(class = "alert alert-info", "Choose a grouping variable in the setup panel (for example gender or site) and run the workflow again."))
       inv <- res$invariance
@@ -543,7 +627,7 @@ psychometricsServer <- function(id, rv) {
         return(div(class = "alert alert-warning", tags$b("Invariance could not be estimated. "), inv$error %||% "", tags$br(),
                    "This usually means a group is too small, or one response category is empty in a group."))
       tagList(
-        tags$p(sprintf("Groups in sample 3: %s. Highest level supported: %s.", paste(sprintf("%s (n = %d)", names(inv$n_per_group), as.integer(inv$n_per_group)), collapse = ", "), tolower(inv$highest_accepted))),
+        tags$p(sprintf("Groups in %s: %s. Highest level supported: %s.", psy_sample_label(res, "CFA"), paste(sprintf("%s (n = %d)", names(inv$n_per_group), as.integer(inv$n_per_group)), collapse = ", "), tolower(inv$highest_accepted))),
         DTOutput(ns("psy_inv_tab")),
         if (length(inv$merged)) div(class = "small text-muted mt-2", "Sparse response categories were merged (fewer than 5 people in a group) for: ", paste(inv$merged, collapse = ", "), "."),
         div(class = "alert alert-warning small mt-3", bsicons::bs_icon("exclamation-triangle"), tags$b(" Reading the threshold step. "),
@@ -575,11 +659,12 @@ psychometricsServer <- function(id, rv) {
     # ----- Group differences + the correlation-difference matrix -----
     output$tab_groups <- renderUI({
       res_key(); res <- isolate(rv$psy_result); req(res)
+      if (is.null(res$cfa)) return(skipped_note("Group differences", "They are compared in the CFA sample, which was set to 0%."))
       if (is.null(res$group)) return(div(class = "alert alert-info", "Choose a grouping variable in the setup panel and run the workflow again."))
       gd <- res$group_diffs
       tagList(
         if (is.null(gd)) div(class = "alert alert-info", "Mean differences need exactly two groups. Choose two in the setup panel.") else tagList(
-          tags$p(sprintf("Welch t-tests on item-mean scores in sample 3; difference and d are %s minus %s; p-values are Holm-adjusted.", gd$group2[1], gd$group1[1])),
+          tags$p(sprintf("Welch t-tests on item-mean scores in %s; difference and d are %s minus %s; p-values are Holm-adjusted.", psy_sample_label(res, "CFA"), gd$group2[1], gd$group1[1])),
           layout_columns(col_widths = c(7, 5), DTOutput(ns("psy_gd_tab")), div(plotOutput(ns("psy_gd_plot"), height = "300px"), figure_download_ui(ns, "dl_psy_gd"))),
           if (!is.null(res$invariance$highest_accepted) && !identical(res$invariance$highest_accepted, "Scalar"))
             div(class = "alert alert-warning small mt-2", "Scalar invariance was not reached, so differences in means may partly reflect how the groups use the scale.")),

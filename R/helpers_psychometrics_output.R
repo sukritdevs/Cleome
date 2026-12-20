@@ -11,6 +11,14 @@ NULL
 .psy_p <- function(p) ifelse(is.na(p), "NA", ifelse(p < .001, "< .001", paste0("= ", .psy_f(p, 3))))
 .psy_pc <- function(p) ifelse(is.na(p), "", ifelse(p < .001, "< .001", .psy_f(p, 3)))
 
+#' How to refer to a stage's sample in running text: "sample 2" when all stages ran, or "the EGA sample"
+#' when the EFA stage was skipped (the numbers would otherwise start at 2).
+psy_sample_label <- function(res, stage) {
+  if (is.null(res$efa) && stage != "EFA") return(sprintf("the %s sample", stage))
+  paste("sample", c(EFA = 1, EGA = 2, CFA = 3)[[stage]])
+}
+.psy_cap <- function(x) sub("^(.)", "\\U\\1", x, perl = TRUE)
+
 # ── plots ────────────────────────────────────────────────────────────────────
 psy_plot_scree <- function(efa, text_size = 11) {
   K <- length(efa$eigenvalues)
@@ -78,11 +86,18 @@ psy_plot_validity <- function(val, text_size = 11) {
 psy_tables <- function(res) {
   out <- list()
   st <- res$structure$table
-  out$`Table 1. EFA and EGA by item` <- data.frame(
-    Item = paste0(st$item, ifelse(st$removed, "*", "")), `EFA factor` = st$efa_factor, `EFA primary loading` = .psy_f(st$efa_primary),
-    `EFA second loading` = .psy_f(st$efa_second), h2 = .psy_f(st$h2), `EGA community` = st$ega_community,
-    `Item stability` = ifelse(is.na(st$ega_stability), "", paste0(round(100 * st$ega_stability), "%")),
-    `Network loading` = .psy_f(st$ega_network_loading), `Removed because` = st$reason, check.names = FALSE, stringsAsFactors = FALSE)
+  if (is.null(res$efa)) {   # no EFA sample: the table has no EFA columns
+    out$`Table 1. EGA by item` <- data.frame(
+      Item = paste0(st$item, ifelse(st$removed, "*", "")), `EGA community` = st$ega_community,
+      `Item stability` = ifelse(is.na(st$ega_stability), "", paste0(round(100 * st$ega_stability), "%")),
+      `Network loading` = .psy_f(st$ega_network_loading), `Removed because` = st$reason, check.names = FALSE, stringsAsFactors = FALSE)
+  } else {
+    out$`Table 1. EFA and EGA by item` <- data.frame(
+      Item = paste0(st$item, ifelse(st$removed, "*", "")), `EFA factor` = st$efa_factor, `EFA primary loading` = .psy_f(st$efa_primary),
+      `EFA second loading` = .psy_f(st$efa_second), h2 = .psy_f(st$h2), `EGA community` = st$ega_community,
+      `Item stability` = ifelse(is.na(st$ega_stability), "", paste0(round(100 * st$ega_stability), "%")),
+      `Network loading` = .psy_f(st$ega_network_loading), `Removed because` = st$reason, check.names = FALSE, stringsAsFactors = FALSE)
+  }
   if (!is.null(res$cfa)) {
     ix <- res$cfa$indices
     out$`Table 2a. CFA fit` <- data.frame(Model = "Final structure", `chi2` = .psy_f(ix["chisq"]), df = ix["df"], p = .psy_pc(ix["p"]),
@@ -152,19 +167,30 @@ psy_compare_table <- function(cmp) {
 #' Methods paragraphs written from what was actually run.
 psy_methods_text <- function(res) {
   n <- res$n; it <- length(res$items)
+  has_efa <- !is.null(res$efa); has_cfa <- !is.null(res$cfa)
   boot <- if (res$ega$boot_iter > 0) sprintf("%s %s bootstrap replicates (bootEGA)", format(res$ega$boot_iter, big.mark = ","), res$ega$boot_type) else "no bootstrap"
+  # which samples were used, in the order of the stages that ran
+  parts <- c(if (has_efa) sprintf("sample 1 for exploratory factor analysis (n = %d)", n[["EFA"]]),
+             sprintf("%s for exploratory graph analysis (n = %d)", psy_sample_label(res, "EGA"), n[["EGA"]]),
+             if (has_cfa) sprintf("%s for confirmatory modelling%s (n = %d)", psy_sample_label(res, "CFA"),
+                                  if (!is.null(res$validity) || !is.null(res$invariance)) ", validity and invariance" else "", n[["CFA"]]))
+  design <- if (length(parts) == 1) sprintf("The sample (N = %d with complete responses on the %d items) was used in full for exploratory graph analysis (n = %d); no separate exploratory factor analysis or confirmatory sample was set aside.",
+                                            n[["all"]], it, n[["EGA"]])
+            else sprintf("The sample (N = %d with complete responses on the %d items) was randomly divided%s into %s non-overlapping subsamples so that each stage used independent data: %s, following Anyan et al. (2026).",
+                         n[["all"]], it, if (!is.null(res$strata)) paste0(" within levels of ", res$strata) else "",
+                         c("two", "three")[length(parts) - 1], paste0(paste(parts[-length(parts)], collapse = ", "), " and ", parts[length(parts)]))
   c(
-    sprintf("The sample (N = %d with complete responses on the %d items) was randomly divided%s into three non-overlapping subsamples so that each stage used independent data: sample 1 for exploratory factor analysis (n = %d), sample 2 for exploratory graph analysis (n = %d) and sample 3 for confirmatory modelling, validity and invariance (n = %d), following Anyan et al. (2026).",
-            n[["all"]], it, if (!is.null(res$strata)) paste0(" within levels of ", res$strata) else "", n[["EFA"]], n[["EGA"]], n[["CFA"]]),
-    sprintf("Exploratory factor analysis. Sampling adequacy was checked with the Kaiser-Meyer-Olkin index and Bartlett's test. The number of factors was judged from the Kaiser criterion, the scree plot and parallel analysis. Factors were extracted by weighted least squares from the %s correlation matrix (psych) and rotated obliquely (promax). Items were flagged for a primary loading below %s or a second loading of %s or more.",
+    design,
+    if (has_efa) sprintf("Exploratory factor analysis. Sampling adequacy was checked with the Kaiser-Meyer-Olkin index and Bartlett's test. The number of factors was judged from the Kaiser criterion, the scree plot and parallel analysis. Factors were extracted by weighted least squares from the %s correlation matrix (psych) and rotated obliquely (promax). Items were flagged for a primary loading below %s or a second loading of %s or more.",
             res$efa$correlation, .psy_f(PSY_RULES$primary_min), .psy_f(PSY_RULES$cross_max)),
-    sprintf("Exploratory graph analysis. A Gaussian graphical model was estimated with %s and communities were found with the %s algorithm (EGAnet). Robustness was assessed with %s: the median number of dimensions, the structural consistency of each dimension and the stability of each item (items below %s were treated as unstable). Network loadings were computed for each item%s. Items were removed from the final structure when flagged in the EFA, or when their EGA item stability was below %s or their network loading below %s.",
+    sprintf("Exploratory graph analysis. A Gaussian graphical model was estimated with %s and communities were found with the %s algorithm (EGAnet). Robustness was assessed with %s: the median number of dimensions, the structural consistency of each dimension and the stability of each item (items below %s were treated as unstable). Network loadings were computed for each item%s. Items were removed from the final structure when %stheir EGA item stability was below %s or their network loading below %s.",
             if (res$ega$model == "glasso") "the graphical lasso with extended BIC (EBICglasso)" else "a triangulated maximally filtered graph (TMFG)",
             if (res$ega$algorithm == "walktrap") "Walktrap" else "Louvain", boot, .psy_f(PSY_RULES$stability_min),
             if (!is.null(res$ega_alt)) sprintf("; as a sensitivity analysis the model was re-estimated with %s and %s communities", if (res$ega_alt$model == "TMFG") "TMFG" else "EBICglasso", if (res$ega_alt$algorithm == "louvain") "Louvain" else "Walktrap") else "",
+            if (has_efa) "flagged in the EFA, or when " else "",
             .psy_f(PSY_RULES$stability_min), .psy_f(PSY_RULES$netload_min)),
-    sprintf("Confirmatory factor analysis was run in sample 3 with lavaan using %s. Fit was judged by the scaled chi-square, SRMR, RMSEA, CFI and TLI. Coefficient alpha, composite reliability, average variance extracted (AVE) and maximum shared variance (MSV) were computed for each factor.",
-            if (isTRUE(res$cfa$ordered)) "the WLSMV estimator on ordinal items" else "robust maximum likelihood (MLR)"),
+    if (has_cfa) sprintf("Confirmatory factor analysis was run in %s with lavaan using %s. Fit was judged by the scaled chi-square, SRMR, RMSEA, CFI and TLI. Coefficient alpha, composite reliability, average variance extracted (AVE) and maximum shared variance (MSV) were computed for each factor.",
+            psy_sample_label(res, "CFA"), if (isTRUE(res$cfa$ordered)) "the WLSMV estimator on ordinal items" else "robust maximum likelihood (MLR)"),
     if (!is.null(res$validity)) "Convergent and concurrent validity were examined with Spearman correlations between factor scores (item means) and criterion measures, Holm-corrected across all tests.",
     if (!is.null(res$invariance) && is.null(res$invariance$error))
       sprintf("Measurement invariance across %s followed Wu and Estabrook (2016): configural, then equal thresholds, then equal thresholds and loadings (metric), then equal thresholds, loadings and intercepts (scalar). A step was rejected when dCFI <= %s and dRMSEA >= %s (Chen, 2007). Response categories with fewer than five respondents in a group were merged first.",
@@ -177,11 +203,12 @@ psy_methods_text <- function(res) {
 psy_results_text <- function(res) {
   e <- res$efa; g <- res$ega; st <- res$structure; cf <- res$cfa
   out <- character()
-  out <- c(out, sprintf("In sample 1 sampling adequacy was %s (KMO = %s; Bartlett's chi2(%d) = %s, p %s). The Kaiser criterion suggested %d factor%s and parallel analysis %d; the %d-factor solution was retained (Table 1).",
-    if (e$kmo >= .8) "good" else if (e$kmo >= .6) "acceptable" else "poor", .psy_f(e$kmo), e$bartlett$df, formatC(e$bartlett$chisq, format = "f", digits = 2), .psy_p(e$bartlett$p),
-    e$n_kaiser, if (e$n_kaiser == 1) "" else "s", e$n_parallel, e$nfactors))
+  if (!is.null(e))
+    out <- c(out, sprintf("In sample 1 sampling adequacy was %s (KMO = %s; Bartlett's chi2(%d) = %s, p %s). The Kaiser criterion suggested %d factor%s and parallel analysis %d; the %d-factor solution was retained (Table 1).",
+      if (e$kmo >= .8) "good" else if (e$kmo >= .6) "acceptable" else "poor", .psy_f(e$kmo), e$bartlett$df, formatC(e$bartlett$chisq, format = "f", digits = 2), .psy_p(e$bartlett$p),
+      e$n_kaiser, if (e$n_kaiser == 1) "" else "s", e$n_parallel, e$nfactors))
   bs <- g$bootstrap
-  out <- c(out, sprintf("In sample 2, EGA identified %d communit%s%s.%s", g$n_communities, if (g$n_communities == 1) "y" else "ies",
+  out <- c(out, sprintf("In %s, EGA identified %d communit%s%s.%s", psy_sample_label(res, "EGA"), g$n_communities, if (g$n_communities == 1) "y" else "ies",
     if (isTRUE(st$efa_ega_agree)) ", and for the items that were kept the grouping matches the EFA" else "",
     if (!is.null(bs)) sprintf(" In %s %s bootstrap replicates the median number of dimensions was %s; structural consistency ranged from %s to %s and item stability from %s to %s.",
       format(g$boot_iter, big.mark = ","), g$boot_type, bs$median, .psy_f(min(g$dimensions$structural_consistency, na.rm = TRUE)),
@@ -193,8 +220,14 @@ psy_results_text <- function(res) {
   out <- c(out, if (length(rem)) sprintf("%d item%s removed (%s), leaving %d items in %d factors.", length(rem), if (length(rem) == 1) " was" else "s were",
       paste(sprintf("%s: %s", rem, st$table$reason[st$table$removed]), collapse = "; "), length(st$keep), length(st$factors))
     else sprintf("No item was flagged; all %d items were kept in %d factors.", length(st$keep), length(st$factors)))
+  if (is.null(cf)) {
+    out <- c(out, "No confirmatory sample was set aside (the CFA share was 0), so the final structure has not been tested in independent data.")
+    if (!is.null(res$robustness)) out <- c(out, psy_robustness_sentence(res$robustness))
+    return(out)
+  }
   ix <- cf$indices
-  out <- c(out, sprintf("In sample 3 the final model fitted %s (chi2(%d) = %s, p %s; SRMR = %s; RMSEA = %s [%s, %s]; CFI = %s; TLI = %s). Standardised loadings ranged from %s to %s. %s",
+  out <- c(out, sprintf("In %s the final model fitted %s (chi2(%d) = %s, p %s; SRMR = %s; RMSEA = %s [%s, %s]; CFI = %s; TLI = %s). Standardised loadings ranged from %s to %s. %s",
+    psy_sample_label(res, "CFA"),
     if (ix["cfi"] >= .95 && ix["rmsea"] <= .06) "well" else if (ix["cfi"] >= .90 && ix["rmsea"] <= .08) "acceptably" else "poorly",
     ix["df"], formatC(ix["chisq"], format = "f", digits = 2), .psy_p(ix["p"]), .psy_f(ix["srmr"], 3), .psy_f(ix["rmsea"], 3), .psy_f(ix["rmsea_lo"], 3), .psy_f(ix["rmsea_hi"], 3),
     .psy_f(ix["cfi"], 3), .psy_f(ix["tli"], 3), .psy_f(min(cf$loadings$loading)), .psy_f(max(cf$loadings$loading)),

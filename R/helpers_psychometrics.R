@@ -185,9 +185,13 @@ psy_ega <- function(x, model = c("glasso", "TMFG"), algorithm = c("walktrap", "l
 #' `netload_min` (Anyan et al.). The factors are the EGA communities of the
 #' remaining items; `names` optionally names them.
 psy_final_structure <- function(efa, ega, factor_names = NULL, rules = PSY_RULES) {
-  it <- efa$items
-  ef <- efa$flags; ei <- ega$items
-  ef <- ef[match(it, ef$item), ]; ei <- ei[match(it, ei$item), ]
+  ei <- ega$items
+  it <- if (!is.null(efa)) efa$items else ei$item
+  ei <- ei[match(it, ei$item), ]
+  # without an EFA sample no item can be flagged by the EFA: the EGA alone decides
+  ef <- if (!is.null(efa)) efa$flags[match(it, efa$flags$item), ] else
+    data.frame(item = it, factor = NA_character_, primary = NA_real_, second = NA_real_, h2 = NA_real_,
+               low_loading = FALSE, cross_loading = FALSE, flag = FALSE, stringsAsFactors = FALSE)
   stab_bad <- !is.na(ei$stability) & ei$stability < rules$stability_min
   nl_bad   <- !is.na(ei$network_loading) & ei$network_loading < rules$netload_min
   tab <- data.frame(item = it, efa_factor = ef$factor, efa_primary = ef$primary, efa_second = ef$second, h2 = ef$h2,
@@ -203,10 +207,13 @@ psy_final_structure <- function(efa, ega, factor_names = NULL, rules = PSY_RULES
   nm <- factor_names
   if (is.null(nm) || length(nm) != length(comm)) nm <- paste0("Factor", seq_along(comm))
   names(comm) <- make.unique(as.character(nm))
-  # does the EFA agree with the EGA on the items that remain?
-  efa_part <- split(keep, tab$efa_factor[!tab$removed])
-  key <- function(l) sort(unname(vapply(l, function(v) paste(sort(v), collapse = "|"), "")))
-  agree <- identical(key(comm), key(efa_part))
+  # does the EFA agree with the EGA on the items that remain? (NA when there was no EFA)
+  agree <- NA
+  if (!is.null(efa)) {
+    efa_part <- split(keep, tab$efa_factor[!tab$removed])
+    key <- function(l) sort(unname(vapply(l, function(v) paste(sort(v), collapse = "|"), "")))
+    agree <- identical(key(comm), key(efa_part))
+  }
   list(table = tab, keep = keep, factors = comm, efa_ega_agree = agree)
 }
 
@@ -448,6 +455,7 @@ psy_group_diffs <- function(scores, group, adjust = "holm") {
 #' @param nfactors number of EFA factors (the main run's choice)
 psy_split_robustness <- function(data, items, nfactors, ref_membership, props = c(EFA = .30, EGA = .30, CFA = .40), strata = NULL,
                                  n_splits = 30L, seed = 1L, progress = NULL) {
+  if (props[["EFA"]] <= 0) stop("The stability check repeats the EFA, so it needs an EFA sample (a share above 0).", call. = FALSE)
   data <- as.data.frame(data[stats::complete.cases(data[, items, drop = FALSE]), , drop = FALSE])
   rows <- lapply(seq_len(n_splits), function(i) {
     if (is.function(progress)) progress(i, n_splits)
@@ -486,6 +494,9 @@ psy_split_robustness <- function(data, items, nfactors, ref_membership, props = 
 #' @param group optional grouping column (invariance and group differences; two levels for the t-tests)
 #' @param criteria optional named character vector, label = column, for validity correlations
 #' @param prespecified optional named list (factor = items) of a structure fixed in advance, compared with the derived one
+#' @param props named shares for EFA, EGA and CFA (rescaled to sum to 1). EGA must be above 0. A share of 0 skips that
+#'   stage: with no EFA the final structure comes from the EGA alone; with no CFA the workflow stops at the final structure
+#'   (no confirmatory model, validity, invariance or group differences, and a `prespecified` structure is not tested).
 #' @param progress optional function(message) called between stages
 psy_run_workflow <- function(data, items, group = NULL, criteria = NULL, strata = NULL, props = c(EFA = .30, EGA = .30, CFA = .40),
                              boot_iter = 500L, boot_type = "parametric", ncores = 1L, seed = 2026, factor_names = NULL,
@@ -493,17 +504,28 @@ psy_run_workflow <- function(data, items, group = NULL, criteria = NULL, strata 
   say <- function(m) if (is.function(progress)) progress(m)
   seed <- as.numeric(seed)
   data <- as.data.frame(data)
+  props <- props[c("EFA", "EGA", "CFA")]
+  if (anyNA(props) || any(props < 0) || sum(props) <= 0) stop("The EFA, EGA and CFA shares must be numbers of 0 or more.", call. = FALSE)
+  if (props[["EGA"]] <= 0) stop("The EGA sample cannot be empty: EFA and CFA can be skipped (set to 0), EGA cannot.", call. = FALSE)
+  props <- props / sum(props)
+  use_efa <- props[["EFA"]] > 0; use_cfa <- props[["CFA"]] > 0
   ok <- stats::complete.cases(data[, items, drop = FALSE]); data <- data[ok, , drop = FALSE]
   sp <- psy_split_samples(nrow(data), props, strata = if (is.null(strata)) NULL else data[[strata]], seed = seed)
-  s1 <- data[sp == "EFA", , drop = FALSE]; s2 <- data[sp == "EGA", , drop = FALSE]; s3 <- data[sp == "CFA", , drop = FALSE]
-  say("EFA"); efa <- psy_efa(s1[items], n_iter = pa_iter, seed = seed)
+  s1 <- data[sp %in% "EFA", , drop = FALSE]; s2 <- data[sp %in% "EGA", , drop = FALSE]; s3 <- data[sp %in% "CFA", , drop = FALSE]
+  for (k in c("EFA", "EGA", "CFA")) if (props[[k]] > 0 && sum(sp %in% k) == 0)
+    stop(sprintf("The %s sample came out empty: there are too few respondents for this split.", k), call. = FALSE)
+  if (nrow(s2) < length(items)) stop(sprintf("The EGA sample (n = %d) is smaller than the number of items (%d). Give EGA a larger share.", nrow(s2), length(items)), call. = FALSE)
+  efa <- NULL
+  if (use_efa) { say("EFA"); efa <- psy_efa(s1[items], n_iter = pa_iter, seed = seed) }
   say("EGA"); ega <- psy_ega(s2[items], boot_iter = boot_iter, boot_type = boot_type, ncores = ncores, seed = seed)
   say("EGA sensitivity")
   ega_alt <- if (isTRUE(ega_sensitivity)) tryCatch(psy_ega(s2[items], model = "TMFG", algorithm = "louvain", boot_iter = boot_iter, boot_type = boot_type,
                                                           ncores = ncores, seed = seed), error = function(e) NULL) else NULL
   st <- psy_final_structure(efa, ega, factor_names)
   if (length(st$factors) == 0) stop("Every item was flagged; nothing is left to confirm.", call. = FALSE)
-  res <- psy_confirm(s3, st, group = group, criteria = criteria, prespecified = prespecified, progress = progress)
+  res <- if (use_cfa) psy_confirm(s3, st, group = group, criteria = criteria, prespecified = prespecified, progress = progress)
+         else list(cfa = NULL, cfa_compare = NULL, scores = NULL, validity = NULL, invariance = NULL, group_diffs = NULL,
+                   group = group, s3 = NULL, criteria_map = criteria)
   c(list(n = c(all = nrow(data), EFA = nrow(s1), EGA = nrow(s2), CFA = nrow(s3)), seed = seed, strata = strata, props = props, split = sp, items = items,
          efa = efa, ega = ega, ega_alt = ega_alt, structure = st, boot_type = boot_type, boot_iter = boot_iter), res)
 }
