@@ -697,6 +697,7 @@ reportingServer <- function(id, rv) {
                  ignoreInit = TRUE)
     observeEvent(rv$r2_values, if (!is.null(rv$r2_values)) auto_tick_section("predictability"), ignoreInit = TRUE)
     observeEvent(rv$dag_adjacency, if (!is.null(rv$dag_adjacency)) auto_tick_section("dag"), ignoreInit = TRUE)
+    observeEvent(rv$psy_result, if (!is.null(rv$psy_result)) auto_tick_section("psychometrics"), ignoreInit = TRUE)
 
     # ── Export tables: one registry (R/helpers/export_tables.R) ──────────────
     output$export_tables_ui <- renderUI({

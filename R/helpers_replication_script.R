@@ -286,6 +286,15 @@ build_replication_script <- function(rv) {
     add("# For each preset: df_p <- data[, preset_<name>]; then repeat the estimation call from section 'Network estimation'.\n\n")
   }
 
+  # ── scale validation ───────────────────────────────────────────────────────
+  if (!is.null(rv$psy_result)) {
+    add(.rs_section(nxt(), "EGA pipeline (EFA, EGA, CFA, invariance)"))
+    body <- psy_replication_script(rv$psy_result)
+    body <- sub("^[^\n]*\n[^\n]*\n", "", body)                       # drop the standalone header lines
+    body <- gsub("library\\(psych\\); library\\(EGAnet\\); library\\(lavaan\\); library\\(semTools\\)\n", "", body)
+    add("library(psych); library(EGAnet); library(lavaan); library(semTools)\n", "dat <- data   # the imported data frame\n", body, "\n\n")
+  }
+
   add(.rs_section(nxt(), "Session information"))
   add("sessionInfo()\n")
   paste(out, collapse = "")

@@ -74,6 +74,14 @@ NAV_GROUPS <- list(
     )
   ),
   list(
+    id = "psychometrics", label = "Psychometrics",
+    items = list(
+      list(value = "psychometrics", label = "EGA pipeline", icon = "clipboard2-check", needs = "data",
+           desc = "Check a questionnaire's structure with factor analysis and network analysis side by side, confirm it, test validity and measurement invariance, and draft the write-up.",
+           short = "EFA, EGA, CFA, invariance, validity")
+    )
+  ),
+  list(
     id = "report", label = "Compare & Report",
     items = list(
       list(value = "comparison", label = "Compare Groups (NCT)", icon = "arrow-left-right", needs = "data",
@@ -163,6 +171,7 @@ nav_status <- function(rv) {
   mark("bridge",         !is.null(rv$bridge_result),        is_stale("bridge_est_id"))
   mark("predictability", !is.null(rv$r2_values),            is_stale("predictability_est_id"))
   mark("dag",            !is.null(rv$dag_object))
+  mark("psychometrics",  !is.null(rv$psy_result))
   mark("batch",          length(rv$batch_networks %||% list()) > 0)
   mark("decisionlog",    length(rv$decision_log %||% list()) > 0)
   # Pages whose output is a view rather than a stored result count as done once

@@ -5,6 +5,11 @@
 No programming or R knowledge needed. You only need an internet connection.
 
 1. **Download** — on this page, click the green **Code** button → **Download ZIP**.
+
+   ![Step 1a: the green Code button at the top right of the file list](docs/screenshots/step1a-code-button.png)
+
+   ![Step 1b: Download ZIP at the bottom of the Code menu](docs/screenshots/step1b-download-zip.png)
+
 2. **Unzip** — in your Downloads folder, right-click the ZIP → **Extract All…** → **Extract**.
    (Don't run anything from inside the ZIP itself; it won't work.)
 3. **Start** — open the extracted folder and double-click **`Setup and Run Cleome (Windows)`**.
@@ -13,6 +18,8 @@ No programming or R knowledge needed. You only need an internet connection.
    - If Windows asks *"Do you want to allow this app to make changes?"* (for R): click **Yes**.
 4. **Wait** — the **first** start installs everything and takes about **15–45 minutes**. It may look stuck for a few minutes at a time; that's normal. Leave the black window open.
 5. **Use it** — Cleome opens in your web browser by itself. Click **Try an example dataset** to explore.
+
+   ![Step 5: Cleome's home page, with the Try an example dataset button](docs/screenshots/step5-cleome-opens.png)
 
 Next time, just double-click the same file again — it starts in under a minute. Closing the black window closes Cleome.
 
@@ -88,10 +95,11 @@ Variable setup (types, groups, labels, inclusion) and manual community assignmen
 12. **Moderated Networks** — `mgm` moderated network models (networks conditioned on −1 SD / mean / +1 SD of a moderator).
 13. **Relative Importance** — LMG-based directed-strength networks with the same plot options as the other network pages.
 14. **Batch** — one network per saved variable preset, with optional centrality (any measure, raw or z), bridge, predictability, stability, a full DAG option set and NCT (split by a data column or random split-half), each with the same options as the single-analysis pages.
-15. **Compare Groups (NCT)** — Network Comparison Test for a two-group split, a **random split-half** (replicability check, with a notice about its limited use), all-pairs multi-group, cross-dataset and sub-network comparisons, plus bridge/standard centrality comparisons.
-16. **Report & Export** — methods paragraph draft, dynamic R replication script, export tables, full HTML/PDF/Word reports, the download-everything zip and the reproducibility bundle (see below).
-17. **Decision Log** — three tabs: Decision Flow Chart, Reporting-Standards Compliance, Decision Log.
-18. **Glossary** / **References** — plain-language definitions and a DOI-linked bibliography.
+15. **Compare Groups (NCT)** — Network Comparison Test for a two-group split, a **random split-half** (replicability check, with a notice about its limited use), all-pairs multi-group, cross-dataset and sub-network comparisons, plus bridge/standard centrality comparisons. A **Difference matrix** tab shades only the variable pairs (or network edges) where two groups really differ: click a cell to see both groups side by side. Correlations use Fisher's z (with optional Holm/FDR correction); network edges use the permutation test's edge-wise p-values.
+16. **EGA pipeline** — the Anyan et al. (2026) workflow for a questionnaire: split the sample in three, exploratory factor analysis (`psych`: WLS, polychoric, promax, parallel analysis), exploratory graph analysis (`EGAnet`: EBICglasso + Walktrap, parametric or resampling bootstrap, item stability, structural consistency, network loadings, TMFG + Louvain sensitivity), a final structure from both (optionally also testing an expected structure, taken from your Import groups or typed in on the page, as an extra confirmatory model), confirmatory factor analysis with WLSMV (`lavaan`), reliability (alpha, composite reliability, AVE, MSV), validity correlations and incremental validity, measurement invariance for ordinal items (Wu & Estabrook, via `semTools`), group differences, and a draft Methods/Results text, Excel tables and a standalone R script. The structure can be edited by hand and the confirmatory steps re-run, and a **stability check** repeats the split, EFA and EGA under many random seeds to show how often each item is flagged (an item flagged in about half the splits is a coin flip). Needs `psych`, `lavaan` and `semTools`.
+17. **Report & Export** — methods paragraph draft, dynamic R replication script, export tables, full HTML/PDF/Word reports, the download-everything zip and the reproducibility bundle (see below).
+18. **Decision Log** — three tabs: Decision Flow Chart, Reporting-Standards Compliance, Decision Log.
+19. **Glossary** / **References** — plain-language definitions and a DOI-linked bibliography.
 
 ### Reporting and export (Report & Export)
 
@@ -227,3 +235,6 @@ Copyright (C) 2026 [sukritdevs](https://github.com/sukritdevs). Cleome is free s
 In short: you may use, study, modify and share Cleome, but any modified version you distribute **or run for others over a network** must also be released under the AGPL with its source code, and must keep crediting the original as "Cleome by sukritdevs" with a link to this repository.
 
 If you use Cleome in research, please cite it — GitHub's **"Cite this repository"** button (from [`CITATION.cff`](CITATION.cff)) gives a ready-made reference.
+
+
+SHINYoauth

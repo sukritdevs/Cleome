@@ -231,6 +231,40 @@ glossaryUI_inline <- function() {
         def  = "The theoretical framework motivating this whole approach: psychological disorders are conceptualised as causal systems of interacting symptoms (nodes) rather than reflections of a single latent common-cause variable.",
         keys = c("borsboom_theory", "borsboom_comorbidity", "fried_moving")
       )
+    ),
+    "EGA pipeline" = list(
+      "Exploratory factor analysis (EFA)" = list(
+        def  = "A method that looks for a small number of hidden factors that explain why questionnaire items correlate. It assumes each item is caused by a factor. Used on ordinal items with polychoric correlations, weighted least squares and an oblique rotation (promax).",
+        keys = c("anyan_2026")
+      ),
+      "Exploratory graph analysis (EGA)" = list(
+        def  = "A network way of finding the number of dimensions: items are nodes, a regularised partial-correlation network is estimated, and a community detection algorithm (Walktrap) groups tightly connected items. The communities play the role of factors.",
+        keys = c("golino_ega", "golino_ega_sim")
+      ),
+      "Item stability and structural consistency" = list(
+        def  = "From bootstrap EGA. Item stability is the share of bootstrap replicates in which an item lands in the same community as in the original solution (below .75 is unstable). Structural consistency is the share of replicates in which a whole dimension keeps exactly the same set of items.",
+        keys = c("christensen_bootega")
+      ),
+      "Network loading" = list(
+        def  = "The network counterpart of a factor loading: the standardised sum of an item's connections to the other items of its community. Values above about .35 correspond roughly to factor loadings above .70.",
+        keys = c("christensen_loadings")
+      ),
+      "Confirmatory factor analysis (CFA) with WLSMV" = list(
+        def  = "Tests whether a pre-specified item-to-factor structure fits new data. For ordinal items the weighted least squares mean-and-variance adjusted estimator (WLSMV) treats the answers as ordered categories rather than numbers, and the scaled fit indices (CFI, TLI, RMSEA, SRMR) are read as usual.",
+        keys = c("anyan_2026")
+      ),
+      "AVE and maximum shared variance" = list(
+        def  = "Average variance extracted (AVE) is the mean squared standardised loading of a factor; maximum shared variance (MSV) is the largest squared correlation between that factor and any other. AVE above MSV supports discriminant validity: the factor shares more with its own items than with another factor.",
+        keys = c("anyan_2026")
+      ),
+      "Measurement invariance" = list(
+        def  = "Whether a questionnaire measures the same thing in different groups. Tested in steps: configural (same pattern), thresholds equal, loadings equal (metric), intercepts equal (scalar). Scalar invariance is needed before comparing group means. A step is rejected when CFI falls by .005 or more and RMSEA rises by .010 or more.",
+        keys = c("wu_estabrook", "chen_2007")
+      ),
+      "Incremental validity" = list(
+        def  = "Whether a measure explains more of an outcome than an established measure already does, usually shown as the extra variance explained (delta R-squared) when it is added to a regression.",
+        keys = c("anyan_2026")
+      )
     )
   )
 

@@ -18,7 +18,7 @@ test_that("every nav item has a unique value and a description", {
   expect_true(all(nzchar(vapply(NAV_ITEMS, `[[`, "", "desc"))))
   expect_setequal(vals, c("import", "diagnostics", "powercalc", "estimation", "visualize",
                           "stability", "centrality", "communities", "bridge", "predictability",
-                          "dag", "moderation", "relimp", "batch", "comparison", "report",
+                          "dag", "moderation", "relimp", "batch", "psychometrics", "comparison", "report",
                           "decisionlog", "glossary", "references"))
 })
 

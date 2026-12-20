@@ -55,6 +55,9 @@ Imports:
     tools
 Suggests:
     NetworkComparisonTest,
+    psych,
+    lavaan,
+    semTools,
     BGGM,
     leiden,
     threejs,
@@ -129,4 +132,9 @@ Collate:
     'app_ui.R'
     'app_server.R'
     'globals.R'
+    'helpers_group_matrix.R'
+    'helpers_psychometrics.R'
+    'helpers_psychometrics_output.R'
+    'helpers_psychometrics_script.R'
+    'mod_psychometrics.R'
     'run_app.R'

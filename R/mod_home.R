@@ -96,6 +96,7 @@ homeServer <- function(id, rv) {
         list("diagnostics", "clipboard-data", "Check my data first", "Distributions, redundancy and correlations before modelling."),
         list("powercalc", "rulers", "Plan my sample size", "How many participants do I need? Works before you have data."),
         list("comparison", "arrow-left-right", "Compare groups", "Do networks differ between groups, samples or sub-scales?"),
+        list("psychometrics", "clipboard2-check", "Validate a questionnaire", "Factor analysis and network analysis side by side, then CFA, validity and invariance."),
         list("dag", "diagram-2", "Explore directions", "Exploratory directed graphs (DAGs)."),
         list("report", "file-earmark-text", "Write it up", "APA-ready Word report, tables, figures and reproducibility bundle.")
       )

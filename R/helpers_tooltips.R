@@ -413,6 +413,41 @@ TOOLTIPS <- c(
 )
 
 # Regex families for dynamically generated IDs and repeated download buttons.
+# ── EGA pipeline (R/mod_psychometrics.R) ──────────────────────────────────
+TOOLTIPS <- c(TOOLTIPS, c(
+  psy_items = "The questionnaire items to validate: one column per item, scored the same direction. At least four.",
+  psy_group = "Optional. Compare two or more groups (for example gender or site): tests whether the scale measures the same thing in each group and compares their scores.",
+  psy_group_levels = "When the grouping variable has more than two values, pick the two groups to compare.",
+  psy_stratify = "Draw each of the three samples so that it has the same share of every group as the whole dataset.",
+  psy_criteria = "Optional. Other scales that should relate to this one (for example a similar construct). Used for convergent validity and incremental validity.",
+  psy_split = "How the respondents are divided: the first share explores with factor analysis, the second with a network, the third confirms and tests. Using separate people for each step avoids fitting the structure to the same noise twice.",
+  psy_seed = "Starting number for the random split and bootstraps. The same seed gives the same split, so results can be reproduced.",
+  psy_boot_type = "Parametric: resamples from the fitted network (the published workflow). Resampling: resamples your respondents, a stricter check that needs no model assumption.",
+  psy_boot_iter = "How many bootstrap replicates the network analysis uses to judge item stability. 500 is a good start, 1000 or more for a final run. More takes longer.",
+  psy_sensitivity = "Re-estimate the network a second way (TMFG network with Louvain communities) to see whether the structure depends on the method.",
+  psy_expected_mode = "An expected item-to-factor structure to test as an extra model and compare with the data-driven structure: the groups you defined on the Import page, or one you define on this page.",
+  psy_exp_names = "The names of the factors you expect, separated by commas (for example: Worry, Low mood). You then say which items belong to each. Needs at least two factors with two items each.",
+  psy_run = "Run every step in order: split, factor analysis, network analysis, final structure, confirmatory model, validity, invariance and group differences.",
+  psy_keep = "The items that stay in the final structure. Untick one to drop it, tick a removed item to bring it back.",
+  psy_factor_names = "Names for the factors, separated by commas, in the order the factors appear in the tables.",
+  psy_refit = "Re-run the confirmatory model, validity, invariance and group differences with the edited item set. The exploratory steps are not repeated.",
+  psy_robust_n = "How many different random splits to try. 30 is quick; 100 or more gives smoother percentages.",
+  psy_robust_run = "Repeat the split, the factor analysis and the network analysis under many random seeds and show how often each item is flagged. Takes a minute or so.",
+  psy_inc_outcome = "The variable you want to predict.",
+  psy_inc_base = "Established measure(s) entered first. The question is whether the scale explains anything more than these.",
+  psy_inc_run = "Test how much extra variance in the outcome each factor score and the total explains beyond the step-1 measures.",
+  psy_gm_what = "Show how the items relate to one another in each group, or how the scores and related measures relate.",
+  psy_gm_adjust = "Correct the group-difference p-values for the number of comparisons: none, Holm (strict) or FDR (less strict)."
+,
+  gm_what = "Compare the estimated network edges (using the permutation test) or the plain correlations between the variables in the two groups.",
+  gm_method = "Pearson for roughly continuous, linear relations; Spearman for ranks or skewed data.",
+  gm_adjust = "Correct the group-difference p-values for the number of comparisons: none, Holm (strict) or FDR (less strict).",
+  gm_g1 = "The first group to compare.",
+  gm_g2 = "The second group to compare.",
+  dl_psy_txt = "Download the draft methods and results text as a plain text file.",
+  dl_psy_script = "Download an R script that repeats this analysis with psych, EGAnet and lavaan, without Cleome."
+))
+
 TOOLTIP_PATTERNS <- list(
   list(pattern = "^dl_.*_png_?300$|^dl_.*_png$", text = "Download this figure as a PNG image at the resolution chosen in the top bar."),
   list(pattern = "^dl_.*_tiff$",  text = "Download this figure as a TIFF image (accepted by most journals) at the resolution chosen in the top bar."),

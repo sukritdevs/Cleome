@@ -1195,6 +1195,11 @@ comparisonServer <- function(id, rv) {
             div(class = "p-3", uiOutput(ns("nct_results_ui")))
           ) else NULL,
 
+        # ── Where do the groups differ? (interactive matrix) ─────────────────
+        nav_panel("Difference matrix", icon = bsicons::bs_icon("grid-3x3"),
+          div(class = "p-3", uiOutput(ns("gm_ui")))
+        ),
+
         # ── Bridge comparison (2-group only) ──────────────────────────────────
         if (!is_multi)
           nav_panel("Bridge Comparison", icon = bsicons::bs_icon("diagram-2"),
@@ -1487,6 +1492,72 @@ comparisonServer <- function(id, rv) {
       height = function() multi_dims()$h,
       bg = cmp_bg, label = "Multi-group network figure"
     )
+
+    # ── Difference matrix: where do the groups differ? ────────────────────────
+    # Two modes. "Edge weights" shows the two estimated networks and the permutation
+    # test's edge-wise p-values (the right test for regularised partial correlations).
+    # "Correlations" compares plain correlations between the raw variables with Fisher's z.
+    gm_groups <- reactive({
+      if (isolate(input$comp_type) == "multigroup") {
+        nm <- group_labels_multi(); list(names = nm, data = raw_data_multi(), mats = net_matrices_multi())
+      } else {
+        list(names = c(label_A(), label_B()), data = stats::setNames(list(raw_data_A(), raw_data_B()), c(label_A(), label_B())),
+             mats = stats::setNames(list(net_matrix_A(), net_matrix_B()), c(label_A(), label_B())))
+      }
+    })
+
+    output$gm_ui <- renderUI({
+      req(networks_ready())
+      g <- gm_groups()
+      multi <- isolate(input$comp_type) == "multigroup"
+      can_edges <- !multi && !is.null(nct_res()) && !is.null(nct_res()$einv.pvals)
+      tagList(
+        info_panel("gm", plain = c("Instead of comparing two tables cell by cell, this matrix shades only the pairs of variables where the two groups really differ, so the differences stand out.",
+                                   "Pick a view, click any cell to see both groups side by side, and use the list under the matrix to jump to the largest differences."),
+                   technical = "Correlations: each group's correlation matrix and Fisher's z test for two independent correlations. Edge weights: the estimated network edge weights and the edge-wise p-values from the Network Comparison Test (Holm-corrected), because Fisher's z is not valid for regularised partial correlations.",
+                   warning = "Dozens of comparisons are made at once. Use the correction selector, and treat a lone difference among many cells with care.",
+                   ref_keys = c("van_borkulo_nct"), title = "About the difference matrix"),
+        div(class = "d-flex gap-4 flex-wrap align-items-end mb-2",
+            radioButtons(ns("gm_what"), "Compare:", inline = TRUE,
+                         choices = c(if (can_edges) c("Network edge weights (permutation test)" = "edges"), "Correlations between variables" = "cor"),
+                         selected = if (can_edges) "edges" else "cor"),
+            conditionalPanel(sprintf("input['%s'] == 'cor'", ns("gm_what")),
+                             radioButtons(ns("gm_method"), "Correlation:", inline = TRUE, choices = c("Pearson" = "pearson", "Spearman" = "spearman"))),
+            conditionalPanel(sprintf("input['%s'] == 'cor'", ns("gm_what")),
+                             radioButtons(ns("gm_adjust"), "Correction:", inline = TRUE, choices = c("None" = "none", "Holm" = "holm", "FDR" = "fdr"))),
+            if (multi) selectInput(ns("gm_g1"), "Group 1:", choices = g$names, selected = g$names[1], width = "200px"),
+            if (multi) selectInput(ns("gm_g2"), "Group 2:", choices = g$names, selected = g$names[min(2, length(g$names))], width = "200px")),
+        uiOutput(ns("gm_widget"))
+      )
+    })
+
+    output$gm_widget <- renderUI({
+      req(networks_ready())
+      g <- gm_groups()
+      multi <- isolate(input$comp_type) == "multigroup"
+      n1 <- if (multi) input$gm_g1 else g$names[1]; n2 <- if (multi) input$gm_g2 else g$names[2]
+      req(n1, n2)
+      if (identical(n1, n2)) return(div(class = "alert alert-warning small", "Pick two different groups."))
+      lang <- rv$app_language %||% "en"
+      if (identical(input$gm_what, "edges") && !multi) {
+        w1 <- net_matrix_A(); w2 <- net_matrix_B(); res <- nct_res()
+        req(w1, w2, res)
+        lab <- get_net_labels(colnames(w1))
+        x <- group_matrix_from_nct(w1, w2, res, c(n1, n2), labels = unname(lab))
+        return(group_matrix_iframe(group_matrix_html(x, title = "Edge weights by group", lang = lang), ncol(w1)))
+      }
+      d1 <- g$data[[n1]]; d2 <- g$data[[n2]]
+      req(d1, d2)
+      vars <- intersect(colnames(d1), colnames(d2))
+      vars <- vars[vapply(vars, function(v) is.numeric(d1[[v]]) && is.numeric(d2[[v]]), logical(1))]
+      validate(need(length(vars) >= 2, "The two groups need at least two numeric variables in common."))
+      df <- rbind(cbind(d1[, vars, drop = FALSE], .grp = n1), cbind(d2[, vars, drop = FALSE], .grp = n2))
+      x <- tryCatch(group_matrix_data(df, vars, ".grp", labels = unname(get_net_labels(vars)), groups = c(n1, n2),
+                                      method = input$gm_method %||% "pearson", adjust = input$gm_adjust %||% "none"),
+                    error = function(e) NULL)
+      req(x)
+      group_matrix_iframe(group_matrix_html(x, title = "Correlations by group", lang = lang), length(vars))
+    })
 
     # ── NCT results ───────────────────────────────────────────────────────────
     output$nct_results_ui <- renderUI({

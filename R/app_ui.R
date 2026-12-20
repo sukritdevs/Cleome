@@ -72,6 +72,7 @@ page_ui <- function() {
     moderation  = moderationUI("moderation"),
     relimp      = relimpUI("relimp"),
     batch       = batchUI("batch"),
+    psychometrics = psychometricsUI("psy"),
     comparison  = comparisonUI("comp"),
     report      = reportingUI("rep"),
     decisionlog = decisionlogUI("decisionlog"),

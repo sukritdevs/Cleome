@@ -60,6 +60,8 @@ pkgs_cran <- c(
   # Network estimation
   "qgraph", "bootnet", "EGAnet", "igraph", "networktools", "mgm", "IsingFit",
   "NetworkComparisonTest", "BGGM",
+  # EGA pipeline page (EFA, CFA, measurement invariance)
+  "psych", "lavaan", "semTools",
   # Data I/O
   "rio", "readxl", "haven", "MASS", "jsonlite",
   # Missing data

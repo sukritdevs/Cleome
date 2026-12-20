@@ -17,6 +17,38 @@ REFS <- list(
     "Epskamp et al. (2018) — Estimating psychological networks and their accuracy: A tutorial paper (bootnet)",
     "https://doi.org/10.3758/s13428-017-0862-1"
   ),
+  anyan_2026 = c(
+    "Anyan et al. (2026) — Applying latent variable and network psychometric approaches for construct validation: A case study using the Metacognitions Questionnaire-30",
+    "https://doi.org/10.1016/j.metip.2026.100259"
+  ),
+  golino_ega = c(
+    "Golino & Epskamp (2017) — Exploratory graph analysis: A new approach for estimating the number of dimensions in psychological research",
+    "https://doi.org/10.1371/journal.pone.0174035"
+  ),
+  golino_ega_sim = c(
+    "Golino et al. (2020) — Investigating the performance of exploratory graph analysis and traditional techniques to identify the number of latent factors",
+    "https://doi.org/10.1037/met0000255"
+  ),
+  christensen_bootega = c(
+    "Christensen & Golino (2021) — Estimating the stability of psychological dimensions via bootstrap exploratory graph analysis",
+    "https://doi.org/10.3390/psych3030032"
+  ),
+  christensen_loadings = c(
+    "Christensen & Golino (2021) — On the equivalency of factor and network loadings",
+    "https://doi.org/10.3758/s13428-020-01500-6"
+  ),
+  christensen_validation = c(
+    "Christensen, Golino & Silvia (2020) — A psychometric network perspective on the validity and validation of personality trait questionnaires",
+    "https://doi.org/10.1002/per.2265"
+  ),
+  wu_estabrook = c(
+    "Wu & Estabrook (2016) — Identification of confirmatory factor analysis models of different levels of invariance for ordered categorical outcomes",
+    "https://doi.org/10.1007/s11336-016-9506-0"
+  ),
+  chen_2007 = c(
+    "Chen (2007) — Sensitivity of goodness of fit indexes to lack of measurement invariance",
+    "https://doi.org/10.1080/10705510701301834"
+  ),
   epskamp_qgraph = c(
     "Epskamp et al. (2012) — qgraph: Network visualisations",
     "https://doi.org/10.18637/jss.v048.i04"

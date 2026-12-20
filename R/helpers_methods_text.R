@@ -202,8 +202,15 @@ methods_sections <- function(rv) {
     add("Batch estimation", sprintf("Networks for %d variable subsets (%s) were estimated with the same method and settings so that the subsets could be compared.", length(b$presets), .mt_list(b$presets)), character(0))
   }
 
+  # ── EGA pipeline (psychometrics page) ───────────────────────────────────
+  if (!is.null(rv$psy_result)) {
+    add("EGA pipeline", paste(psy_methods_text(rv$psy_result), collapse = " "),
+        c("anyan_2026", "golino_ega", "christensen_bootega", "wu_estabrook", "chen_2007"))
+  }
+
   # ── Software ────────────────────────────────────────────────────────────────
   pk <- c(qgraph = "qgraph", bootnet = "bootnet")
+  if (!is.null(rv$psy_result)) pk <- c(pk, psych = "psych", EGAnet = "EGAnet", lavaan = "lavaan", semTools = "semTools")
   if (!is.null(rv$bridge_result)) pk <- c(pk, networktools = "networktools")
   if (!is.null(rv$r2_values) || identical(p$method, "mgm") || !is.null(ap$moderation)) pk <- c(pk, mgm = "mgm")
   if (!is.null(ap$comparison)) pk <- c(pk, NetworkComparisonTest = "NetworkComparisonTest")

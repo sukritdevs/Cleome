@@ -84,6 +84,8 @@ app_server <- function(input, output, session) {
     communities_preset    = NULL,
     manual_communities    = list(),
     boot_ega              = NULL,
+    psy_result            = NULL,   # scale-validation workflow (mod_psychometrics.R)
+    psy_est_id            = 0L,
     ega_result            = NULL,
 
     # Bridge
@@ -116,7 +118,7 @@ app_server <- function(input, output, session) {
     # Shell state
     dark_mode    = FALSE,
     project_name = NULL,
-    export_moderation = NULL, export_relimp = NULL, export_nct = NULL,   # result tables offered by Report & Export
+    export_moderation = NULL, export_relimp = NULL, export_nct = NULL, export_psy = NULL,   # result tables offered by Report & Export
     analysis_params = list(),   # settings each analysis was run with (drives the replication script)
     visited      = character(0),   # pages the user has opened (drives the green status dots)
 
@@ -574,6 +576,7 @@ app_server <- function(input, output, session) {
   communitiesServer(   "comm",    rv)
   bridgeServer(        "bridge",  rv)
   predictabilityServer("pred",    rv)
+  psychometricsServer( "psy",     rv)
   comparisonServer(    "comp",    rv)
   reportingServer(     "rep",     rv)
   decisionlogServer(   "decisionlog", rv)

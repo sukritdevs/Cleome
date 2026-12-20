@@ -185,6 +185,34 @@ EXPORT_TABLE_SPECS <- list(
     description = "Global strength and structure invariance plus edge-wise Holm-corrected tests.",
     available = function(rv) is.data.frame(rv$export_nct),
     build = function(rv) rv$export_nct),
+  psy_structure = list(
+    label = "EGA pipeline: EFA and EGA by item", group = "Psychometrics", needs = "Run the workflow on the EGA pipeline page first.",
+    description = "Loadings, EGA community, item stability and network loading for every item, and why items were removed.",
+    available = function(rv) is.list(rv$export_psy) && length(rv$export_psy) > 0,
+    build = function(rv) rv$export_psy[[1]]),
+  psy_cfa = list(
+    label = "EGA pipeline: CFA fit, loadings and reliability", group = "Psychometrics", needs = "Run the workflow on the EGA pipeline page first.",
+    description = "Fit indices, standardised loadings, alpha, composite reliability, AVE and MSV for the confirmed structure.",
+    available = function(rv) is.list(rv$export_psy) && any(grepl("^Table 2", names(rv$export_psy))),
+    build = function(rv) {
+      t <- rv$export_psy; t <- t[grepl("^Table 2b", names(t))]
+      if (length(t)) t[[1]] else NULL
+    }),
+  psy_invariance = list(
+    label = "EGA pipeline: measurement invariance", group = "Psychometrics", needs = "Run the workflow with a grouping variable first.",
+    description = "Configural, threshold, metric and scalar steps with fit changes and decisions.",
+    available = function(rv) is.list(rv$export_psy) && any(grepl("^Table 3", names(rv$export_psy))),
+    build = function(rv) rv$export_psy[[grep("^Table 3", names(rv$export_psy))[1]]]),
+  psy_validity = list(
+    label = "EGA pipeline: validity correlations", group = "Psychometrics", needs = "Run the workflow with related measures first.",
+    description = "Spearman correlations between factor scores and related measures, Holm-adjusted.",
+    available = function(rv) is.list(rv$export_psy) && any(grepl("^Table 4", names(rv$export_psy))),
+    build = function(rv) rv$export_psy[[grep("^Table 4", names(rv$export_psy))[1]]]),
+  psy_groups = list(
+    label = "EGA pipeline: group differences", group = "Psychometrics", needs = "Run the workflow with a two-level grouping variable first.",
+    description = "Welch t-tests and Cohen's d for each factor score and the total.",
+    available = function(rv) is.list(rv$export_psy) && any(grepl("^Table 6", names(rv$export_psy))),
+    build = function(rv) rv$export_psy[[grep("^Table 6", names(rv$export_psy))[1]]]),
   batch_summary = list(
     label = "Batch networks summary", group = "Batch", needs = "Run Batch Networks first.",
     description = "One row per preset: sample size, variables, edges and method.",

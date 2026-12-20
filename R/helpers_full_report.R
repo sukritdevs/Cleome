@@ -19,6 +19,7 @@ REPORT_SECTION_CHOICES <- c(
   "Bridge centrality"                = "bridge",
   "Predictability"                   = "predictability",
   "Directed acyclic graph (DAG)"     = "dag",
+  "EGA pipeline (EFA, EGA, CFA)" = "psychometrics",
   "Analysis decisions (decision log)" = "decisions"
 )
 
@@ -158,6 +159,16 @@ build_full_report_html <- function(rv, sections, figures = TRUE) {
                                mean(r2, na.rm = TRUE), min(r2, na.rm = TRUE), max(r2, na.rm = TRUE), 100 * mean(r2, na.rm = TRUE))),
               .fr_table(pr[, c("Label", "R2"), drop = FALSE], nt(), "Node Predictability (R²)"), fig("predictability"))
     ref_keys <- c(ref_keys, "haslbeck_predictability")
+  }
+
+  # ── EGA pipeline ───────────────────────────────────────────────────────
+  if ("psychometrics" %in% secs && !is.null(rv$psy_result)) {
+    pres <- rv$psy_result
+    ptabs <- tryCatch(psy_tables(pres), error = function(e) list())
+    body <- c(body, "<h2>EGA pipeline</h2>",
+              .fr_para(paste(psy_results_text(pres), collapse = " ")),
+              unlist(lapply(names(ptabs), function(nm) .fr_table(ptabs[[nm]], nt(), sub("^Table [0-9a-z]+\\. ", "", nm)))))
+    ref_keys <- c(ref_keys, "anyan_2026", "golino_ega", "christensen_bootega", "wu_estabrook", "chen_2007")
   }
 
   # ── DAG ────────────────────────────────────────────────────────────────────
