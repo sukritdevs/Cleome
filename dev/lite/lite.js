@@ -19,8 +19,16 @@
     npn: {
       name: "Nonparanormal transformation",
       why: "It relies on a package (huge) that hasn't been rebuilt for web browsers yet."
+    },
+    ega: {
+      name: "EGA pipeline",
+      why: "It runs several heavy steps one after another (factor analysis, a bootstrapped network analysis and confirmatory modelling), which would be very slow on the single processor core a web browser gives it."
     }
   };
+
+  // Whole pages that are not available. Every way of opening a page (sidebar, home cards,
+  // "Jump to page") goes through Cleome.go, so that is where they are stopped.
+  var LOCKED_PAGES = { psychometrics: "ega" };
 
   // Which elements to lock. Controls are rendered later by Shiny, so these are
   // re-checked whenever the page changes.
@@ -151,6 +159,35 @@
     return true;
   }
 
+  // Cross out the buttons that lead to an unavailable page, and stop them opening it.
+  function guardPages() {
+    if (window.Cleome && typeof Cleome.go === "function" && !Cleome.go.liteGuarded) {
+      var open = Cleome.go;
+      Cleome.go = function (value) {
+        if (LOCKED_PAGES[value]) { showFeature(LOCKED_PAGES[value]); return; }
+        return open.apply(this, arguments);
+      };
+      Cleome.go.liteGuarded = true;
+    }
+    Object.keys(LOCKED_PAGES).forEach(function (page) {
+      var sels = [['.cl-nav-item[data-value="' + page + '"]', ".cl-nav-label"],
+                  ['.cl-card-link[onclick*="\'' + page + '\'"]', ".cl-card-title"]];
+      sels.forEach(function (s) {
+        document.querySelectorAll(s[0]).forEach(function (btn) {
+          if (btn.getAttribute("data-lite-locked")) return;
+          btn.setAttribute("data-lite-locked", LOCKED_PAGES[page]);
+          btn.classList.add("lite-locked", "lite-locked-page");
+          var label = btn.querySelector(s[1]);
+          if (label) {
+            label.classList.add("lite-strike");
+            // the tag goes after the label, not inside it, so it is not dimmed and crossed out with it
+            label.insertAdjacentElement("afterend", el("span", { class: "lite-badge lite-badge-page", text: "Full version only" }));
+          }
+        });
+      });
+    });
+  }
+
   // A "LITE" tag next to the logo and name in the sidebar.
   function tagBrand() {
     var name = document.querySelector(".cl-brand-name");
@@ -162,6 +199,7 @@
   var told = false;
   function tick() {
     tagBrand();
+    guardPages();
     var haveBar = addBanner();
     scan();
     if (!told && haveBar && document.querySelector("#sidebar_nav *")) {

@@ -35,6 +35,10 @@
 }
 [data-bs-theme="dark"] .lite-badge { background: #3a2f17; color: #f0c778; border-color: #8a6a2c; }
 
+/* a whole page that is not available (sidebar item, home card) */
+.lite-badge-page { margin-left: .4rem; white-space: nowrap; font-size: .62rem; }
+.cl-card-link .lite-badge-page { align-self: flex-start; width: fit-content; margin: .25rem 0 0 0; }
+
 /* dialog */
 .lite-backdrop {
   position: fixed; inset: 0; z-index: 3000; display: flex; align-items: center; justify-content: center;

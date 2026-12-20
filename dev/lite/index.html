@@ -32,7 +32,7 @@
       #cl-loader.cl-done { opacity: 0; pointer-events: none; }
       .cl-card {
         width: 100%; max-width: 30rem; background: #fff; border-radius: 14px; padding: 1.8rem 1.9rem;
-        box-shadow: 0 10px 40px rgba(30, 40, 80, .12);
+        box-shadow: 0 10px 30px rgba(0, 0, 0, .10);
       }
       .cl-brand { font-family: Georgia, "Times New Roman", serif; font-size: 1.5rem; font-weight: 700; color: #3B4C77; }
       .cl-brand span {
@@ -96,7 +96,7 @@
         setInterval(function () {
           if (!finished && lastLoaded / TOTAL >= 0.9 && Date.now() - lastChange > 4000) startingUp();
         }, 1000);
-        function render(loaded) {
+        function render(loaded, stored) {
           if (finished || started) return;
           if (loaded !== lastLoaded) { lastLoaded = loaded; lastChange = Date.now(); }
           var pct = Math.min(100, Math.round((loaded / TOTAL) * 100));
@@ -105,14 +105,17 @@
             bar.classList.remove("cl-wait");
             fill.style.width = pct + "%";
             bar.setAttribute("aria-valuenow", String(pct));
-            status.textContent = "Downloading " + mb(loaded) + " of about " + mb(TOTAL) + " MB (" + pct + "%)";
+            // almost everything coming from this device: say so instead of "downloading"
+            var local = stored >= 0.9 * loaded;
+            status.textContent = (local ? "Loading from this device (saved on your last visit) " : "Downloading ") +
+              mb(loaded) + " of about " + mb(TOTAL) + " MB (" + pct + "%)";
           } else {
             startingUp();
           }
         }
         if ("serviceWorker" in navigator) {
           navigator.serviceWorker.addEventListener("message", function (e) {
-            if (e.data && e.data.type === "cleome-dl") render(e.data.loaded);
+            if (e.data && e.data.type === "cleome-dl") render(e.data.loaded, e.data.stored || 0);
           });
         }
         window.addEventListener("message", function (e) {
