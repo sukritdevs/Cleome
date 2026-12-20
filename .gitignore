@@ -19,3 +19,6 @@ outputs/
 .DS_Store
 Thumbs.db
 
+
+# R graphics device leftovers from test runs
+Rplots.pdf
