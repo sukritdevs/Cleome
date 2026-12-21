@@ -1,5 +1,9 @@
 # Cleome — A Network Analysis Tool
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25456346.svg)](https://doi.org/10.5281/zenodo.25456346)
+
+**Try it in your browser, with nothing to install:** <https://sukritdevs.github.io/cleome-lite/>. The browser version runs entirely on your own computer, so your data never leaves it. It is slower (one thread, so bootstraps take longer) and leaves out the few methods whose packages do not run in the browser (Bayesian networks via bnlearn, huge and BGGM). For those, or for large datasets, install the desktop version below.
+
 ## TL;DR — how to start (Windows)
 
 No programming or R knowledge needed. You only need an internet connection.

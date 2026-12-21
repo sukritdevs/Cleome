@@ -1,6 +1,6 @@
 Package: Cleome
 Title: Cleome - A Network Analysis Tool
-Version: 0.1.0
+Version: 1.0.1
 Description: A web-based Shiny application for psychological network analysis.
     Provides a complete workflow from data import through network estimation,
     visualisation, centrality analysis, bootstrap stability assessment,

@@ -8,10 +8,16 @@ abstract: >-
   predictability, network comparison and publication-ready reporting.
 type: software
 authors:
-  - alias: sukritdevs
-version: 0.1.0
+  - family-names: Bhatnagar
+    given-names: Sukrit
+    alias: sukritdevs
+    orcid: "https://orcid.org/0009-0000-4011-6057"
+version: 1.0.1
+date-released: 2026-12-20
+doi: 10.5281/zenodo.25456346
 license: AGPL-3.0-or-later
 repository-code: "https://github.com/sukritdevs/Cleome"
+url: "https://sukritdevs.github.io/cleome-lite/"
 keywords:
   - psychological networks
   - network psychometrics
