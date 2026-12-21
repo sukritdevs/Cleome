@@ -16,7 +16,7 @@ No programming or R knowledge needed. You only need an internet connection.
    - If a blue *"Windows protected your PC"* box appears: click **More info** → **Run anyway**.
    - If it asks *"Download and install R automatically now?"*: press **Enter**.
    - If Windows asks *"Do you want to allow this app to make changes?"* (for R): click **Yes**.
-4. **Wait** — the **first** start installs everything and takes about **15–45 minutes**. It may look stuck for a few minutes at a time; that's normal. Leave the black window open.
+4. **Wait** — the **first** start installs everything and takes about **5–15 minutes**. It may look stuck for a few minutes at a time; that's normal. Leave the black window open.
 5. **Use it** — Cleome opens in your web browser by itself. Click **Try an example dataset** to explore.
 
    ![Step 5: Cleome's home page, with the Try an example dataset button](docs/screenshots/step5-cleome-opens.png)
