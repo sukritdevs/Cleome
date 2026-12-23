@@ -20,7 +20,7 @@ NULL
 # published psychopathology network papers. Secondary sources are the same
 # ones already cited throughout this app for each individual result (Epskamp
 # et al., 2018 on bootstrapping/stability; Haslbeck & Fried, 2017 on
-# predictability; Jones et al., 2019 on bridge centrality; Robinaugh et al./
+# predictability; Jones et al., 2021 on bridge centrality; Robinaugh et al./
 # Bringmann et al. on centrality/EI; Ryan, Bringmann & Schuurman, 2022 on the
 # limits of causal claims from cross-sectional DAGs).
 #
@@ -183,7 +183,7 @@ RESULT_IMPORTANCE_BURGER2023 <- list(
       w <- df$Value[df$Statistic == "Mean 95% CI width"]
       b <- df$Value[df$Statistic == "Bootstrap resamples (B)"]
       if (length(w) == 0) return(NULL)
-      sprintf("Bootstrapped edge-weight accuracy (B = %s resamples) yielded a mean 95%% CI width of %s.",
+      sprintf("Edge-weight accuracy was assessed with a nonparametric bootstrap (B = %s); the 95%% confidence intervals of the edge weights had a mean width of %s.",
               if (length(b)) b else "NA", w)
     },
     note = "Epskamp et al. (2018) and Burger et al. (2023) treat the bootstrapped accuracy check as mandatory, but conventionally as a one-line summary statistic in text; the full edge-by-edge CI ladder plot/table is supplementary."
@@ -193,9 +193,14 @@ RESULT_IMPORTANCE_BURGER2023 <- list(
     main_text_stat = function(rv) {
       df <- build_stability_cs_apa_df(rv$cs_coefficients)
       if (is.null(df)) return(NULL)
-      parts <- sprintf("%s CS = %s (%s)", df$Measure, df$CS_Coefficient, df$Interpretation)
-      paste0("Centrality stability, assessed via case-dropping subset bootstrapping, yielded: ",
-             paste(parts, collapse = "; "), ".")
+      vals <- unlist(rv$cs_coefficients)
+      parts <- sprintf("%s for %s", df$CS_Coefficient, tolower(df$Measure))
+      verdict <- if (all(vals >= .5)) ", meeting the recommended minimum of .50"
+                 else if (any(vals < .25)) "; values below .25 indicate that the order of the centrality estimates should not be interpreted"
+                 else ", above the minimum of .25 but below the preferred .50"
+      paste0("Case-dropping subset bootstrapping gave correlation-stability coefficients of ",
+             if (length(parts) > 1) paste0(paste(utils::head(parts, -1), collapse = ", "), " and ", utils::tail(parts, 1)) else parts,
+             verdict, " (Epskamp et al., 2018).")
     },
     note = "Epskamp et al. (2018) single out the CS-coefficient as the one stability number that MUST appear in the main text regardless of study focus; the full stability plot is supplementary."
   ),
@@ -220,7 +225,7 @@ RESULT_IMPORTANCE_BURGER2023 <- list(
   ),
   bridge = list(
     tier = 2L, main_text_stat = NULL,
-    note = "Bridge centrality (Jones et al., 2019) is standard supplementary material UNLESS comorbidity/bridge symptoms are the study's specific research question, in which case it belongs in Tier 1 — move it manually if so."
+    note = "Bridge centrality (Jones et al., 2021) is standard supplementary material UNLESS comorbidity/bridge symptoms are the study's specific research question, in which case it belongs in Tier 1 — move it manually if so."
   ),
 
   # ── Tier 3 — other results, most to least commonly reported ─────────────

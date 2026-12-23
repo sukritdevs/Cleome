@@ -329,7 +329,7 @@ build_report_figure_specs <- function(rv) {
   if (!is.null(rv$bridge_result)) {
     specs[[length(specs) + 1]] <- list(
       key = "bridge", desc = "Bridge_Centrality",
-      caption = "Bridge centrality indices, as currently configured in Bridge (Jones et al., 2019).",
+      caption = "Bridge centrality indices, as currently configured in Bridge (Jones et al., 2021).",
       width = 7, height = 6,
       draw = function() {
         br <- rv$bridge_result

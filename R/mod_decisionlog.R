@@ -387,7 +387,7 @@ decisionlogServer <- function(id, rv) {
         if (identical(src, "manual")) {
           .dl_compliance_card(
             "pass", "Communities defined a priori",
-            "Bridge centrality was computed over theory-driven (a priori) community definitions, which Jones et al. (2019) consider the most defensible basis for bridge interpretation.",
+            "Bridge centrality was computed over theory-driven (a priori) community definitions, which Jones et al. (2021) consider the most defensible basis for bridge interpretation.",
             citation_keys = c("jones_bridge")
           )
         } else {

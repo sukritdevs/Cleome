@@ -141,8 +141,22 @@ build_apa_methods_paragraphs <- function(rv) {
   # .apa_dlog_all()'s comment above for why raw log entries are used here).
   boot_entries <- .apa_dlog_all(rv, "Stability/Accuracy", "Bootstrap type")
   boot_sent <- if (length(boot_entries) > 0) {
+    # The log records e.g. "Non-parametric case bootstrapping — edge-weight accuracy (B = 1000)";
+    # written here as one sentence. The CS-coefficients are results and are reported there.
     choices <- unique(vapply(boot_entries, function(e) e$choice %||% "", character(1)))
-    paste(choices, collapse = " ")
+    # The number of resamples, logged as "(B = 1000)" or "(1,000 resamples)".
+    b_of <- function(pattern) {
+      hit <- grep(pattern, choices, value = TRUE, ignore.case = TRUE)
+      if (!length(hit)) return(NA_character_)
+      m <- regmatches(hit[1], regexec("\\(B = ([0-9,]+)\\)|\\(([0-9,]+) resamples\\)", hit[1]))[[1]]
+      if (!length(m)) NA_character_ else if (nzchar(m[2])) m[2] else m[3]
+    }
+    b_acc <- b_of("accuracy"); b_stab <- b_of("stability|case-dropping")
+    parts <- c(if (!is.na(b_acc)) sprintf("edge-weight accuracy was assessed with a nonparametric bootstrap (B = %s)", b_acc),
+               if (!is.na(b_stab)) sprintf("the stability of the centrality indices with a case-dropping subset bootstrap (B = %s)", b_stab))
+    # One pair of brackets: "(B = 1,000; Epskamp et al., 2018)", not "(B = 1,000) (Epskamp et al., 2018)".
+    if (length(parts)) sub("\\)$", "; Epskamp et al., 2018).", paste0(toupper(substr(parts[1], 1, 1)), substring(paste(parts, collapse = " and "), 2)))
+    else paste(choices, collapse = " ")
   } else if (!is.null(rv$boot_accuracy)) {
     paste0(
       "Edge weight accuracy was assessed using non-parametric case bootstrapping and centrality ",
@@ -153,17 +167,18 @@ build_apa_methods_paragraphs <- function(rv) {
   # Network comparison / NCT
   nct_entry <- .apa_dlog_latest(rv, "Network Comparison", "Comparison method")
   nct_sent <- if (!is.null(nct_entry)) {
-    paste0(nct_entry$choice, ".",
+    paste0(sub("\\.$", "", nct_entry$choice), ".",
            if (nchar(nct_entry$rationale %||% "") > 0) paste0(" ", nct_entry$rationale) else "")
   } else NULL
 
   r_ver  <- paste(R.version$major, R.version$minor, sep = ".")
-  qg_ver <- tryCatch(as.character(packageVersion("qgraph")), error = function(e) "?")
-  bn_ver <- tryCatch(as.character(packageVersion("bootnet")), error = function(e) "?")
+  # The version as the package states it ("1.9.8"), not packageVersion()'s re-formatting.
+  qg_ver <- tryCatch(utils::packageDescription("qgraph", fields = "Version"), error = function(e) "?")
+  bn_ver <- tryCatch(utils::packageDescription("bootnet", fields = "Version"), error = function(e) "?")
   pkg_sent <- paste0(
-    "All analyses were conducted in R (v", r_ver, "; R Core Team, 2024) using the ",
-    "qgraph (v", qg_ver, "; Epskamp et al., 2012) and bootnet (v", bn_ver, "; Epskamp et al., 2018) ",
-    "packages, implemented via Cleome, a network analysis tool."
+    "All analyses were conducted in R version ", r_ver, " (R Core Team, ", R.version$year, ") using the ",
+    "qgraph (version ", qg_ver, "; Epskamp et al., 2012) and bootnet (version ", bn_ver, "; Epskamp et al., 2018) ",
+    "packages, through Cleome, a point-and-click interface to these packages."
   )
 
   para1 <- paste(Filter(Negate(is.null), list(opening, missing_sent, est_sent)), collapse = " ")
@@ -173,6 +188,21 @@ build_apa_methods_paragraphs <- function(rv) {
 
   paras <- c(para1, para2, para3, para4)
   paras[nchar(trimws(paras)) > 0]
+}
+
+# Logged method choices as sentences: "gamma=0.5" -> "\u03b3 = 0.5", "steps=4" -> "steps = 4", and
+# sentences about the app's own pages (which a manuscript would not contain) left out.
+.apa_clean_method_text <- function(x) {
+  words <- c("one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
+  x <- gsub("correlation\\s*=\\s*cor_auto", "correlations from the cor_auto procedure", x)
+  x <- gsub("\\bgamma\\s*=\\s*", "\u03b3 = ", x)
+  x <- gsub("([A-Za-z_]+)=([^ ,;)]+)", "\\1 = \\2", x)
+  x <- gsub("using: ", "using ", x, fixed = TRUE)
+  x <- gsub(" \u2014 ([1-9]) communities detected", ", which identified \\1 communities", x)
+  for (i in 1:9) x <- gsub(sprintf("identified %d communities", i), sprintf("identified %s communities", words[i]), x, fixed = TRUE)
+  sentences <- strsplit(x, "(?<=[.])\\s+(?=[A-Z])", perl = TRUE)[[1]]
+  sentences <- sentences[!grepl("\\b(from Import|on the Import page|Step [0-9]+)\\b", sentences)]
+  paste(sentences, collapse = " ")
 }
 
 # ── Numeral formatting (APA 7, Section 6.36) ────────────────────────────────────
@@ -239,7 +269,8 @@ build_bridge_apa_df <- function(bridge_result, node_names = NULL) {
     colname <- gsub("[^A-Za-z0-9]+", "_", k)
     colname <- gsub("_+$", "", colname)
     vals <- as.numeric(bridge_result[[k]])
-    if (length(vals) == length(nodes)) df[[colname]] <- vapply(vals, apa_num, character(1), digits = 3)
+    whole <- all(is.na(vals) | abs(vals - round(vals)) < 1e-9)
+    if (length(vals) == length(nodes)) df[[colname]] <- vapply(vals, function(v) if (whole) (if (is.na(v)) "" else format(round(v))) else apa_num(v, digits = 3), character(1))
   }
   df
 }
@@ -295,12 +326,23 @@ build_stability_cs_apa_df <- function(cs_coefficients) {
   if (is.null(cs_coefficients) || length(cs_coefficients) == 0) return(NULL)
   vals <- unlist(cs_coefficients)
   data.frame(
-    Measure         = names(vals),
-    CS_Coefficient  = vapply(vals, apa_num, character(1), digits = 2),
+    Measure         = .apa_measure_label(names(vals)),
+    # A proportion of the sample (0 to 1): no leading zero (APA 7, Section 6.36).
+    CS_Coefficient  = vapply(vals, apa_num_noz, character(1), digits = 2),
     Interpretation  = ifelse(vals >= 0.50, "Good",
                         ifelse(vals >= 0.25, "Acceptable", "Insufficient (< .25)")),
     stringsAsFactors = FALSE
   )
+}
+
+# "expectedInfluence" / "ExpectedInfluence2step" -> "Expected influence (2-step)", as words for tables and text.
+.apa_measure_label <- function(x) {
+  map <- c(strength = "Strength", expectedInfluence = "Expected influence", ExpectedInfluence = "Expected influence",
+           ExpectedInfluence2step = "Expected influence (2-step)", expectedInfluence2step = "Expected influence (2-step)",
+           betweenness = "Betweenness", closeness = "Closeness", Strength = "Strength", Betweenness = "Betweenness",
+           Closeness = "Closeness", bridgeStrength = "Bridge strength")
+  out <- unname(ifelse(x %in% names(map), map[x], x))
+  out
 }
 
 #' Predictability (R^2) table — one row per node.
@@ -398,12 +440,30 @@ APA_CONTENT_WIDTH_IN <- APA_PAGE_WIDTH_IN - 2 * APA_MARGIN_IN  # usable width fo
   )
 }
 
-# Plain, double-spaced body paragraph.
+# Text as APA 7 sets it: minus signs rather than hyphens before numbers, and statistical
+# symbols in Latin letters in italics (N, M, SD, SE, p, t, F, r, b, B, z, df; Greek letters and
+# abbreviations such as CI or CS stay upright).
+.apa_typeset <- function(text) gsub("(^|[\\s(\\[])-(?=[.0-9])", "\\1\u2212", text, perl = TRUE)
+.apa_stat_runs <- function(text, size = APA_FONT_SIZE) {
+  text <- .apa_typeset(text)
+  re <- "(?<![[:alpha:]])(N|n|M|SD|SE|p|t|F|r|b|B|z|df)(?=\\s?(=|<|>|\u2264|\u2265|\\())"
+  hits <- gregexpr(re, text, perl = TRUE)[[1]]
+  if (hits[1] == -1) return(list(officer::ftext(text, .apa_fp_text(size = size))))
+  runs <- list(); pos <- 1
+  for (k in seq_along(hits)) {
+    start <- hits[k]; len <- attr(hits, "match.length")[k]
+    if (start > pos) runs <- c(runs, list(officer::ftext(substr(text, pos, start - 1), .apa_fp_text(size = size))))
+    runs <- c(runs, list(officer::ftext(substr(text, start, start + len - 1), .apa_fp_text(italic = TRUE, size = size))))
+    pos <- start + len
+  }
+  if (pos <= nchar(text)) runs <- c(runs, list(officer::ftext(substring(text, pos), .apa_fp_text(size = size))))
+  runs
+}
+
+# Plain, double-spaced body paragraph, first line indented 0.5 in (APA 7, Section 2.24).
 .apa_par <- function(doc, text) {
-  officer::body_add_fpar(
-    doc,
-    officer::fpar(officer::ftext(text, .apa_fp_text()), fp_p = .apa_fp_par_body("left"))
-  )
+  officer::body_add_fpar(doc, do.call(officer::fpar, c(.apa_stat_runs(text),
+    list(fp_p = officer::fp_par(text.align = "left", line_spacing = 2, first_line = 36)))))
 }
 
 # Table/figure Note line: ONLY the word "Note." is italicised; the remainder
@@ -413,11 +473,10 @@ APA_CONTENT_WIDTH_IN <- APA_PAGE_WIDTH_IN - 2 * APA_MARGIN_IN  # usable width fo
 .apa_note_par <- function(doc, note_text) {
   officer::body_add_fpar(
     doc,
-    officer::fpar(
-      officer::ftext("Note. ", .apa_fp_text(italic = TRUE, size = APA_TABLE_SIZE)),
-      officer::ftext(note_text, .apa_fp_text(italic = FALSE, size = APA_TABLE_SIZE)),
-      fp_p = .apa_fp_par_note("left")
-    )
+    do.call(officer::fpar, c(
+      list(officer::ftext("Note. ", .apa_fp_text(italic = TRUE, size = APA_TABLE_SIZE))),
+      .apa_stat_runs(note_text, size = APA_TABLE_SIZE),
+      list(fp_p = .apa_fp_par_note("left"))))
   )
 }
 
@@ -449,14 +508,30 @@ APA_CONTENT_WIDTH_IN <- APA_PAGE_WIDTH_IN - 2 * APA_MARGIN_IN  # usable width fo
 # per-border formatting API capable of this, which is why flextable is used
 # here instead of (as an earlier version of this file did) approximating
 # with officer's built-in "Table Grid" style.
-.apa_add_table <- function(doc, df) {
+APA_MIN_TABLE_SIZE <- 8     # APA 7: table text between 8 and 14 pt
+APA_WIDE_TABLE_COLS <- 9    # wider tables go on a landscape page
+.apa_header_label <- function(x) {
+  x <- gsub("_", " ", x)
+  # Sentence case: "Bridge Expected Influence" -> "Bridge expected influence"; acronyms and node names stay.
+  x <- vapply(x, function(h) { w <- strsplit(h, " ", fixed = TRUE)[[1]]
+    if (length(w) > 1) w[-1] <- ifelse(grepl("^\\(?[A-Z][a-z]+\\)?$", w[-1]), tolower(w[-1]), w[-1]); paste(w, collapse = " ") }, "", USE.NAMES = FALSE)
+  x <- sub("^CS [Cc]oefficient$", "CS-coefficient", x)
+  x <- gsub("([Ee]xpected [Ii]nfluence) ([0-9]) step", "\\1 (\\2-step)", x)
+  x <- sub("^ExpectedInfluence2step$", "Expected influence (2-step)", x)
+  x <- sub("^ExpectedInfluence$", "Expected influence", x)
+  x
+}
+.apa_add_table <- function(doc, df, width = APA_CONTENT_WIDTH_IN) {
+  df[] <- lapply(df, function(col) if (is.character(col)) .apa_typeset(col) else col)
   ft <- tryCatch({
     # Underscore-separated column names (e.g. "CS_Coefficient",
     # "Bridge_Strength" — used internally so they're valid, unambiguous
     # data.frame names) are given human-readable, space-separated header
     # labels for display, without touching the underlying data.frame names
     # anywhere else in the codebase that might read these columns back.
-    header_labels <- setNames(as.list(gsub("_", " ", names(df))), names(df))
+    # Columns named after the nodes (the edge-weight matrix) keep the user's labels as they are.
+    node_cols <- ncol(df) > 1 && all(names(df)[-1] %in% df[[1]])
+    header_labels <- setNames(as.list(if (node_cols) names(df) else .apa_header_label(names(df))), names(df))
 
     ft0 <- flextable::flextable(df)
     ft0 <- flextable::set_header_labels(ft0, values = header_labels)
@@ -472,9 +547,13 @@ APA_CONTENT_WIDTH_IN <- APA_PAGE_WIDTH_IN - 2 * APA_MARGIN_IN  # usable width fo
     # proportionally shrinks column widths (never enlarges) so the table
     # never exceeds the usable A4 content width (APA_CONTENT_WIDTH_IN).
     ft0 <- tryCatch(
-      flextable::fit_to_width(ft0, max_width = APA_CONTENT_WIDTH_IN),
+      flextable::fit_to_width(ft0, max_width = width),
       error = function(e) ft0
     )
+    # fit_to_width() may shrink the type below what APA allows; never below 8 pt.
+    sizes <- tryCatch(c(ft0$body$styles$text$font.size$data, ft0$header$styles$text$font.size$data), error = function(e) NULL)
+    if (is.null(sizes) || any(sizes < APA_MIN_TABLE_SIZE))
+      ft0 <- flextable::autofit(flextable::fontsize(ft0, size = APA_MIN_TABLE_SIZE, part = "all"))
     ft0
   }, error = function(e) NULL)
 
@@ -496,14 +575,32 @@ APA_CONTENT_WIDTH_IN <- APA_PAGE_WIDTH_IN - 2 * APA_MARGIN_IN  # usable width fo
 #' Add one complete APA-style table block: bold "Table N" line, italicized
 #' Title Case title line, the table itself, and an optional Note line
 #' (only "Note." italicised).
+.apa_section <- function(orient) {
+  w <- if (orient == "landscape") APA_PAGE_HEIGHT_IN else APA_PAGE_WIDTH_IN
+  h <- if (orient == "landscape") APA_PAGE_WIDTH_IN else APA_PAGE_HEIGHT_IN
+  officer::block_section(officer::prop_section(
+    page_size = officer::page_size(width = w, height = h, orient = orient),
+    page_margins = officer::page_mar(top = APA_MARGIN_IN, bottom = APA_MARGIN_IN, left = APA_MARGIN_IN, right = APA_MARGIN_IN,
+                                     header = 0.5, footer = 0.5, gutter = 0),
+    header_default = .apa_page_number_header(), type = "nextPage"))
+}
+# APA 7: the page number, flush right in the header of every page.
+.apa_page_number_header <- function() {
+  officer::block_list(officer::fpar(officer::run_word_field(field = "PAGE"),
+    fp_p = officer::fp_par(text.align = "right")))
+}
 .apa_add_table_block <- function(doc, table_num, title, df, note = NULL) {
+  wide <- ncol(df) > APA_WIDE_TABLE_COLS
+  # A wide table gets a landscape page of its own: a section break closes the portrait text
+  # before it, and a second one closes the landscape page after it.
+  if (wide) doc <- officer::body_end_block_section(doc, .apa_section("portrait"))
   doc <- .apa_bold_par(doc, paste0("Table ", table_num))
   doc <- .apa_italic_par(doc, title)
-  doc <- .apa_add_table(doc, df)
+  doc <- .apa_add_table(doc, df, width = if (wide) APA_PAGE_HEIGHT_IN - 2 * APA_MARGIN_IN else APA_CONTENT_WIDTH_IN)
   if (!is.null(note) && nchar(trimws(note)) > 0) {
     doc <- .apa_note_par(doc, note)
   }
-  doc <- .apa_spacer(doc)
+  if (wide) doc <- officer::body_end_block_section(doc, .apa_section("landscape")) else doc <- .apa_spacer(doc)
   doc
 }
 
@@ -546,6 +643,126 @@ APA_CONTENT_WIDTH_IN <- APA_PAGE_WIDTH_IN - 2 * APA_MARGIN_IN  # usable width fo
   gsub("_", " ", desc %||% "Figure")
 }
 
+# ── Reference list ──────────────────────────────────────────────────────────────
+# Each work cited in the report, formatted in APA 7 from its Crossref record
+# (inst/extdata/references.json, written by dev/check_references.R), never typed from memory.
+
+.apa_reference_records <- local({
+  cache <- NULL
+  function() {
+    if (is.null(cache)) {
+      path <- tryCatch(app_sys("extdata/references.json"), error = function(e) "")
+      cache <<- if (nzchar(path) && file.exists(path)) jsonlite::fromJSON(path, simplifyVector = FALSE) else list()
+    }
+    cache
+  }
+})
+
+# Sentence case for titles stored in title case: lower-case every word except the first, the first
+# after a colon or question mark, acronyms, names with inner capitals and the listed proper nouns.
+.APA_TITLE_PROPER <- c("Bayesian", "Gaussian", "Ising", "Markov", "Monte", "Carlo", "Pearson", "R", "PTSD", "DSM",
+                       "Wald", "Fisher", "Erdos", "Renyi", "Spanish", "English", "COVID-19", "Walktrap", "Louvain")
+.APA_TITLE_LOWER <- c("qgraph", "bootnet", "networktools", "mgm", "psychonetrics", "EGAnet", "lavaan", "bnlearn", "glasso")
+.apa_sentence_case <- function(title) {
+  words <- strsplit(title, " ", fixed = TRUE)[[1]]
+  keep <- function(core) core %in% .APA_TITLE_PROPER || core %in% .APA_TITLE_LOWER ||
+    grepl("[[:upper:]]", substring(core, 2)) || grepl("[0-9]", core) || grepl("^[B-HJ-Z][^a-z]*$", core)
+  one <- function(part, first) {
+    core <- gsub("^[^[:alnum:]]+|[^[:alnum:]'\u2019]+$", "", part)
+    if (nzchar(core) && core %in% .APA_TITLE_LOWER) return(part)
+    if (first) return(paste0(toupper(substr(part, 1, 1)), substring(part, 2)))
+    if (nzchar(core) && keep(core)) part else tolower(part)
+  }
+  cap_next <- TRUE; out <- character(length(words))
+  for (i in seq_along(words)) {
+    parts <- strsplit(words[i], "-", fixed = TRUE)[[1]]
+    out[i] <- paste(vapply(seq_along(parts), function(j) one(parts[j], cap_next && j == 1), ""), collapse = "-")
+    cap_next <- grepl("[:?.!\u2014]$", words[i])
+  }
+  paste(out, collapse = " ")
+}
+.apa_author_list <- function(authors) {
+  one <- function(a) {
+    given <- trimws(gsub("\\([^)]*\\)", "", a$given %||% ""))
+    if (!nzchar(given)) return(a$family)
+    initials <- paste0(substr(strsplit(gsub("-", " ", given), "\\s+")[[1]], 1, 1), ".", collapse = " ")
+    paste0(a$family, ", ", initials)
+  }
+  n <- vapply(authors, one, "")
+  if (length(n) == 1) return(n)
+  if (length(n) > 20) n <- c(n[1:19], "\u2026", utils::tail(n, 1))
+  paste0(paste(utils::head(n, -1), collapse = ", "), ", & ", utils::tail(n, 1))
+}
+# One reference as officer runs: journal name and volume in italics (articles), title in italics
+# (books and other stand-alone works).
+.apa_reference_runs <- function(r) {
+  plain <- .apa_fp_text(); ital <- .apa_fp_text(italic = TRUE)
+  title <- .apa_sentence_case(sub("\\.$", "", gsub(" :", ":", gsub("\\s+", " ", r$title))))
+  head <- sprintf("%s (%s). ", .apa_author_list(r$authors), r$year)
+  doi <- paste0(" https://doi.org/", r$doi)
+  if (nzchar(r$journal %||% "") && !identical(r$type, "book-chapter")) {
+    issue <- if (nzchar(r$issue %||% "")) paste0("(", r$issue, ")") else ""
+    pages <- if (nzchar(r$pages %||% "")) paste0(", ", gsub("-", "\u2013", r$pages)) else ""
+    list(officer::ftext(paste0(head, title, ". "), plain), officer::ftext(r$journal, ital),
+         if (nzchar(r$volume %||% "")) officer::ftext(", ", plain), if (nzchar(r$volume %||% "")) officer::ftext(r$volume, ital),
+         officer::ftext(paste0(if (nzchar(r$volume %||% "")) issue else "", pages, ".", doi), plain)) |> Filter(f = Negate(is.null))
+  } else if (identical(r$type, "book-chapter")) {
+    list(officer::ftext(paste0(head, title, ". In "), plain), officer::ftext(r$journal, ital),
+         officer::ftext(paste0(if (nzchar(r$pages %||% "")) paste0(" (pp. ", gsub("-", "\u2013", r$pages), ")") else "", ". ",
+                               r$publisher %||% "", ".", doi), plain))
+  } else {
+    list(officer::ftext(head, plain), officer::ftext(title, ital), officer::ftext(paste0(". ", r$publisher %||% "", ".", doi), plain))
+  }
+}
+# The works cited in `text` (all of the report's text), found by their in-text form:
+# "Surname, 2018", "Surname & Other, 2018" or "Surname et al., 2018" (also with the year in brackets).
+.apa_cited_keys <- function(text) {
+  text <- paste(text, collapse = " ")
+  recs <- .apa_reference_records()
+  Filter(function(key) {
+    r <- recs[[key]]; a <- r$authors
+    if (!length(a)) return(FALSE)
+    # The year as the app cites it (the label in REFS), which can differ from Crossref's by a year.
+    year <- sub(".*\\(([0-9]{4})\\).*", "\\1", REFS[[key]][1] %||% "")
+    if (!grepl("^[0-9]{4}$", year)) year <- as.character(r$year)
+    first <- a[[1]]$family
+    names <- if (length(a) == 1) first else if (length(a) == 2) c(paste(first, "&", a[[2]]$family), paste(first, "and", a[[2]]$family)) else paste(first, "et al.")
+    any(vapply(names, function(nm) grepl(paste0(nm, ", ", year), text, fixed = TRUE) || grepl(paste0(nm, " (", year, ")"), text, fixed = TRUE), NA))
+  }, names(recs))
+}
+# When one in-text label fits several works ("Epskamp et al., 2018": bootnet and the GGM paper),
+# the work the report means by it.
+.APA_PREFERRED_REFS <- c("epskamp_bootnet", "epskamp_qgraph", "burger_reporting_standards", "jones_bridge", "haslbeck_predictability")
+.apa_add_references <- function(doc, text) {
+  keys <- unique(.apa_cited_keys(text))
+  recs_all <- .apa_reference_records()
+  label <- vapply(keys, function(k) { a <- recs_all[[k]]$authors
+    paste(a[[1]]$family, if (length(a) == 2) a[[2]]$family else if (length(a) > 2) "et al." else "",
+          sub(".*\\(([0-9]{4})\\).*", "\\1", REFS[[k]][1])) }, "")
+  keys <- unlist(lapply(split(keys, label), function(ks) if (length(ks) > 1 && any(ks %in% .APA_PREFERRED_REFS)) intersect(ks, .APA_PREFERRED_REFS) else ks), use.names = FALSE)
+  recs <- .apa_reference_records()[keys]
+  # One record per DOI (two REFS keys can point at the same work).
+  recs <- recs[!duplicated(vapply(recs, `[[`, "", "doi"))]
+  r_core <- grepl("R Core Team", paste(text, collapse = " "), fixed = TRUE)
+  if (!length(recs) && !r_core) return(doc)
+  entries <- lapply(recs, .apa_reference_runs)
+  sort_key <- vapply(recs, function(r) tolower(paste(.apa_author_list(r$authors), r$year)), "")
+  if (r_core) {
+    entries <- c(entries, list(list(officer::ftext(sprintf("R Core Team. (%s). ", R.version$year), .apa_fp_text()),
+      officer::ftext("R: A language and environment for statistical computing", .apa_fp_text(italic = TRUE)),
+      officer::ftext(sprintf(" (Version %s.%s) [Computer software]. R Foundation for Statistical Computing. https://www.R-project.org/",
+                             R.version$major, R.version$minor), .apa_fp_text()))))
+    sort_key <- c(sort_key, "r core team")
+  }
+  doc <- officer::body_add_break(doc)
+  doc <- .apa_heading(doc, "References")
+  for (e in entries[order(sort_key)]) {
+    doc <- officer::body_add_fpar(doc, do.call(officer::fpar, c(e,
+      list(fp_p = officer::fp_par(line_spacing = 2, hanging = 36, padding.left = 36)))))
+  }
+  doc
+}
+
 # ── Main entry point ────────────────────────────────────────────────────────────
 
 #' Build a complete APA-7-ready Word (.docx) report from the current session
@@ -570,32 +787,30 @@ build_apa_report_docx <- function(rv) {
         top = APA_MARGIN_IN, bottom = APA_MARGIN_IN,
         left = APA_MARGIN_IN, right = APA_MARGIN_IN,
         header = 0.5, footer = 0.5, gutter = 0
-      )
+      ),
+      header_default = .apa_page_number_header()
     ))
   }, error = function(e) doc)
 
   # ── Title block (centred, per APA 7 title-page convention) ────────────────
+  # The paper's title: bold, centred, the same size as the text (APA 7, Section 2.27). The
+  # bracketed draft note is meant to be deleted.
   doc <- officer::body_add_fpar(
     doc,
-    officer::fpar(officer::ftext("Network Analysis Report", .apa_fp_text(bold = TRUE, size = 16)),
-                  fp_p = officer::fp_par(text.align = "center"))
+    officer::fpar(officer::ftext("Method and Results", .apa_fp_text(bold = TRUE)),
+                  fp_p = officer::fp_par(text.align = "center", line_spacing = 2))
   )
-  doc <- officer::body_add_fpar(
-    doc,
-    officer::fpar(officer::ftext(
-      paste0("Generated by Cleome on ", format(Sys.Date(), "%B %d, %Y")),
-      .apa_fp_text(italic = TRUE, size = APA_FONT_SIZE)
-    ), fp_p = officer::fp_par(text.align = "center"))
-  )
-  doc <- .apa_spacer(doc)
+  doc <- officer::body_add_fpar(doc, officer::fpar(officer::ftext(paste0(
+    "[Draft written by Cleome on ", format(Sys.Date(), "%B %d, %Y"), " from the analyses that were run. ",
+    "Check every number and sentence against your results, put the text in your own words, and delete this paragraph.]"),
+    .apa_fp_text(italic = TRUE)), fp_p = officer::fp_par(line_spacing = 2, first_line = 36)))
 
   # ── Method ───────────────────────────────────────────────────────────────
   doc <- .apa_heading(doc, "Method")
   methods_paras <- build_apa_methods_paragraphs(rv)
   for (para in methods_paras) {
-    doc <- .apa_par(doc, para)
+    doc <- .apa_par(doc, .apa_clean_method_text(para))
   }
-  doc <- .apa_spacer(doc)
 
   # ── Results — split into 3 importance-ranked sections (R/helpers/
   # result_importance.R), rather than one flat Tables-then-Figures dump.
@@ -640,7 +855,10 @@ build_apa_report_docx <- function(rv) {
   if (!is.null(cen_df)) {
     num_cols <- vapply(cen_df, is.numeric, logical(1))
     cen_df_fmt <- cen_df
-    cen_df_fmt[num_cols] <- lapply(cen_df[num_cols], function(v) vapply(v, apa_num, character(1), digits = 3))
+    # Counts (betweenness) as whole numbers, other indices to three decimals.
+    cen_df_fmt[num_cols] <- lapply(cen_df[num_cols], function(v)
+      if (all(is.na(v) | abs(v - round(v)) < 1e-9)) vapply(v, function(x) if (is.na(x)) "" else format(round(x)), character(1))
+      else vapply(v, apa_num, character(1), digits = 3))
   }
 
   # key -> list(title=, df=, note=) — one entry per possible table, in the
@@ -654,22 +872,19 @@ build_apa_report_docx <- function(rv) {
         pcor  = "partial correlations",
         cor   = "zero-order correlations",
         "partial correlations / regularised weights"),
-      ") from the estimated ",
-      "network, shown without a leading zero as they are bounded to |1| (APA numerals convention). ",
-      "Only the lower triangle is shown, following convention for symmetric matrices; the diagonal ",
-      "and upper triangle are left blank.")),
+      ") from the estimated network. The matrix is symmetric, so only the lower triangle is shown.")),
     centrality = list(title = "Centrality Indices for the Estimated Network", df = cen_df_fmt, note =
-      "Higher values indicate greater centrality. See Method for the scaling (raw vs. z-standardised) applied to each measure."),
+      "Higher values indicate greater centrality. Betweenness is the number of shortest paths that pass through a node."),
     edge_accuracy = list(title = "Bootstrapped Edge-Weight Accuracy Summary", df = boot_df, note =
-      "A mean 95% CI width below approximately .30 is generally considered to indicate acceptable edge-weight precision (Epskamp et al., 2018)."),
+      "CI = confidence interval. Nonparametric bootstrap (Epskamp et al., 2018)."),
     stability = list(title = "Centrality Stability (CS-Coefficients)", df = cs_df, note =
-      "CS-coefficient indicates the proportion of the sample that can be dropped while centrality rankings remain stable (correlation >= .70). Values below .25 are considered unacceptable stability (Epskamp et al., 2018)."),
+      "The CS-coefficient is the largest proportion of cases that can be dropped while the centrality estimates still correlate at least .70 with those of the full sample (95% probability). It should be at least .25 and preferably above .50 (Epskamp et al., 2018)."),
     communities = list(title = "Community Membership", df = comm_df, note =
-      "See Method for the community-detection algorithm (or a priori assignment) used to derive these groupings."),
+      NULL),
     bridge = list(title = "Bridge Centrality Indices", df = bridge_df, note =
-      "Bridge indices quantify each node's connectivity to communities other than its own (Jones et al., 2019). See Method for scaling and community definitions used."),
+      "Bridge indices describe each node's connections to communities other than its own (Jones et al., 2021)."),
     predictability = list(title = "Node Predictability (R²)", df = pred_df, note =
-      "R² is the proportion of each node's variance explained by its neighbours in the network, shown without a leading zero as it is bounded to [0, 1]. Values > .30 indicate a well-connected network; values < .10 suggest sparse connections or measurement issues (Haslbeck & Fried, 2017)."),
+      "R² is the proportion of each node's variance explained by its neighbours in the network (Haslbeck & Fried, 2017)."),
     dag = list(title = "Directed Acyclic Graph — Arc List", df = dag_df, note = paste0(
       "\"Type\" distinguishes fully directed arcs from PC-algorithm edges whose direction could not be ",
       "determined (\"Undirected (ambiguous)\"). BIC = the model-fit contribution of removing that arc ",
@@ -706,149 +921,98 @@ build_apa_report_docx <- function(rv) {
       if (isTRUE(ok)) fig_by_key[[spec$key]] <- list(spec = spec, png_path = png_path)
     }
 
+    importance_overrides <- rv$importance_tier_overrides %||% list()
+    all_keys <- union(names(table_defs), names(fig_by_key))
+    # as.integer(): RESULT_IMPORTANCE_BURGER2023's tiers are doubles (see result_importance.R).
+    tiers <- setNames(vapply(all_keys, function(k) as.integer(result_importance_for(k, importance_overrides)$tier %||% 3L), integer(1)), all_keys)
+    stat_of <- function(key) {
+      fn <- result_importance_for(key, importance_overrides)$main_text_stat
+      if (is.null(fn)) NULL else tryCatch(fn(rv), error = function(e) NULL)
+    }
+
+    # Where each result goes. Main text: the essential results (Burger et al., 2023) — a summary
+    # sentence where one exists, otherwise the table or figure itself. Supplemental material: the
+    # full tables and figures behind those sentences, and everything else.
+    tier1_order <- c("network", "centrality", "weight_matrix", "edge_accuracy", "stability", "predictability")
+    supp_order  <- c("weight_matrix", "edge_accuracy", "stability", "predictability", "communities", "bridge",
+                     "edge_difference", "dag_bic", "dag_direction", "dag")
+    main_keys <- intersect(tier1_order, all_keys[tiers == 1])
+    stats <- setNames(lapply(main_keys, stat_of), main_keys)
+    has_main_stat <- vapply(main_keys, function(k) !is.null(stats[[k]]), logical(1))
+    supp_keys <- intersect(supp_order, c(all_keys[tiers >= 2], main_keys[has_main_stat]))
+
+    # APA 7: tables and figures are numbered in the order they are first mentioned; supplemental
+    # ones are numbered separately (Table S1, Figure S1).
+    tnum <- list(); fnum <- list(); n_t <- 0L; n_f <- 0L; s_t <- 0L; s_f <- 0L
+    for (k in main_keys[!has_main_stat]) {
+      if (!is.null(table_defs[[k]])) { n_t <- n_t + 1L; tnum[[k]] <- as.character(n_t) }
+      if (!is.null(fig_by_key[[k]])) { n_f <- n_f + 1L; fnum[[k]] <- as.character(n_f) }
+    }
+    for (k in supp_keys) {
+      if (!is.null(table_defs[[k]]) && is.null(tnum[[k]])) { s_t <- s_t + 1L; tnum[[k]] <- paste0("S", s_t) }
+      if (!is.null(fig_by_key[[k]]) && is.null(fnum[[k]])) { s_f <- s_f + 1L; fnum[[k]] <- paste0("S", s_f) }
+    }
+    callout <- function(k) c(if (!is.null(tnum[[k]])) paste("Table", tnum[[k]]), if (!is.null(fnum[[k]])) paste("Figure", fnum[[k]]))
+    # "Centrality Indices for the Estimated Network" -> "centrality indices for the estimated network"
+    lower_title <- function(x) paste(vapply(strsplit(x, " ", fixed = TRUE)[[1]], function(w)
+      paste(vapply(strsplit(w, "-", fixed = TRUE)[[1]], function(part) if (grepl("^\\(?[A-Z][a-z]+\\)?$", part)) tolower(part) else part, ""), collapse = "-"), ""),
+      collapse = " ")
+    describe <- function(k) {
+      co <- callout(k)
+      if (!length(co)) return(NULL)
+      what <- table_defs[[k]]$title %||% .apa_desc_to_title(fig_by_key[[k]]$spec$desc)
+      sprintf("%s %s the %s.", paste(co, collapse = " and "), if (length(co) > 1) "show" else "shows", lower_title(what))
+    }
+    with_callout <- function(sentence, k) {
+      co <- callout(k)
+      if (!length(co)) return(sentence)
+      # "(Epskamp et al., 2018; see Table S3)" rather than two brackets in a row.
+      if (grepl("\\)\\.$", sentence)) sub("\\)\\.$", sprintf("; see %s).", paste(co, collapse = " and ")), sentence)
+      else sub("\\.$", sprintf(" (see %s).", paste(co, collapse = " and ")), sentence)
+    }
+
     render_table <- function(key) {
       td <- table_defs[[key]]
-      if (is.null(td)) return(invisible(NULL))
-      n <- table_number_for_key(rv, key)
-      doc <<- .apa_add_table_block(doc, if (is.na(n)) "—" else n, td$title, td$df, note = td$note)
+      if (is.null(td) || is.null(tnum[[key]])) return(invisible(NULL))
+      doc <<- .apa_add_table_block(doc, tnum[[key]], td$title, td$df, note = td$note)
     }
     render_figure <- function(key) {
       fk <- fig_by_key[[key]]
-      if (is.null(fk)) return(invisible(NULL))
-      n <- fig_number_for_key(rv, key)
+      if (is.null(fk) || is.null(fnum[[key]])) return(invisible(NULL))
+      # Captions written for the app ("as currently configured in Centrality") read as manuscript notes.
+      note <- gsub(",? as currently configured in [A-Z][A-Za-z]*( [A-Z][A-Za-z]*)*", "", fk$spec$caption %||% "")
       doc <<- .apa_add_figure_block(
-        doc, if (is.na(n)) "—" else n, .apa_desc_to_title(fk$spec$desc), fk$png_path,
-        note = fk$spec$caption,
-        src_width = fk$spec$width %||% 7, src_height = fk$spec$height %||% 6
+        doc, fnum[[key]], .apa_desc_to_title(fk$spec$desc), fk$png_path,
+        note = note, src_width = fk$spec$width %||% 7, src_height = fk$spec$height %||% 6
       )
     }
 
-    # Shared by the Tier-1 and Tier-3 loops below: inserts the item's
-    # main-text narrative sentence if result_importance_for(key)$main_text_stat
-    # is non-NULL and returns a non-NULL string. Previously only the Tier-1
-    # loop checked main_text_stat at all — Tier-3 (including every DAG
-    # result) always fell straight to table/figure, so DAG results never
-    # got generated prose even after main_text_stat functions were added
-    # for them.
-    #
-    # `always_render_detail` controls what happens to the table/figure once
-    # a narrative sentence WAS written:
-    #   - FALSE (Tier-1's behaviour, unchanged from before this helper was
-    #     extracted): table/figure render ONLY if no sentence was written.
-    #     Safe there because Section 2 (Supplementary Materials) separately
-    #     re-renders the full table/figure for every Tier-1 item that has a
-    #     main_text_stat (see `supp_keys <- ... | (tiers == 1 & has_stat)`
-    #     below) — the detail isn't lost, just relocated out of Main Text.
-    #   - TRUE (Tier-3's behaviour): table/figure ALWAYS render in addition
-    #     to the sentence. Tier-3 ("Other Results") has no equivalent
-    #     second section to relocate detail into, so for a DAG result,
-    #     always rendering the actual DAG figure/arc-list table alongside
-    #     the new narrative sentence is what stops the figure from
-    #     silently disappearing from the report the moment a sentence can
-    #     be generated — confirmed by an end-to-end docx-generation test
-    #     that caught this exact regression before always_render_detail
-    #     was added.
-    render_main_text_or_fallback <- function(key, overrides, always_render_detail = FALSE) {
-      stat_fn <- result_importance_for(key, overrides)$main_text_stat
-      wrote_stat <- FALSE
-      if (!is.null(stat_fn)) {
-        stat_txt <- tryCatch(stat_fn(rv), error = function(e) NULL)
-        if (!is.null(stat_txt)) { doc <<- .apa_par(doc, stat_txt); wrote_stat <- TRUE }
+    for (k in main_keys) {
+      if (!is.null(stats[[k]])) {
+        doc <- .apa_par(doc, with_callout(stats[[k]], k))
+      } else {
+        intro <- describe(k)
+        if (!is.null(intro)) doc <- .apa_par(doc, intro)
+        render_table(k); render_figure(k)
       }
-      if (!wrote_stat || always_render_detail) {
-        render_table(key)
-        render_figure(key)
-      }
-      invisible(wrote_stat)
     }
 
-    # rv$importance_tier_overrides (set from Step 11's "Customise importance
-    # tiers" UI) lets a user reclassify any key against a different
-    # sub-discipline/journal convention than the Burger et al. (2023) default
-    # baked into RESULT_IMPORTANCE_BURGER2023 — see result_importance_for().
-    importance_overrides <- rv$importance_tier_overrides %||% list()
-    all_keys <- union(names(table_defs), names(fig_by_key))
-    # as.integer() below: result_importance_for()$tier values (and the 3L
-    # fallback) are correct in VALUE but RESULT_IMPORTANCE_BURGER2023's own
-    # `tier = 1`/`2`/`3` entries in result_importance.R are bare numeric
-    # literals (type double, not integer, since R only treats a literal as
-    # integer when suffixed `1L`) — vapply(FUN.VALUE = integer(1)) enforces
-    # strict typing and errored on that double with "values must be type
-    # 'integer', but FUN(X[[1]]) result is type 'double'" on every export.
-    tiers    <- setNames(vapply(all_keys, function(k) as.integer(result_importance_for(k, importance_overrides)$tier %||% 3L), integer(1)), all_keys)
-    has_stat <- setNames(vapply(all_keys, function(k) !is.null(result_importance_for(k, importance_overrides)$main_text_stat), logical(1)), all_keys)
-
-    # ── Section 1 — Main Text (essential results) ───────────────────────
-    tier1_keys <- all_keys[tiers == 1]
-    if (length(tier1_keys) > 0) {
-      doc <- .apa_heading2(doc, "Main Text — Essential Results")
-      doc <- .apa_par(doc, paste(
-        "The following results are the minimum a manuscript reporting this network analysis should",
-        "include in its main body, per Burger et al. (2023)'s reporting-standards checklist and standard",
-        "practice in the psychological network literature. Full supporting tables/figures for the summary",
-        "statistics below are provided in the Supplementary Materials section."
-      ))
-      tier1_order <- c("network", "centrality", "weight_matrix", "edge_accuracy", "stability", "predictability")
-      for (key in tier1_order) {
-        if (!(key %in% tier1_keys)) next
-        render_main_text_or_fallback(key, importance_overrides)
-      }
-      doc <- .apa_spacer(doc)
-    }
-
-    # ── Section 2 — Supplementary Materials ─────────────────────────────
-    # Tier 2 items, PLUS the full table/figure "detail" behind every Tier 1
-    # summary statistic printed above (weight matrix, edge-accuracy ladder,
-    # stability plot, predictability table) — these are standard
-    # supplementary material in this literature, not omitted, just not in
-    # the main body.
-    supp_keys <- all_keys[tiers == 2 | (tiers == 1 & has_stat)]
     if (length(supp_keys) > 0) {
-      doc <- .apa_heading2(doc, "Supplementary Materials")
-      doc <- .apa_par(doc, paste(
-        "Full supporting tables and figures for the main-text summary statistics above, plus results that",
-        "are standard supplementary material for this type of analysis but not typically part of the main",
-        "manuscript body."
-      ))
-      for (key in c("weight_matrix", "edge_accuracy", "stability", "predictability", "communities", "bridge")) {
-        if (!(key %in% supp_keys)) next
-        render_table(key)
-        render_figure(key)
+      doc <- officer::body_add_break(doc)
+      doc <- .apa_heading(doc, "Supplemental Material")
+      for (k in supp_keys) {
+        st <- if (tiers[[k]] >= 2) stat_of(k) else NULL
+        intro <- if (!is.null(st)) with_callout(st, k) else describe(k)
+        if (!is.null(intro)) doc <- .apa_par(doc, intro)
+        render_table(k); render_figure(k)
       }
-      doc <- .apa_spacer(doc)
-    }
-
-    # ── Section 3 — Other Results (most to least important) ─────────────
-    other_keys <- all_keys[tiers == 3]
-    if (length(other_keys) > 0) {
-      doc <- .apa_heading2(doc, "Other Results")
-      doc <- .apa_par(doc, paste(
-        "Additional results with no standard main-text/supplementary placement in the reporting-standards",
-        "literature for a single symptom-network analysis, ordered from most to least commonly reported",
-        "in practice. Include in the manuscript only if directly relevant to your specific research",
-        "question; each item below notes why it's placed here."
-      ))
-      for (key in c("edge_difference", "dag_bic", "dag_direction", "dag")) {
-        if (!(key %in% other_keys)) next
-        precedent_note <- result_importance_for(key, importance_overrides)$no_precedent_note
-        if (!is.null(precedent_note)) doc <- .apa_note_par(doc, precedent_note)
-        render_main_text_or_fallback(key, importance_overrides, always_render_detail = TRUE)
-      }
-      doc <- .apa_spacer(doc)
     }
 
     if (any_figure) unlink(tmp_dir, recursive = TRUE)
   }
 
-  # ── Closing note ─────────────────────────────────────────────────────────
-  doc <- .apa_spacer(doc)
-  doc <- .apa_note_par(
-    doc,
-    paste0(
-      "Report generated automatically by Cleome on ", format(Sys.Date(), "%B %d, %Y"), ". ",
-      "All results should be reviewed and interpreted by the researcher before publication."
-    )
-  )
+  # ── References: every work cited above, from its Crossref record ─────────
+  doc <- .apa_add_references(doc, tryCatch(officer::docx_summary(doc)$text, error = function(e) character(0)))
 
   doc
 }

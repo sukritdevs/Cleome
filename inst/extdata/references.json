@@ -1,0 +1,2516 @@
+{
+  "epskamp_tutorial": {
+    "doi": "10.1037/met0000167",
+    "year": 2018,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Epskamp",
+        "given": "Sacha"
+      },
+      {
+        "family": "Fried",
+        "given": "Eiko I."
+      }
+    ],
+    "title": "A tutorial on regularized partial correlation networks.",
+    "journal": "Psychological Methods",
+    "volume": "23",
+    "issue": "4",
+    "pages": "617-634",
+    "publisher": "American Psychological Association (APA)"
+  },
+  "epskamp_bootnet": {
+    "doi": "10.3758/s13428-017-0862-1",
+    "year": 2018,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Epskamp",
+        "given": "Sacha"
+      },
+      {
+        "family": "Borsboom",
+        "given": "Denny"
+      },
+      {
+        "family": "Fried",
+        "given": "Eiko I."
+      }
+    ],
+    "title": "Estimating psychological networks and their accuracy: A tutorial paper",
+    "journal": "Behavior Research Methods",
+    "volume": "50",
+    "issue": "1",
+    "pages": "195-212",
+    "publisher": "Springer Science and Business Media LLC"
+  },
+  "anyan_2026": {
+    "doi": "10.1016/j.metip.2026.100259",
+    "year": 2026,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Anyan",
+        "given": "Frederick"
+      },
+      {
+        "family": "Strand",
+        "given": "Eivind R."
+      },
+      {
+        "family": "Hjemdal",
+        "given": "Odin"
+      },
+      {
+        "family": "Nordahl",
+        "given": "Henrik"
+      }
+    ],
+    "title": "Applying latent variable and network psychometric approaches for construct validation: A case study using the Metacognitions Questionnaire–30",
+    "journal": "Methods in Psychology",
+    "volume": "14",
+    "issue": "",
+    "pages": "100259",
+    "publisher": "Elsevier BV"
+  },
+  "golino_ega": {
+    "doi": "10.1371/journal.pone.0174035",
+    "year": 2017,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Golino",
+        "given": "Hudson F."
+      },
+      {
+        "family": "Epskamp",
+        "given": "Sacha"
+      }
+    ],
+    "title": "Exploratory graph analysis: A new approach for estimating the number of dimensions in psychological research",
+    "journal": "PLOS ONE",
+    "volume": "12",
+    "issue": "6",
+    "pages": "e0174035",
+    "publisher": "Public Library of Science (PLoS)"
+  },
+  "golino_ega_sim": {
+    "doi": "10.1037/met0000255",
+    "year": 2020,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Golino",
+        "given": "Hudson"
+      },
+      {
+        "family": "Shi",
+        "given": "Dingjing"
+      },
+      {
+        "family": "Christensen",
+        "given": "Alexander P."
+      },
+      {
+        "family": "Garrido",
+        "given": "Luis Eduardo"
+      },
+      {
+        "family": "Nieto",
+        "given": "Maria Dolores"
+      },
+      {
+        "family": "Sadana",
+        "given": "Ritu"
+      },
+      {
+        "family": "Thiyagarajan",
+        "given": "Jotheeswaran Amuthavalli"
+      },
+      {
+        "family": "Martinez-Molina",
+        "given": "Agustin"
+      }
+    ],
+    "title": "Investigating the performance of exploratory graph analysis and traditional techniques to identify the number of latent factors: A simulation and tutorial.",
+    "journal": "Psychological Methods",
+    "volume": "25",
+    "issue": "3",
+    "pages": "292-320",
+    "publisher": "American Psychological Association (APA)"
+  },
+  "christensen_bootega": {
+    "doi": "10.3390/psych3030032",
+    "year": 2021,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Christensen",
+        "given": "Alexander P."
+      },
+      {
+        "family": "Golino",
+        "given": "Hudson"
+      }
+    ],
+    "title": "Estimating the Stability of Psychological Dimensions via Bootstrap Exploratory Graph Analysis: A Monte Carlo Simulation and Tutorial",
+    "journal": "Psych",
+    "volume": "3",
+    "issue": "3",
+    "pages": "479-500",
+    "publisher": "MDPI AG"
+  },
+  "christensen_loadings": {
+    "doi": "10.3758/s13428-020-01500-6",
+    "year": 2021,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Christensen",
+        "given": "Alexander P."
+      },
+      {
+        "family": "Golino",
+        "given": "Hudson"
+      }
+    ],
+    "title": "On the equivalency of factor and network loadings",
+    "journal": "Behavior Research Methods",
+    "volume": "53",
+    "issue": "4",
+    "pages": "1563-1580",
+    "publisher": "Springer Science and Business Media LLC"
+  },
+  "christensen_validation": {
+    "doi": "10.1002/per.2265",
+    "year": 2020,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Christensen",
+        "given": "Alexander P."
+      },
+      {
+        "family": "Golino",
+        "given": "Hudson"
+      },
+      {
+        "family": "Silvia",
+        "given": "Paul J."
+      }
+    ],
+    "title": "A Psychometric Network Perspective on the Validity and Validation of Personality Trait Questionnaires",
+    "journal": "European Journal of Personality",
+    "volume": "34",
+    "issue": "6",
+    "pages": "1095-1108",
+    "publisher": "SAGE Publications"
+  },
+  "wu_estabrook": {
+    "doi": "10.1007/s11336-016-9506-0",
+    "year": 2016,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Wu",
+        "given": "Hao"
+      },
+      {
+        "family": "Estabrook",
+        "given": "Ryne"
+      }
+    ],
+    "title": "Identification of Confirmatory Factor Analysis Models of Different Levels of Invariance for Ordered Categorical Outcomes",
+    "journal": "Psychometrika",
+    "volume": "81",
+    "issue": "4",
+    "pages": "1014-1045",
+    "publisher": "Cambridge University Press (CUP)"
+  },
+  "chen_2007": {
+    "doi": "10.1080/10705510701301834",
+    "year": 2007,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Chen",
+        "given": "Fang Fang"
+      }
+    ],
+    "title": "Sensitivity of Goodness of Fit Indexes to Lack of Measurement Invariance",
+    "journal": "Structural Equation Modeling: A Multidisciplinary Journal",
+    "volume": "14",
+    "issue": "3",
+    "pages": "464-504",
+    "publisher": "Informa UK Limited"
+  },
+  "epskamp_qgraph": {
+    "doi": "10.18637/jss.v048.i04",
+    "year": 2012,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Epskamp",
+        "given": "Sacha"
+      },
+      {
+        "family": "Cramer",
+        "given": "Angélique O. J."
+      },
+      {
+        "family": "Waldorp",
+        "given": "Lourens J."
+      },
+      {
+        "family": "Schmittmann",
+        "given": "Verena D."
+      },
+      {
+        "family": "Borsboom",
+        "given": "Denny"
+      }
+    ],
+    "title": "qgraph\n                    : Network Visualizations of Relationships in Psychometric Data",
+    "journal": "Journal of Statistical Software",
+    "volume": "48",
+    "issue": "4",
+    "pages": "",
+    "publisher": "Foundation for Open Access Statistic"
+  },
+  "friedman_glasso": {
+    "doi": "10.1093/biostatistics/kxm045",
+    "year": 2008,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Friedman",
+        "given": "Jerome"
+      },
+      {
+        "family": "Hastie",
+        "given": "Trevor"
+      },
+      {
+        "family": "Tibshirani",
+        "given": "Robert"
+      }
+    ],
+    "title": "Sparse inverse covariance estimation with the graphical lasso",
+    "journal": "Biostatistics",
+    "volume": "9",
+    "issue": "3",
+    "pages": "432-441",
+    "publisher": "Oxford University Press (OUP)"
+  },
+  "williams_limits": {
+    "doi": "10.1080/00273171.2019.1575716",
+    "year": 2019,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Williams",
+        "given": "Donald R."
+      },
+      {
+        "family": "Rhemtulla",
+        "given": "Mijke"
+      },
+      {
+        "family": "Wysocki",
+        "given": "Anna C."
+      },
+      {
+        "family": "Rast",
+        "given": "Philippe"
+      }
+    ],
+    "title": "On Nonregularized Estimation of Psychological Networks",
+    "journal": "Multivariate Behavioral Research",
+    "volume": "54",
+    "issue": "5",
+    "pages": "719-750",
+    "publisher": "Informa UK Limited"
+  },
+  "williams_rast": {
+    "doi": "10.1111/bmsp.12173",
+    "year": 2020,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Williams",
+        "given": "Donald R."
+      },
+      {
+        "family": "Rast",
+        "given": "Philippe"
+      }
+    ],
+    "title": "Back to the basics: Rethinking partial correlation network methodology",
+    "journal": "British Journal of Mathematical and Statistical Psychology",
+    "volume": "73",
+    "issue": "2",
+    "pages": "187-212",
+    "publisher": "Wiley"
+  },
+  "van_borkulo_ising": {
+    "doi": "10.1038/srep05918",
+    "year": 2014,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "van Borkulo",
+        "given": "Claudia D."
+      },
+      {
+        "family": "Borsboom",
+        "given": "Denny"
+      },
+      {
+        "family": "Epskamp",
+        "given": "Sacha"
+      },
+      {
+        "family": "Blanken",
+        "given": "Tessa F."
+      },
+      {
+        "family": "Boschloo",
+        "given": "Lynn"
+      },
+      {
+        "family": "Schoevers",
+        "given": "Robert A."
+      },
+      {
+        "family": "Waldorp",
+        "given": "Lourens J."
+      }
+    ],
+    "title": "A new method for constructing networks from binary data",
+    "journal": "Scientific Reports",
+    "volume": "4",
+    "issue": "1",
+    "pages": "5918",
+    "publisher": "Springer Science and Business Media LLC"
+  },
+  "haslbeck_mgm": {
+    "doi": "10.18637/jss.v093.i08",
+    "year": 2020,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Haslbeck",
+        "given": "Jonas M. B."
+      },
+      {
+        "family": "Waldorp",
+        "given": "Lourens J."
+      }
+    ],
+    "title": "mgm\n                    : Estimating Time-Varying Mixed Graphical Models in High-Dimensional Data",
+    "journal": "Journal of Statistical Software",
+    "volume": "93",
+    "issue": "8",
+    "pages": "",
+    "publisher": "Foundation for Open Access Statistic"
+  },
+  "williams_bggm": {
+    "doi": "10.31234/osf.io/t2cn7",
+    "year": 2020,
+    "type": "posted-content",
+    "authors": [
+      {
+        "family": "Williams",
+        "given": "Donald Ray"
+      },
+      {
+        "family": "Mulder",
+        "given": "Joris"
+      }
+    ],
+    "title": "BGGM: Bayesian Gaussian Graphical Models in R",
+    "journal": "",
+    "volume": "",
+    "issue": "",
+    "pages": "",
+    "publisher": "Society for the Improvement of Psychological Science"
+  },
+  "opsahl_centrality": {
+    "doi": "10.1016/j.socnet.2010.03.006",
+    "year": 2010,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Opsahl",
+        "given": "Tore"
+      },
+      {
+        "family": "Agneessens",
+        "given": "Filip"
+      },
+      {
+        "family": "Skvoretz",
+        "given": "John"
+      }
+    ],
+    "title": "Node centrality in weighted networks: Generalizing degree and shortest paths",
+    "journal": "Social Networks",
+    "volume": "32",
+    "issue": "3",
+    "pages": "245-251",
+    "publisher": "Elsevier BV"
+  },
+  "robinaugh_ei": {
+    "doi": "10.1037/abn0000181",
+    "year": 2016,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Robinaugh",
+        "given": "Donald J."
+      },
+      {
+        "family": "Millner",
+        "given": "Alexander J."
+      },
+      {
+        "family": "McNally",
+        "given": "Richard J."
+      }
+    ],
+    "title": "Identifying highly influential nodes in the complicated grief network.",
+    "journal": "Journal of Abnormal Psychology",
+    "volume": "125",
+    "issue": "6",
+    "pages": "747-757",
+    "publisher": "American Psychological Association (APA)"
+  },
+  "bringmann_centrality": {
+    "doi": "10.1037/abn0000446",
+    "year": 2019,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Bringmann",
+        "given": "Laura F."
+      },
+      {
+        "family": "Elmer",
+        "given": "Timon"
+      },
+      {
+        "family": "Epskamp",
+        "given": "Sacha"
+      },
+      {
+        "family": "Krause",
+        "given": "Robert W."
+      },
+      {
+        "family": "Schoch",
+        "given": "David"
+      },
+      {
+        "family": "Wichers",
+        "given": "Marieke"
+      },
+      {
+        "family": "Wigman",
+        "given": "Johanna T. W."
+      },
+      {
+        "family": "Snippe",
+        "given": "Evelien"
+      }
+    ],
+    "title": "What do centrality measures measure in psychological networks?",
+    "journal": "Journal of Abnormal Psychology",
+    "volume": "128",
+    "issue": "8",
+    "pages": "892-903",
+    "publisher": "American Psychological Association (APA)"
+  },
+  "borsboom_network": {
+    "doi": "10.1146/annurev-clinpsy-050212-185608",
+    "year": 2013,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Borsboom",
+        "given": "Denny"
+      },
+      {
+        "family": "Cramer",
+        "given": "Angélique O.J."
+      }
+    ],
+    "title": "Network Analysis: An Integrative Approach to the Structure of Psychopathology",
+    "journal": "Annual Review of Clinical Psychology",
+    "volume": "9",
+    "issue": "1",
+    "pages": "91-121",
+    "publisher": "Annual Reviews"
+  },
+  "pons_walktrap": {
+    "doi": "10.1007/11569596_31",
+    "year": 2005,
+    "type": "book-chapter",
+    "authors": [
+      {
+        "family": "Pons",
+        "given": "Pascal"
+      },
+      {
+        "family": "Latapy",
+        "given": "Matthieu"
+      }
+    ],
+    "title": "Computing Communities in Large Networks Using Random Walks",
+    "journal": "Lecture Notes in Computer Science",
+    "volume": "",
+    "issue": "",
+    "pages": "284-293",
+    "publisher": "Springer Berlin Heidelberg"
+  },
+  "blondel_louvain": {
+    "doi": "10.1088/1742-5468/2008/10/p10008",
+    "year": 2008,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Blondel",
+        "given": "Vincent D"
+      },
+      {
+        "family": "Guillaume",
+        "given": "Jean-Loup"
+      },
+      {
+        "family": "Lambiotte",
+        "given": "Renaud"
+      },
+      {
+        "family": "Lefebvre",
+        "given": "Etienne"
+      }
+    ],
+    "title": "Fast unfolding of communities in large networks",
+    "journal": "Journal of Statistical Mechanics: Theory and Experiment",
+    "volume": "2008",
+    "issue": "10",
+    "pages": "P10008",
+    "publisher": "IOP Publishing"
+  },
+  "traag_leiden": {
+    "doi": "10.1038/s41598-019-41695-z",
+    "year": 2019,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Traag",
+        "given": "V. A."
+      },
+      {
+        "family": "Waltman",
+        "given": "L."
+      },
+      {
+        "family": "van Eck",
+        "given": "N. J."
+      }
+    ],
+    "title": "From Louvain to Leiden: guaranteeing well-connected communities",
+    "journal": "Scientific Reports",
+    "volume": "9",
+    "issue": "1",
+    "pages": "5233",
+    "publisher": "Springer Science and Business Media LLC"
+  },
+  "rosvall_infomap": {
+    "doi": "10.1073/pnas.0706851105",
+    "year": 2008,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Rosvall",
+        "given": "Martin"
+      },
+      {
+        "family": "Bergstrom",
+        "given": "Carl T."
+      }
+    ],
+    "title": "Maps of random walks on complex networks reveal community structure",
+    "journal": "Proceedings of the National Academy of Sciences",
+    "volume": "105",
+    "issue": "4",
+    "pages": "1118-1123",
+    "publisher": "National Academy of Sciences"
+  },
+  "christensen_ega_stability": {
+    "doi": "10.3390/psych3030032",
+    "year": 2021,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Christensen",
+        "given": "Alexander P."
+      },
+      {
+        "family": "Golino",
+        "given": "Hudson"
+      }
+    ],
+    "title": "Estimating the Stability of Psychological Dimensions via Bootstrap Exploratory Graph Analysis: A Monte Carlo Simulation and Tutorial",
+    "journal": "Psych",
+    "volume": "3",
+    "issue": "3",
+    "pages": "479-500",
+    "publisher": "MDPI AG"
+  },
+  "christensen_goldbricker": {
+    "doi": "10.1080/00273171.2023.2194606",
+    "year": 2023,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Christensen",
+        "given": "Alexander P."
+      },
+      {
+        "family": "Garrido",
+        "given": "Luis Eduardo"
+      },
+      {
+        "family": "Golino",
+        "given": "Hudson"
+      }
+    ],
+    "title": "Unique Variable Analysis: A Network Psychometrics Method to Detect Local Dependence",
+    "journal": "Multivariate Behavioral Research",
+    "volume": "58",
+    "issue": "6",
+    "pages": "1165-1182",
+    "publisher": "Informa UK Limited"
+  },
+  "jones_bridge": {
+    "doi": "10.1080/00273171.2019.1614898",
+    "year": 2021,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Jones",
+        "given": "Payton J."
+      },
+      {
+        "family": "Ma",
+        "given": "Ruofan"
+      },
+      {
+        "family": "McNally",
+        "given": "Richard J."
+      }
+    ],
+    "title": "Bridge Centrality: A Network Approach to Understanding Comorbidity",
+    "journal": "Multivariate Behavioral Research",
+    "volume": "56",
+    "issue": "2",
+    "pages": "353-367",
+    "publisher": "Informa UK Limited"
+  },
+  "haslbeck_predictability": {
+    "doi": "10.1017/s0033291717001258",
+    "year": 2017,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Haslbeck",
+        "given": "J. M. B."
+      },
+      {
+        "family": "Fried",
+        "given": "E. I."
+      }
+    ],
+    "title": "How predictable are symptoms in psychopathological networks? A reanalysis of 18 published datasets",
+    "journal": "Psychological Medicine",
+    "volume": "47",
+    "issue": "16",
+    "pages": "2767-2776",
+    "publisher": "Cambridge University Press (CUP)"
+  },
+  "efron_bootstrap": {
+    "doi": "10.1201/9780429246593",
+    "year": 1994,
+    "type": "book",
+    "authors": [
+      {
+        "family": "Efron",
+        "given": "Bradley"
+      },
+      {
+        "family": "Tibshirani",
+        "given": "R.J."
+      }
+    ],
+    "title": "An Introduction to the Bootstrap",
+    "journal": "",
+    "volume": "",
+    "issue": "",
+    "pages": "",
+    "publisher": "Chapman and Hall/CRC"
+  },
+  "van_borkulo_nct": {
+    "doi": "10.1037/met0000476",
+    "year": 2023,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "van Borkulo",
+        "given": "Claudia D."
+      },
+      {
+        "family": "van Bork",
+        "given": "Riet"
+      },
+      {
+        "family": "Boschloo",
+        "given": "Lynn"
+      },
+      {
+        "family": "Kossakowski",
+        "given": "Jolanda J."
+      },
+      {
+        "family": "Tio",
+        "given": "Pia"
+      },
+      {
+        "family": "Schoevers",
+        "given": "Robert A."
+      },
+      {
+        "family": "Borsboom",
+        "given": "Denny"
+      },
+      {
+        "family": "Waldorp",
+        "given": "Lourens J."
+      }
+    ],
+    "title": "Comparing network structures on three aspects: A permutation test.",
+    "journal": "Psychological Methods",
+    "volume": "28",
+    "issue": "6",
+    "pages": "1273-1285",
+    "publisher": "American Psychological Association (APA)"
+  },
+  "constantin_powerly": {
+    "doi": "10.31234/osf.io/j5v7u",
+    "year": 2021,
+    "type": "posted-content",
+    "authors": [
+      {
+        "family": "Constantin",
+        "given": "Mihai Alexandru"
+      },
+      {
+        "family": "Schuurman",
+        "given": "Noémi Katalin"
+      },
+      {
+        "family": "Vermunt",
+        "given": "Jeroen"
+      }
+    ],
+    "title": "A General Monte Carlo Method for Sample Size Analysis in the Context of Network Models",
+    "journal": "",
+    "volume": "",
+    "issue": "",
+    "pages": "",
+    "publisher": "Society for the Improvement of Psychological Science"
+  },
+  "mgm_moderated": {
+    "doi": "10.18637/jss.v093.i08",
+    "year": 2020,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Haslbeck",
+        "given": "Jonas M. B."
+      },
+      {
+        "family": "Waldorp",
+        "given": "Lourens J."
+      }
+    ],
+    "title": "mgm\n                    : Estimating Time-Varying Mixed Graphical Models in High-Dimensional Data",
+    "journal": "Journal of Statistical Software",
+    "volume": "93",
+    "issue": "8",
+    "pages": "",
+    "publisher": "Foundation for Open Access Statistic"
+  },
+  "groemping_relaimpo": {
+    "doi": "10.18637/jss.v017.i01",
+    "year": 2006,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Grömping",
+        "given": "Ulrike"
+      }
+    ],
+    "title": "Relative Importance for Linear Regression in\n                    R\n                    : The Package\n                    relaimpo",
+    "journal": "Journal of Statistical Software",
+    "volume": "17",
+    "issue": "1",
+    "pages": "",
+    "publisher": "Foundation for Open Access Statistic"
+  },
+  "forbes_replication": {
+    "doi": "10.1037/abn0000276",
+    "year": 2017,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Forbes",
+        "given": "Miriam K."
+      },
+      {
+        "family": "Wright",
+        "given": "Aidan G. C."
+      },
+      {
+        "family": "Markon",
+        "given": "Kristian E."
+      },
+      {
+        "family": "Krueger",
+        "given": "Robert F."
+      }
+    ],
+    "title": "Evidence that psychopathology symptom networks have limited replicability.",
+    "journal": "Journal of Abnormal Psychology",
+    "volume": "126",
+    "issue": "7",
+    "pages": "969-988",
+    "publisher": "American Psychological Association (APA)"
+  },
+  "fried_cramer": {
+    "doi": "10.1177/1745691617705892",
+    "year": 2017,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Fried",
+        "given": "Eiko I."
+      },
+      {
+        "family": "Cramer",
+        "given": "Angélique O. J."
+      }
+    ],
+    "title": "Moving Forward: Challenges and Directions for Psychopathological Network Theory and Methodology",
+    "journal": "Perspectives on Psychological Science",
+    "volume": "12",
+    "issue": "6",
+    "pages": "999-1020",
+    "publisher": "SAGE Publications"
+  },
+  "borsboom_theory": {
+    "doi": "10.1002/wps.20375",
+    "year": 2017,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Borsboom",
+        "given": "Denny"
+      }
+    ],
+    "title": "A network theory of mental disorders",
+    "journal": "World Psychiatry",
+    "volume": "16",
+    "issue": "1",
+    "pages": "5-13",
+    "publisher": "Wiley"
+  },
+  "borsboom_comorbidity": {
+    "doi": "10.1017/s0140525x09991567",
+    "year": 2010,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Cramer",
+        "given": "Angélique O. J."
+      },
+      {
+        "family": "Waldorp",
+        "given": "Lourens J."
+      },
+      {
+        "family": "van der Maas",
+        "given": "Han L. J."
+      },
+      {
+        "family": "Borsboom",
+        "given": "Denny"
+      }
+    ],
+    "title": "Comorbidity: A network perspective",
+    "journal": "Behavioral and Brain Sciences",
+    "volume": "33",
+    "issue": "2-3",
+    "pages": "137-150",
+    "publisher": "Cambridge University Press (CUP)"
+  },
+  "fried_moving": {
+    "doi": "10.1007/s00127-016-1319-z",
+    "year": 2017,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Fried",
+        "given": "Eiko I."
+      },
+      {
+        "family": "van Borkulo",
+        "given": "Claudia D."
+      },
+      {
+        "family": "Cramer",
+        "given": "Angélique O. J."
+      },
+      {
+        "family": "Boschloo",
+        "given": "Lynn"
+      },
+      {
+        "family": "Schoevers",
+        "given": "Robert A."
+      },
+      {
+        "family": "Borsboom",
+        "given": "Denny"
+      }
+    ],
+    "title": "Mental disorders as networks of problems: a review of recent insights",
+    "journal": "Social Psychiatry and Psychiatric Epidemiology",
+    "volume": "52",
+    "issue": "1",
+    "pages": "1-10",
+    "publisher": "Springer Science and Business Media LLC"
+  },
+  "fisher_idiographic": {
+    "doi": "10.1073/pnas.1711978115",
+    "year": 2018,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Fisher",
+        "given": "Aaron J."
+      },
+      {
+        "family": "Medaglia",
+        "given": "John D."
+      },
+      {
+        "family": "Jeronimus",
+        "given": "Bertus F."
+      }
+    ],
+    "title": "Lack of group-to-individual generalizability is a threat to human subjects research",
+    "journal": "Proceedings of the National Academy of Sciences",
+    "volume": "115",
+    "issue": "27",
+    "pages": "",
+    "publisher": "National Academy of Sciences"
+  },
+  "molenaar_ergodicity": {
+    "doi": "10.1207/s15366359mea0204_1",
+    "year": 2004,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Molenaar",
+        "given": "Peter C. M."
+      }
+    ],
+    "title": "A Manifesto on Psychology as Idiographic Science: Bringing the Person Back Into Scientific Psychology, This Time Forever",
+    "journal": "Measurement: Interdisciplinary Research & Perspective",
+    "volume": "2",
+    "issue": "4",
+    "pages": "201-218",
+    "publisher": "Informa UK Limited"
+  },
+  "van_buuren_mice": {
+    "doi": "10.18637/jss.v045.i03",
+    "year": 2011,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Buuren",
+        "given": "Stef van"
+      },
+      {
+        "family": "Groothuis-Oudshoorn",
+        "given": "Karin"
+      }
+    ],
+    "title": "mice: Multivariate Imputation by Chained Equations inR",
+    "journal": "Journal of Statistical Software",
+    "volume": "45",
+    "issue": "3",
+    "pages": "",
+    "publisher": "Foundation for Open Access Statistic"
+  },
+  "graham_missing": {
+    "doi": "10.1146/annurev.psych.58.110405.085530",
+    "year": 2009,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Graham",
+        "given": "John W."
+      }
+    ],
+    "title": "Missing Data Analysis: Making It Work in the Real World",
+    "journal": "Annual Review of Psychology",
+    "volume": "60",
+    "issue": "1",
+    "pages": "549-576",
+    "publisher": "Annual Reviews"
+  },
+  "little_rubin": {
+    "doi": "10.1002/9781119013563",
+    "year": 2002,
+    "type": "monograph",
+    "authors": [
+      {
+        "family": "Little",
+        "given": "Roderick J. A."
+      },
+      {
+        "family": "Rubin",
+        "given": "Donald B."
+      }
+    ],
+    "title": "Statistical Analysis with Missing Data",
+    "journal": "Wiley Series in Probability and Statistics",
+    "volume": "",
+    "issue": "",
+    "pages": "",
+    "publisher": "Wiley"
+  },
+  "schafer_graham": {
+    "doi": "10.1037/1082-989x.7.2.147",
+    "year": 2002,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Schafer",
+        "given": "Joseph L."
+      },
+      {
+        "family": "Graham",
+        "given": "John W."
+      }
+    ],
+    "title": "Missing data: Our view of the state of the art.",
+    "journal": "Psychological Methods",
+    "volume": "7",
+    "issue": "2",
+    "pages": "147-177",
+    "publisher": "American Psychological Association (APA)"
+  },
+  "sterne_mice": {
+    "doi": "10.1136/bmj.b2393",
+    "year": 2009,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Sterne",
+        "given": "J. A C"
+      },
+      {
+        "family": "White",
+        "given": "I. R"
+      },
+      {
+        "family": "Carlin",
+        "given": "J. B"
+      },
+      {
+        "family": "Spratt",
+        "given": "M."
+      },
+      {
+        "family": "Royston",
+        "given": "P."
+      },
+      {
+        "family": "Kenward",
+        "given": "M. G"
+      },
+      {
+        "family": "Wood",
+        "given": "A. M"
+      },
+      {
+        "family": "Carpenter",
+        "given": "J. R"
+      }
+    ],
+    "title": "Multiple imputation for missing data in epidemiological and clinical research: potential and pitfalls",
+    "journal": "BMJ",
+    "volume": "338",
+    "issue": "jun29 1",
+    "pages": "b2393-b2393",
+    "publisher": "BMJ"
+  },
+  "little_mcar": {
+    "doi": "10.1080/01621459.1988.10478722",
+    "year": 1988,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Little",
+        "given": "Roderick J. A."
+      }
+    ],
+    "title": "A Test of Missing Completely at Random for Multivariate Data with Missing Values",
+    "journal": "Journal of the American Statistical Association",
+    "volume": "83",
+    "issue": "404",
+    "pages": "1198-1202",
+    "publisher": "Informa UK Limited"
+  },
+  "doove_cart": {
+    "doi": "10.1016/j.csda.2013.10.025",
+    "year": 2014,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Doove",
+        "given": "L.L."
+      },
+      {
+        "family": "Van Buuren",
+        "given": "S."
+      },
+      {
+        "family": "Dusseldorp",
+        "given": "E."
+      }
+    ],
+    "title": "Recursive partitioning for missing data imputation in the presence of interaction effects",
+    "journal": "Computational Statistics & Data Analysis",
+    "volume": "72",
+    "issue": "",
+    "pages": "92-104",
+    "publisher": "Elsevier BV"
+  },
+  "hamaker_clpm": {
+    "doi": "10.1037/a0038889",
+    "year": 2015,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Hamaker",
+        "given": "Ellen L."
+      },
+      {
+        "family": "Kuiper",
+        "given": "Rebecca M."
+      },
+      {
+        "family": "Grasman",
+        "given": "Raoul P. P. P."
+      }
+    ],
+    "title": "A critique of the cross-lagged panel model.",
+    "journal": "Psychological Methods",
+    "volume": "20",
+    "issue": "1",
+    "pages": "102-116",
+    "publisher": "American Psychological Association (APA)"
+  },
+  "scutari_bnlearn": {
+    "doi": "10.18637/jss.v035.i03",
+    "year": 2010,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Scutari",
+        "given": "Marco"
+      }
+    ],
+    "title": "Learning Bayesian Networks with the\n                    bnlearn\n                    R\n                    Package",
+    "journal": "Journal of Statistical Software",
+    "volume": "35",
+    "issue": "3",
+    "pages": "",
+    "publisher": "Foundation for Open Access Statistic"
+  },
+  "ryan_causal_network": {
+    "doi": "10.1080/10705511.2022.2056039",
+    "year": 2022,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Ryan",
+        "given": "Oisín"
+      },
+      {
+        "family": "Bringmann",
+        "given": "Laura F."
+      },
+      {
+        "family": "Schuurman",
+        "given": "Noémi K."
+      }
+    ],
+    "title": "The Challenge of Generating Causal Hypotheses Using Network Models",
+    "journal": "Structural Equation Modeling: A Multidisciplinary Journal",
+    "volume": "29",
+    "issue": "6",
+    "pages": "953-970",
+    "publisher": "Informa UK Limited"
+  },
+  "briganti_bayesian_networks_tutorial": {
+    "doi": "10.1037/met0000479",
+    "year": 2023,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Briganti",
+        "given": "Giovanni"
+      },
+      {
+        "family": "Scutari",
+        "given": "Marco"
+      },
+      {
+        "family": "McNally",
+        "given": "Richard J."
+      }
+    ],
+    "title": "A tutorial on bayesian networks for psychopathology researchers.",
+    "journal": "Psychological Methods",
+    "volume": "28",
+    "issue": "4",
+    "pages": "947-961",
+    "publisher": "American Psychological Association (APA)"
+  },
+  "bebbington_dag_psychosis": {
+    "doi": "10.1017/s0033291718000879",
+    "year": 2019,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Kuipers",
+        "given": "J."
+      },
+      {
+        "family": "Moffa",
+        "given": "G."
+      },
+      {
+        "family": "Kuipers",
+        "given": "E."
+      },
+      {
+        "family": "Freeman",
+        "given": "D."
+      },
+      {
+        "family": "Bebbington",
+        "given": "P."
+      }
+    ],
+    "title": "Links between psychotic and neurotic symptoms in the general population: an analysis of longitudinal British National Survey data using Directed Acyclic Graphs",
+    "journal": "Psychological Medicine",
+    "volume": "49",
+    "issue": "3",
+    "pages": "388-395",
+    "publisher": "Cambridge University Press (CUP)"
+  },
+  "scutari_nagarajan_threshold": {
+    "doi": "10.1016/j.artmed.2012.12.006",
+    "year": 2013,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Scutari",
+        "given": "Marco"
+      },
+      {
+        "family": "Nagarajan",
+        "given": "Radhakrishnan"
+      }
+    ],
+    "title": "Identifying significant edges in graphical models of molecular networks",
+    "journal": "Artificial Intelligence in Medicine",
+    "volume": "57",
+    "issue": "3",
+    "pages": "207-217",
+    "publisher": "Elsevier BV"
+  },
+  "ganai_autism_psychosis_dag": {
+    "doi": "10.1038/s41598-025-21992-6",
+    "year": 2025,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Ganai",
+        "given": "Umer Jon"
+      }
+    ],
+    "title": "Autistic traits, psychosis proneness, and empathy in preadolescents: A network analysis",
+    "journal": "Scientific Reports",
+    "volume": "15",
+    "issue": "1",
+    "pages": "37922",
+    "publisher": "Springer Science and Business Media LLC"
+  },
+  "burger_reporting_standards": {
+    "doi": "10.1037/met0000471",
+    "year": 2023,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Burger",
+        "given": "Julian"
+      },
+      {
+        "family": "Isvoranu",
+        "given": "Adela-Maria"
+      },
+      {
+        "family": "Lunansky",
+        "given": "Gabriela"
+      },
+      {
+        "family": "Haslbeck",
+        "given": "Jonas M. B."
+      },
+      {
+        "family": "Epskamp",
+        "given": "Sacha"
+      },
+      {
+        "family": "Hoekstra",
+        "given": "Ria H. A."
+      },
+      {
+        "family": "Fried",
+        "given": "Eiko I."
+      },
+      {
+        "family": "Borsboom",
+        "given": "Denny"
+      },
+      {
+        "family": "Blanken",
+        "given": "Tessa F."
+      }
+    ],
+    "title": "Reporting standards for psychological network analyses in cross-sectional data.",
+    "journal": "Psychological Methods",
+    "volume": "28",
+    "issue": "4",
+    "pages": "806-824",
+    "publisher": "American Psychological Association (APA)"
+  },
+  "cai_depression_anxiety_network": {
+    "doi": "10.1038/s41380-023-02369-5",
+    "year": 2024,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Cai",
+        "given": "Hong"
+      },
+      {
+        "family": "Chen",
+        "given": "Meng-Yi"
+      },
+      {
+        "family": "Li",
+        "given": "Xiao-Hong"
+      },
+      {
+        "family": "Zhang",
+        "given": "Ling"
+      },
+      {
+        "family": "Su",
+        "given": "Zhaohui"
+      },
+      {
+        "family": "Cheung",
+        "given": "Teris"
+      },
+      {
+        "family": "Tang",
+        "given": "Yi-Lang"
+      },
+      {
+        "family": "Malgaroli",
+        "given": "Matteo"
+      },
+      {
+        "family": "Jackson",
+        "given": "Todd"
+      },
+      {
+        "family": "Zhang",
+        "given": "Qinge"
+      },
+      {
+        "family": "Xiang",
+        "given": "Yu-Tao"
+      }
+    ],
+    "title": "A network model of depressive and anxiety symptoms: a statistical evaluation",
+    "journal": "Molecular Psychiatry",
+    "volume": "29",
+    "issue": "3",
+    "pages": "767-781",
+    "publisher": "Springer Science and Business Media LLC"
+  },
+  "briganti_network_overview": {
+    "doi": "10.1002/mpr.2034",
+    "year": 2024,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Briganti",
+        "given": "Giovanni"
+      },
+      {
+        "family": "Scutari",
+        "given": "Marco"
+      },
+      {
+        "family": "Epskamp",
+        "given": "Sacha"
+      },
+      {
+        "family": "Borsboom",
+        "given": "Denny"
+      },
+      {
+        "family": "Hoekstra",
+        "given": "Ria H. A."
+      },
+      {
+        "family": "Golino",
+        "given": "Hudson Fernandes"
+      },
+      {
+        "family": "Christensen",
+        "given": "Alexander P."
+      },
+      {
+        "family": "Morvan",
+        "given": "Yannick"
+      },
+      {
+        "family": "Ebrahimi",
+        "given": "Omid V."
+      },
+      {
+        "family": "Costantini",
+        "given": "Giulio"
+      },
+      {
+        "family": "Heeren",
+        "given": "Alexandre"
+      },
+      {
+        "family": "Ron",
+        "given": "Jill de"
+      },
+      {
+        "family": "Bringmann",
+        "given": "Laura F."
+      },
+      {
+        "family": "Huth",
+        "given": "Karoline"
+      },
+      {
+        "family": "Haslbeck",
+        "given": "Jonas M. B."
+      },
+      {
+        "family": "Isvoranu",
+        "given": "Adela‐Maria"
+      },
+      {
+        "family": "Marsman",
+        "given": "Maarten"
+      },
+      {
+        "family": "Blanken",
+        "given": "Tessa"
+      },
+      {
+        "family": "Gilbert",
+        "given": "Allison"
+      },
+      {
+        "family": "Henry",
+        "given": "Teague Rhine"
+      },
+      {
+        "family": "Fried",
+        "given": "Eiko I."
+      },
+      {
+        "family": "McNally",
+        "given": "Richard J."
+      }
+    ],
+    "title": "Network analysis: An overview for mental health research",
+    "journal": "International Journal of Methods in Psychiatric Research",
+    "volume": "33",
+    "issue": "4",
+    "pages": "e2034",
+    "publisher": "Wiley"
+  },
+  "tao_nurses_network": {
+    "doi": "10.3389/fpsyt.2024.1485726",
+    "year": 2024,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Tao",
+        "given": "Rui"
+      },
+      {
+        "family": "Wang",
+        "given": "Song"
+      },
+      {
+        "family": "Lu",
+        "given": "Qingfang"
+      },
+      {
+        "family": "Liu",
+        "given": "Yunxiao"
+      },
+      {
+        "family": "Xia",
+        "given": "Lei"
+      },
+      {
+        "family": "Mo",
+        "given": "Daming"
+      },
+      {
+        "family": "Geng",
+        "given": "Feng"
+      },
+      {
+        "family": "Liu",
+        "given": "Tingfang"
+      },
+      {
+        "family": "Liu",
+        "given": "Yuanli"
+      },
+      {
+        "family": "Jiang",
+        "given": "Feng"
+      },
+      {
+        "family": "Liu",
+        "given": "Huan-Zhong"
+      },
+      {
+        "family": "Tang",
+        "given": "Yi-lang"
+      }
+    ],
+    "title": "Interconnected mental health symptoms: network analysis of depression, anxiety, stress, and burnout among psychiatric nurses in the context of the COVID-19 pandemic",
+    "journal": "Frontiers in Psychiatry",
+    "volume": "15",
+    "issue": "",
+    "pages": "1485726",
+    "publisher": "Frontiers Media SA"
+  },
+  "shin_park_stress_network": {
+    "doi": "10.1186/s12888-025-07146-y",
+    "year": 2025,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Shin",
+        "given": "Huiyoung"
+      },
+      {
+        "family": "Park",
+        "given": "Chaerim"
+      }
+    ],
+    "title": "Perceived stress shapes symptom and social network dynamics: a network analysis of depression, anxiety, and relationship-specific support and strain",
+    "journal": "BMC Psychiatry",
+    "volume": "25",
+    "issue": "1",
+    "pages": "715",
+    "publisher": "Springer Science and Business Media LLC"
+  },
+  "li_adolescent_comorbidity_network": {
+    "doi": "10.3389/fpubh.2025.1522877",
+    "year": 2025,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Li",
+        "given": "Heting"
+      },
+      {
+        "family": "Liu",
+        "given": "Jiahe"
+      },
+      {
+        "family": "Wang",
+        "given": "Yamin"
+      },
+      {
+        "family": "Li",
+        "given": "Zhenchao"
+      },
+      {
+        "family": "Mei",
+        "given": "Shiwei"
+      },
+      {
+        "family": "Zhang",
+        "given": "Zigang"
+      },
+      {
+        "family": "Fan",
+        "given": "Linlin"
+      },
+      {
+        "family": "Jiang",
+        "given": "Lihua"
+      }
+    ],
+    "title": "Longitudinal network analysis of depression, anxiety, and post-traumatic stress disorder comorbidities among adolescents in regional China",
+    "journal": "Frontiers in Public Health",
+    "volume": "13",
+    "issue": "",
+    "pages": "1522877",
+    "publisher": "Frontiers Media SA"
+  },
+  "ding_comorbid_treatment_comparison": {
+    "doi": "10.1007/s12144-023-05308-3",
+    "year": 2024,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Ding",
+        "given": "Fengqin"
+      },
+      {
+        "family": "Li",
+        "given": "Ning"
+      },
+      {
+        "family": "Zhang",
+        "given": "Sensen"
+      },
+      {
+        "family": "Li",
+        "given": "Jia"
+      },
+      {
+        "family": "Jing",
+        "given": "Zhi"
+      },
+      {
+        "family": "Zhao",
+        "given": "Yumeng"
+      }
+    ],
+    "title": "Network comparison analysis of comorbid depression and anxiety disorder in a large clinical sample before and after treatment",
+    "journal": "Current Psychology",
+    "volume": "43",
+    "issue": "15",
+    "pages": "13267-13278",
+    "publisher": "Springer Science and Business Media LLC"
+  },
+  "beard_depression_anxiety_structure": {
+    "doi": "10.1017/s0033291716002300",
+    "year": 2016,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Beard",
+        "given": "C."
+      },
+      {
+        "family": "Millner",
+        "given": "A. J."
+      },
+      {
+        "family": "Forgeard",
+        "given": "M. J. C."
+      },
+      {
+        "family": "Fried",
+        "given": "E. I."
+      },
+      {
+        "family": "Hsu",
+        "given": "K. J."
+      },
+      {
+        "family": "Treadway",
+        "given": "M. T."
+      },
+      {
+        "family": "Leonard",
+        "given": "C. V."
+      },
+      {
+        "family": "Kertz",
+        "given": "S. J."
+      },
+      {
+        "family": "Björgvinsson",
+        "given": "T."
+      }
+    ],
+    "title": "Network analysis of depression and anxiety symptom relationships in a psychiatric sample",
+    "journal": "Psychological Medicine",
+    "volume": "46",
+    "issue": "16",
+    "pages": "3359-3369",
+    "publisher": "Cambridge University Press (CUP)"
+  },
+  "he_adolescent_depanx_network": {
+    "doi": "10.3389/fpsyg.2025.1572011",
+    "year": 2025,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "He",
+        "given": "Yunhan"
+      },
+      {
+        "family": "Yang",
+        "given": "Danli"
+      },
+      {
+        "family": "Liang",
+        "given": "Kaixin"
+      },
+      {
+        "family": "Zhang",
+        "given": "Yunjia"
+      },
+      {
+        "family": "Zhang",
+        "given": "Hongchuan"
+      },
+      {
+        "family": "Chi",
+        "given": "Xinli"
+      }
+    ],
+    "title": "Exploring the co-occurrence of depression and anxiety symptoms among Chinese vocational high school adolescents through a network approach",
+    "journal": "Frontiers in Psychology",
+    "volume": "16",
+    "issue": "",
+    "pages": "1572011",
+    "publisher": "Frontiers Media SA"
+  },
+  "zhang_gender_pathways_dag": {
+    "doi": "10.2196/76913",
+    "year": 2025,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Zhang",
+        "given": "Han"
+      },
+      {
+        "family": "Xia",
+        "given": "Ye"
+      },
+      {
+        "family": "Fu",
+        "given": "Peicai"
+      },
+      {
+        "family": "Li",
+        "given": "Cun"
+      },
+      {
+        "family": "Shi",
+        "given": "Ke"
+      },
+      {
+        "family": "Yang",
+        "given": "Yuan"
+      }
+    ],
+    "title": "Gender Differences in Psychosocial Pathways to Depression and Anxiety: Cross-Sectional and Bayesian Causal Network Study",
+    "journal": "Journal of Medical Internet Research",
+    "volume": "27",
+    "issue": "",
+    "pages": "e76913-e76913",
+    "publisher": "JMIR Publications Inc."
+  },
+  "jannini_metabolic_depression_dag": {
+    "doi": "10.3390/jpm15110563",
+    "year": 2025,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Jannini",
+        "given": "Tommaso B."
+      },
+      {
+        "family": "Mollaioli",
+        "given": "Daniele"
+      },
+      {
+        "family": "Longo",
+        "given": "Susanna"
+      },
+      {
+        "family": "Di Lorenzo",
+        "given": "Cherubino"
+      },
+      {
+        "family": "Niolu",
+        "given": "Cinzia"
+      },
+      {
+        "family": "Federici",
+        "given": "Massimo"
+      },
+      {
+        "family": "Di Lorenzo",
+        "given": "Giorgio"
+      }
+    ],
+    "title": "Mood and Metabolism: A Bayesian Network Analysis of Depressive Symptoms in Major Depressive Disorder and Metabolic Syndrome",
+    "journal": "Journal of Personalized Medicine",
+    "volume": "15",
+    "issue": "11",
+    "pages": "563",
+    "publisher": "MDPI AG"
+  },
+  "yu_aud_comorbid_network": {
+    "doi": "10.1080/07853890.2024.2446691",
+    "year": 2025,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Yu",
+        "given": "Xin"
+      },
+      {
+        "family": "Zhang",
+        "given": "Wen"
+      },
+      {
+        "family": "Wang",
+        "given": "Can"
+      },
+      {
+        "family": "Mi",
+        "given": "Guolin"
+      },
+      {
+        "family": "Chen",
+        "given": "Xiuzhe"
+      },
+      {
+        "family": "Wang",
+        "given": "Yanhu"
+      },
+      {
+        "family": "Chen",
+        "given": "Xu"
+      }
+    ],
+    "title": "Network characteristics of comorbid symptoms in alcohol use disorder",
+    "journal": "Annals of Medicine",
+    "volume": "57",
+    "issue": "1",
+    "pages": "2446691",
+    "publisher": "Informa UK Limited"
+  },
+  "zhou_mdd_disability_qol_dag": {
+    "doi": "10.1017/s0033291722003385",
+    "year": 2023,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Zhou",
+        "given": "Jia"
+      },
+      {
+        "family": "Zhou",
+        "given": "Jingjing"
+      },
+      {
+        "family": "Feng",
+        "given": "Lei"
+      },
+      {
+        "family": "Feng",
+        "given": "Yuan"
+      },
+      {
+        "family": "Xiao",
+        "given": "Le"
+      },
+      {
+        "family": "Chen",
+        "given": "Xu"
+      },
+      {
+        "family": "Yang",
+        "given": "Jian"
+      },
+      {
+        "family": "Wang",
+        "given": "Gang"
+      }
+    ],
+    "title": "The associations between depressive symptoms, functional impairment, and quality of life, in patients with major depression: undirected and Bayesian network analyses",
+    "journal": "Psychological Medicine",
+    "volume": "53",
+    "issue": "14",
+    "pages": "6446-6458",
+    "publisher": "Cambridge University Press (CUP)"
+  },
+  "mcnally_ocd_depression_bayesian": {
+    "doi": "10.1017/s0033291716003287",
+    "year": 2017,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "McNally",
+        "given": "R. J."
+      },
+      {
+        "family": "Mair",
+        "given": "P."
+      },
+      {
+        "family": "Mugno",
+        "given": "B. L."
+      },
+      {
+        "family": "Riemann",
+        "given": "B. C."
+      }
+    ],
+    "title": "Co-morbid obsessive–compulsive disorder and depression: a Bayesian network approach",
+    "journal": "Psychological Medicine",
+    "volume": "47",
+    "issue": "7",
+    "pages": "1204-1214",
+    "publisher": "Cambridge University Press (CUP)"
+  },
+  "burger_raw_centrality_note": {
+    "doi": "10.1037/met0000471",
+    "year": 2023,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Burger",
+        "given": "Julian"
+      },
+      {
+        "family": "Isvoranu",
+        "given": "Adela-Maria"
+      },
+      {
+        "family": "Lunansky",
+        "given": "Gabriela"
+      },
+      {
+        "family": "Haslbeck",
+        "given": "Jonas M. B."
+      },
+      {
+        "family": "Epskamp",
+        "given": "Sacha"
+      },
+      {
+        "family": "Hoekstra",
+        "given": "Ria H. A."
+      },
+      {
+        "family": "Fried",
+        "given": "Eiko I."
+      },
+      {
+        "family": "Borsboom",
+        "given": "Denny"
+      },
+      {
+        "family": "Blanken",
+        "given": "Tessa F."
+      }
+    ],
+    "title": "Reporting standards for psychological network analyses in cross-sectional data.",
+    "journal": "Psychological Methods",
+    "volume": "28",
+    "issue": "4",
+    "pages": "806-824",
+    "publisher": "American Psychological Association (APA)"
+  },
+  "haslbeck_moderated": {
+    "doi": "10.1080/00273171.2019.1677207",
+    "year": 2021,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Haslbeck",
+        "given": "Jonas M. B."
+      },
+      {
+        "family": "Borsboom",
+        "given": "Denny"
+      },
+      {
+        "family": "Waldorp",
+        "given": "Lourens J."
+      }
+    ],
+    "title": "Moderated Network Models",
+    "journal": "Multivariate Behavioral Research",
+    "volume": "56",
+    "issue": "2",
+    "pages": "256-287",
+    "publisher": "Informa UK Limited"
+  },
+  "haslbeck_group_moderation": {
+    "doi": "10.3758/s13428-021-01637-y",
+    "year": 2022,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Haslbeck",
+        "given": "Jonas M. B."
+      }
+    ],
+    "title": "Estimating group differences in network models using moderation analysis",
+    "journal": "Behavior Research Methods",
+    "volume": "54",
+    "issue": "1",
+    "pages": "522-540",
+    "publisher": "Springer Science and Business Media LLC"
+  },
+  "haslbeck_pred_method": {
+    "doi": "10.3758/s13428-017-0910-x",
+    "year": 2018,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Haslbeck",
+        "given": "Jonas M. B."
+      },
+      {
+        "family": "Waldorp",
+        "given": "Lourens J."
+      }
+    ],
+    "title": "How well do network models predict observations? On the importance of predictability in network models",
+    "journal": "Behavior Research Methods",
+    "volume": "50",
+    "issue": "2",
+    "pages": "853-861",
+    "publisher": "Springer Science and Business Media LLC"
+  },
+  "robinaugh_2014_relimp": {
+    "doi": "10.1037/abn0000002",
+    "year": 2014,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Robinaugh",
+        "given": "Donald J."
+      },
+      {
+        "family": "LeBlanc",
+        "given": "Nicole J."
+      },
+      {
+        "family": "Vuletich",
+        "given": "Heidi A."
+      },
+      {
+        "family": "McNally",
+        "given": "Richard J."
+      }
+    ],
+    "title": "Network analysis of persistent complex bereavement disorder in conjugally bereaved adults.",
+    "journal": "Journal of Abnormal Psychology",
+    "volume": "123",
+    "issue": "3",
+    "pages": "510-522",
+    "publisher": "American Psychological Association (APA)"
+  },
+  "tonidandel_relimp": {
+    "doi": "10.1007/s10869-010-9204-3",
+    "year": 2011,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Tonidandel",
+        "given": "Scott"
+      },
+      {
+        "family": "LeBreton",
+        "given": "James M."
+      }
+    ],
+    "title": "Relative Importance Analysis: A Useful Supplement to Regression Analysis",
+    "journal": "Journal of Business and Psychology",
+    "volume": "26",
+    "issue": "1",
+    "pages": "1-9",
+    "publisher": "Springer Science and Business Media LLC"
+  },
+  "budescu_dominance": {
+    "doi": "10.1037/0033-2909.114.3.542",
+    "year": 1993,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Budescu",
+        "given": "David V."
+      }
+    ],
+    "title": "Dominance analysis: A new approach to the problem of relative importance of predictors in multiple regression.",
+    "journal": "Psychological Bulletin",
+    "volume": "114",
+    "issue": "3",
+    "pages": "542-551",
+    "publisher": "American Psychological Association (APA)"
+  },
+  "isvoranu_epskamp": {
+    "doi": "10.1037/met0000439",
+    "year": 2023,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Isvoranu",
+        "given": "Adela-Maria"
+      },
+      {
+        "family": "Epskamp",
+        "given": "Sacha"
+      }
+    ],
+    "title": "Which estimation method to choose in network psychometrics? Deriving guidelines for applied researchers.",
+    "journal": "Psychological Methods",
+    "volume": "28",
+    "issue": "4",
+    "pages": "925-946",
+    "publisher": "American Psychological Association (APA)"
+  },
+  "hallquist_centrality": {
+    "doi": "10.1080/00273171.2019.1640103",
+    "year": 2021,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Hallquist",
+        "given": "Michael N."
+      },
+      {
+        "family": "Wright",
+        "given": "Aidan G. C."
+      },
+      {
+        "family": "Molenaar",
+        "given": "Peter C. M."
+      }
+    ],
+    "title": "Problems with Centrality Measures in Psychopathology Symptom Networks: Why Network Psychometrics Cannot Escape Psychometric Theory",
+    "journal": "Multivariate Behavioral Research",
+    "volume": "56",
+    "issue": "2",
+    "pages": "199-223",
+    "publisher": "Informa UK Limited"
+  },
+  "fried_2018_ptsd": {
+    "doi": "10.1177/2167702617745092",
+    "year": 2018,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Fried",
+        "given": "Eiko I."
+      },
+      {
+        "family": "Eidhof",
+        "given": "Marloes B."
+      },
+      {
+        "family": "Palic",
+        "given": "Sabina"
+      },
+      {
+        "family": "Costantini",
+        "given": "Giulio"
+      },
+      {
+        "family": "Huisman-van Dijk",
+        "given": "Hilde M."
+      },
+      {
+        "family": "Bockting",
+        "given": "Claudi L. H."
+      },
+      {
+        "family": "Engelhard",
+        "given": "Iris"
+      },
+      {
+        "family": "Armour",
+        "given": "Cherie"
+      },
+      {
+        "family": "Nielsen",
+        "given": "Anni B. S."
+      },
+      {
+        "family": "Karstoft",
+        "given": "Karen-Inge"
+      }
+    ],
+    "title": "Replicability and Generalizability of Posttraumatic Stress Disorder (PTSD) Networks: A Cross-Cultural Multisite Study of PTSD Symptoms in Four Trauma Patient Samples",
+    "journal": "Clinical Psychological Science",
+    "volume": "6",
+    "issue": "3",
+    "pages": "335-351",
+    "publisher": "SAGE Publications"
+  },
+  "costantini_2015": {
+    "doi": "10.1016/j.jrp.2014.07.003",
+    "year": 2015,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Costantini",
+        "given": "Giulio"
+      },
+      {
+        "family": "Epskamp",
+        "given": "Sacha"
+      },
+      {
+        "family": "Borsboom",
+        "given": "Denny"
+      },
+      {
+        "family": "Perugini",
+        "given": "Marco"
+      },
+      {
+        "family": "Mõttus",
+        "given": "René"
+      },
+      {
+        "family": "Waldorp",
+        "given": "Lourens J."
+      },
+      {
+        "family": "Cramer",
+        "given": "Angélique O.J."
+      }
+    ],
+    "title": "State of the aRt personality research: A tutorial on network analysis of personality data in R",
+    "journal": "Journal of Research in Personality",
+    "volume": "54",
+    "issue": "",
+    "pages": "13-29",
+    "publisher": "Elsevier BV"
+  },
+  "fruchterman_reingold": {
+    "doi": "10.1002/spe.4380211102",
+    "year": 1991,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Fruchterman",
+        "given": "Thomas M. J."
+      },
+      {
+        "family": "Reingold",
+        "given": "Edward M."
+      }
+    ],
+    "title": "Graph drawing by force‐directed placement",
+    "journal": "Software: Practice and Experience",
+    "volume": "21",
+    "issue": "11",
+    "pages": "1129-1164",
+    "publisher": "Wiley"
+  },
+  "chen_chen_ebic": {
+    "doi": "10.1093/biomet/asn034",
+    "year": 2008,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Chen",
+        "given": "J."
+      },
+      {
+        "family": "Chen",
+        "given": "Z."
+      }
+    ],
+    "title": "Extended Bayesian information criteria for model selection with large model spaces",
+    "journal": "Biometrika",
+    "volume": "95",
+    "issue": "3",
+    "pages": "759-771",
+    "publisher": "Oxford University Press (OUP)"
+  },
+  "epskamp_ggm_2018": {
+    "doi": "10.1080/00273171.2018.1454823",
+    "year": 2018,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Epskamp",
+        "given": "Sacha"
+      },
+      {
+        "family": "Waldorp",
+        "given": "Lourens J."
+      },
+      {
+        "family": "Mõttus",
+        "given": "René"
+      },
+      {
+        "family": "Borsboom",
+        "given": "Denny"
+      }
+    ],
+    "title": "The Gaussian Graphical Model in Cross-Sectional and Time-Series Data",
+    "journal": "Multivariate Behavioral Research",
+    "volume": "53",
+    "issue": "4",
+    "pages": "453-480",
+    "publisher": "Informa UK Limited"
+  },
+  "fried_2016_dsm": {
+    "doi": "10.1016/j.jad.2015.09.005",
+    "year": 2016,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Fried",
+        "given": "Eiko I."
+      },
+      {
+        "family": "Epskamp",
+        "given": "Sacha"
+      },
+      {
+        "family": "Nesse",
+        "given": "Randolph M."
+      },
+      {
+        "family": "Tuerlinckx",
+        "given": "Francis"
+      },
+      {
+        "family": "Borsboom",
+        "given": "Denny"
+      }
+    ],
+    "title": "What are 'good' depression symptoms? Comparing the centrality of DSM and non-DSM symptoms of depression in a network analysis",
+    "journal": "Journal of Affective Disorders",
+    "volume": "189",
+    "issue": "",
+    "pages": "314-320",
+    "publisher": "Elsevier BV"
+  },
+  "jones_networktools": {
+    "doi": "10.32614/cran.package.networktools",
+    "year": 2017,
+    "type": "dataset",
+    "authors": [
+      {
+        "family": "Jones",
+        "given": "Payton"
+      }
+    ],
+    "title": "networktools: Tools for Identifying Important Nodes in Networks",
+    "journal": "CRAN: Contributed Packages",
+    "volume": "",
+    "issue": "",
+    "pages": "",
+    "publisher": "The R Foundation"
+  },
+  "moffa_dag_psychosis": {
+    "doi": "10.1093/schbul/sbx013",
+    "year": 2017,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Moffa",
+        "given": "Giusi"
+      },
+      {
+        "family": "Catone",
+        "given": "Gennaro"
+      },
+      {
+        "family": "Kuipers",
+        "given": "Jack"
+      },
+      {
+        "family": "Kuipers",
+        "given": "Elizabeth"
+      },
+      {
+        "family": "Freeman",
+        "given": "Daniel"
+      },
+      {
+        "family": "Marwaha",
+        "given": "Steven"
+      },
+      {
+        "family": "Lennox",
+        "given": "Belinda R"
+      },
+      {
+        "family": "Broome",
+        "given": "Matthew R"
+      },
+      {
+        "family": "Bebbington",
+        "given": "Paul"
+      }
+    ],
+    "title": "Using Directed Acyclic Graphs in Epidemiological Research in Psychosis: An Analysis of the Role of Bullying in Psychosis",
+    "journal": "Schizophrenia Bulletin",
+    "volume": "43",
+    "issue": "6",
+    "pages": "1273-1279",
+    "publisher": "Oxford University Press (OUP)"
+  }
+}

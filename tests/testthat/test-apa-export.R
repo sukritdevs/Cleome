@@ -76,8 +76,8 @@ test_that("build_community_apa_df() maps membership indices to labels per node",
 test_that("build_stability_cs_apa_df() applies the .50/.25 interpretation thresholds exactly", {
   df <- build_stability_cs_apa_df(c(strength = 0.60, closeness = 0.30, betweenness = 0.10))
   expected <- data.frame(
-    Measure        = c("strength", "closeness", "betweenness"),
-    CS_Coefficient = c("0.60", "0.30", "0.10"),
+    Measure        = c("Strength", "Closeness", "Betweenness"),
+    CS_Coefficient = c(".60", ".30", ".10"),
     Interpretation = c("Good", "Acceptable", "Insufficient (< .25)"),
     stringsAsFactors = FALSE
   )
@@ -201,10 +201,11 @@ test_that("build_apa_methods_paragraphs() prefers decision-log entries and combi
     "Bridge centrality was computed using: Bridge Expected Influence (1-step)."
   ))
 
+  # The logged bootstrap choices become one sentence; the NCT choice keeps a single full stop.
   expect_equal(paras[3], paste0(
-    "Non-parametric bootstrap (1,000 resamples) for edge-weight accuracy. ",
-    "Case-dropping bootstrap (1,000 resamples) for centrality stability. ",
-    "Network Comparison Test (NCT) with 1,000 permutations.. Following van Borkulo et al. (2021)."
+    "Edge-weight accuracy was assessed with a nonparametric bootstrap (B = 1,000) and the stability of the ",
+    "centrality indices with a case-dropping subset bootstrap (B = 1,000; Epskamp et al., 2018). ",
+    "Network Comparison Test (NCT) with 1,000 permutations. Following van Borkulo et al. (2021)."
   ))
 
   # Paragraph 4 (package/version citation) is intentionally NOT matched
@@ -212,8 +213,8 @@ test_that("build_apa_methods_paragraphs() prefers decision-log entries and combi
   # differ across machines (and read as "?" wherever those packages aren't
   # installed at all, e.g. this project's sandbox R build). Structure and
   # wording are still verified via pattern match.
-  expect_match(paras[4], "^All analyses were conducted in R \\(v[0-9.]+; R Core Team, 2024\\) using the qgraph")
-  expect_match(paras[4], "implemented via Cleome, a network analysis tool\\.$")
+  expect_match(paras[4], sprintf("^All analyses were conducted in R version [0-9.]+ \\(R Core Team, %s\\) using the qgraph", R.version$year))
+  expect_match(paras[4], "through Cleome, a point-and-click interface to these packages\\.$")
 })
 
 test_that("build_apa_methods_paragraphs() falls back to methods_estimation_sentence() with no decision log", {
