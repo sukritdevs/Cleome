@@ -70,7 +70,7 @@ methods_sections <- function(rv) {
       sprintf(" The regularisation path comprised %s penalty values.", p$nlambda) else ""
     wm <- rv$weight_matrix; k <- ncol(wm); pairs <- k * (k - 1) / 2
     nz <- sum(wm[upper.tri(wm)] != 0, na.rm = TRUE)
-    stat <- sprintf(" The estimated network contained %d of %d possible edges (density = %.2f).", nz, pairs, nz / max(pairs, 1))
+    stat <- sprintf(" The estimated network contained %d of %d possible edges (density = %s).", nz, pairs, apaw_num0(nz / max(pairs, 1), 2))
     keys <- switch(as.character(p$method), ebicglasso = c("friedman_glasso", "foygel_ebic", "epskamp_tutorial", "epskamp_qgraph"),
                    pcor = c("williams_rast"), ising = c("van_borkulo_ising"), mgm = c("haslbeck_mgm"),
                    bggm = c("williams_bggm"), character(0))
