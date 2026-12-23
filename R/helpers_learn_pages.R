@@ -330,6 +330,10 @@ glossaryUI_inline <- function() {
 
 referencesUI_inline <- function() {
   div(
+    h4("How to cite Cleome"),
+    p("Bhatnagar, S. (2026). ", tags$em("Cleome: A network analysis tool"), " (Version 1.0.1) [Computer software]. ",
+      tags$a(href = "https://doi.org/10.5281/zenodo.25456346", target = "_blank", rel = "noopener", "https://doi.org/10.5281/zenodo.25456346")),
+    p(class = "text-muted small", "The draft Methods paragraph and the APA Word report cite it for you."),
     h4("Key References & Recommended Reading"),
     p(class = "text-muted small",
       "Every reference below is pulled from the same centralised citation list used throughout the app ",

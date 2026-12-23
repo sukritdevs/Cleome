@@ -2512,5 +2512,23 @@
     "issue": "6",
     "pages": "1273-1279",
     "publisher": "Oxford University Press (OUP)"
+  },
+  "cleome_software": {
+    "doi": "10.5281/zenodo.25456346",
+    "year": 2026,
+    "type": "software",
+    "version": "1.0.1",
+    "authors": [
+      {
+        "family": "Bhatnagar",
+        "given": "Sukrit"
+      }
+    ],
+    "title": "Cleome: A network analysis tool",
+    "journal": "",
+    "volume": "",
+    "issue": "",
+    "pages": "",
+    "publisher": ""
   }
 }

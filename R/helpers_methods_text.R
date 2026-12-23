@@ -218,9 +218,9 @@ methods_sections <- function(rv) {
   vers <- vapply(pk, .mt_pkg_version, "")
   vtxt <- .mt_list(sprintf("%s (v%s)", names(pk), vers[names(pk)]))
   add("Software and reproducibility",
-      sprintf("All analyses were run in R (v%s; R Core Team) using %s, through Cleome, a point-and-click interface to these packages. Bootstrap and permutation procedures used a fixed random seed, and a replication script that reproduces every reported analysis is available.",
-              paste(R.version$major, R.version$minor, sep = "."), vtxt),
-      c("epskamp_qgraph", "epskamp_bootnet"))
+      sprintf("All analyses were run in R (v%s; R Core Team, %s) using %s, through Cleome (v%s; Bhatnagar, 2026), a point-and-click interface to these packages. Bootstrap and permutation procedures used a fixed random seed, and a replication script that reproduces every reported analysis is available.",
+              paste(R.version$major, R.version$minor, sep = "."), R.version$year, vtxt, .apa_reference_records()[["cleome_software"]]$version %||% ""),
+      c("epskamp_qgraph", "epskamp_bootnet", "cleome_software"))
 
   secs
 }

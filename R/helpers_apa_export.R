@@ -178,7 +178,7 @@ build_apa_methods_paragraphs <- function(rv) {
   pkg_sent <- paste0(
     "All analyses were conducted in R version ", r_ver, " (R Core Team, ", R.version$year, ") using the ",
     "qgraph (version ", qg_ver, "; Epskamp et al., 2012) and bootnet (version ", bn_ver, "; Epskamp et al., 2018) ",
-    "packages, through Cleome, a point-and-click interface to these packages."
+    "packages, through Cleome version ", .apa_reference_records()[["cleome_software"]]$version %||% "", " (Bhatnagar, 2026), a point-and-click interface to these packages."
   )
 
   para1 <- paste(Filter(Negate(is.null), list(opening, missing_sent, est_sent)), collapse = " ")
@@ -697,6 +697,11 @@ APA_WIDE_TABLE_COLS <- 9    # wider tables go on a landscape page
 # (books and other stand-alone works).
 .apa_reference_runs <- function(r) {
   plain <- .apa_fp_text(); ital <- .apa_fp_text(italic = TRUE)
+  # Software (APA 7, Section 10.10): Author. (Year). Title (Version x) [Computer software]. DOI
+  if (identical(r$type, "software"))
+    return(list(officer::ftext(sprintf("%s (%s). ", .apa_author_list(r$authors), r$year), plain),
+                officer::ftext(r$title, ital),
+                officer::ftext(sprintf(" (Version %s) [Computer software]. https://doi.org/%s", r$version %||% "", r$doi), plain)))
   title <- .apa_sentence_case(sub("\\.$", "", gsub(" :", ":", gsub("\\s+", " ", r$title))))
   head <- sprintf("%s (%s). ", .apa_author_list(r$authors), r$year)
   doi <- paste0(" https://doi.org/", r$doi)

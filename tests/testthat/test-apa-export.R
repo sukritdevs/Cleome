@@ -214,7 +214,7 @@ test_that("build_apa_methods_paragraphs() prefers decision-log entries and combi
   # installed at all, e.g. this project's sandbox R build). Structure and
   # wording are still verified via pattern match.
   expect_match(paras[4], sprintf("^All analyses were conducted in R version [0-9.]+ \\(R Core Team, %s\\) using the qgraph", R.version$year))
-  expect_match(paras[4], "through Cleome, a point-and-click interface to these packages\\.$")
+  expect_match(paras[4], "through Cleome version [0-9.]+ \\(Bhatnagar, 2026\\), a point-and-click interface to these packages\\.$")
 })
 
 test_that("build_apa_methods_paragraphs() falls back to methods_estimation_sentence() with no decision log", {

@@ -6,6 +6,13 @@ NULL
 
 REFS <- list(
 
+  # --- Cleome itself (CITATION.cff; a Zenodo DOI, so its record in inst/extdata/references.json
+  # comes from CITATION.cff rather than Crossref) ---
+  cleome_software = c(
+    "Bhatnagar (2026) \u2014 Cleome: A network analysis tool (Version 1.0.1) [Computer software]",
+    "https://doi.org/10.5281/zenodo.25456346"
+  ),
+
   # --- Core network estimation ---
   # NOTE: every DOI in this list was verified against Crossref (title + author + year).
   # If you add or change an entry, re-check that the DOI resolves to the intended paper.

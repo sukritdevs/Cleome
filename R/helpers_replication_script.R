@@ -61,6 +61,7 @@ build_replication_script <- function(rv) {
 
   add("# Cleome: R replication script\n",
       "# Generated: ", format(Sys.time(), "%Y-%m-%d %H:%M"), "\n",
+      "# Cite Cleome as: Bhatnagar, S. (2026). Cleome: A network analysis tool (Version 1.0.1) [Computer software]. https://doi.org/10.5281/zenodo.25456346\n",
       "# Dataset: ", rv$data_name %||% "(unnamed)", "  |  Method: ", method %||% "no network estimated yet",
       "  |  N = ", p$n %||% "?", ", p = ", p$p %||% "?", "\n",
       "# Only the analyses run in the app session are included, with the settings that were used.\n",
