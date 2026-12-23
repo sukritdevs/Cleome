@@ -55,6 +55,8 @@ Imports:
     tools
 Suggests:
     NetworkComparisonTest,
+    mlVAR,
+    psychonetrics,
     psych,
     lavaan,
     semTools,
@@ -79,6 +81,7 @@ Suggests:
 Config/testthat/edition: 3
 Config/roxygen2/version: 8.1.0
 Collate: 
+    'apa_engine.R'
     'app_config.R'
     'utils.R'
     'helpers_figure_export.R'
@@ -136,5 +139,7 @@ Collate:
     'helpers_psychometrics.R'
     'helpers_psychometrics_output.R'
     'helpers_psychometrics_script.R'
+    'helpers_temporal.R'
     'mod_psychometrics.R'
+    'mod_temporal.R'
     'run_app.R'

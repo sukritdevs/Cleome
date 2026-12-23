@@ -68,6 +68,12 @@ NAV_GROUPS <- list(
       list(value = "relimp", label = "Relative Importance", icon = "arrow-up-right-circle", needs = "data",
            desc = "Directed-style importance network from relative-importance regression.",
            short = "Relative-importance network"),
+      list(value = "temporal", label = "Networks Over Time", icon = "clock-history", needs = "data",
+           desc = "Temporal, contemporaneous and between-persons networks from diary (mlVAR) or panel data (panel GVAR).",
+           short = "Diary and panel networks"),
+      list(value = "confirm", label = "Confirm a Network", icon = "check2-square", needs = "data",
+           desc = "Test whether a network's structure holds in new data or in a hold-out half (confirmatory network modelling).",
+           short = "Test the structure on new data"),
       list(value = "batch", label = "Batch", icon = "collection", needs = "data",
            desc = "Estimate one network per saved variable preset in one go, with shared settings.",
            short = "Many presets at once")

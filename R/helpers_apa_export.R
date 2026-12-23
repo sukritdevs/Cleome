@@ -111,8 +111,12 @@ build_apa_methods_paragraphs <- function(rv) {
   # falling back to the existing generator logic when no entry exists yet.
   est_entry <- .apa_dlog_latest(rv, "Network Estimation", "Estimation method")
   est_sent <- if (!is.null(est_entry)) {
-    paste0("Networks were estimated using ", est_entry$choice, ".",
-           if (nchar(est_entry$rationale %||% "") > 0) paste0(" ", est_entry$rationale) else "")
+    # The logged label, e.g. "EBICglasso (gamma=0.5, correlation=spearman)", typeset; the logged
+    # rationale is the app's own reason for the default and is not part of a Method section.
+    ch <- gsub("\\s*=\\s*", " = ", est_entry$choice)
+    ch <- gsub("\\bgamma\\b", "\u03b3", ch)
+    ch <- gsub("\\bk = ", "k = ", ch)
+    paste0("Networks were estimated using ", sub("\\.$", "", ch), ".")
   } else {
     methods_estimation_sentence(rv)
   }
@@ -120,7 +124,14 @@ build_apa_methods_paragraphs <- function(rv) {
   # Centrality scaling (incl. Expected Influence scaling choice)
   cen_entry <- .apa_dlog_latest(rv, "Centrality", "Centrality measure scaling")
   centrality_sent <- if (!is.null(cen_entry)) {
-    paste0("Centrality indices were computed with the following scaling: ", cen_entry$choice, ".")
+    # The log reads "Strength/Betweenness/Closeness: raw; Expected Influence (1-step & 2-step): both ...".
+    part <- function(key) {
+      m <- regmatches(cen_entry$choice, regexec(paste0(key, "[^:]*:\\s*([^;]+)"), cen_entry$choice))[[1]]
+      v <- if (length(m) == 2) trimws(m[2]) else ""
+      if (grepl("^both", v)) "both raw and z-standardised scores" else if (grepl("^z", v)) "z-standardised scores" else "raw scores"
+    }
+    sprintf("Strength, betweenness and closeness are reported as %s, and expected influence as %s.",
+            part("Strength"), part("Expected Influence"))
   } else NULL
 
   # Community detection algorithm actually used
@@ -132,7 +143,17 @@ build_apa_methods_paragraphs <- function(rv) {
   # Bridge centrality measures / EI scaling
   bridge_entry <- .apa_dlog_latest(rv, "Bridge Analysis", "Bridge centrality measure(s)")
   bridge_sent <- if (!is.null(bridge_entry)) {
-    paste0("Bridge centrality was computed using: ", bridge_entry$choice, ".")
+    ch <- bridge_entry$choice
+    meas <- trimws(sub("\\s*\\([0-9]+ communities.*$", "", ch))
+    meas <- gsub("\\(([^()]*)\\)", "[\\1]", meas)   # brackets inside the parentheses below (APA)
+    sc <- function(key) {
+      m <- regmatches(ch, regexec(paste0(key, "[^:]*:\\s*([^;]+)"), ch))[[1]]
+      v <- if (length(m) == 2) trimws(m[2]) else ""
+      if (grepl("^both", v)) "both raw and z-standardised scores" else if (grepl("^z", v)) "z-standardised scores" else "raw scores"
+    }
+    paste0("Bridge centrality (", tolower(meas), ") was computed between the communities",
+           if (grepl("Scaling", ch, fixed = TRUE)) sprintf("; bridge strength, betweenness and closeness are reported as %s, and bridge expected influence as %s",
+                                                           sc("Bridge Strength"), sc("Bridge EI")) else "", ".")
   } else NULL
 
   # Bootstrap — prefer actual decision-log entries (real B, CS-coefficients)
@@ -167,8 +188,14 @@ build_apa_methods_paragraphs <- function(rv) {
   # Network comparison / NCT
   nct_entry <- .apa_dlog_latest(rv, "Network Comparison", "Comparison method")
   nct_sent <- if (!is.null(nct_entry)) {
-    paste0(sub("\\.$", "", nct_entry$choice), ".",
-           if (nchar(nct_entry$rationale %||% "") > 0) paste0(" ", nct_entry$rationale) else "")
+    # "N permutations = 1000" or "with 1,000 permutations"
+    perm <- suppressWarnings(as.integer(gsub(",", "", regmatches(nct_entry$choice, regexpr("[0-9][0-9,]{2,}", nct_entry$choice)))))
+    if (!length(perm)) perm <- NA_integer_
+    if (grepl("Network Comparison Test", nct_entry$choice, fixed = TRUE)) {
+      paste0("Networks were compared between groups with the Network Comparison Test (van Borkulo et al., 2023)",
+             if (!is.na(perm)) sprintf(", a permutation test (%s permutations) of differences in network structure and global strength", format(perm, big.mark = ",")) else "",
+             ".")
+    } else paste0(sub("\\.$", "", nct_entry$choice), ".")
   } else NULL
 
   r_ver  <- paste(R.version$major, R.version$minor, sep = ".")
@@ -185,8 +212,12 @@ build_apa_methods_paragraphs <- function(rv) {
   para2 <- paste(Filter(Negate(is.null), list(centrality_sent, community_sent, bridge_sent)), collapse = " ")
   para3 <- paste(Filter(Negate(is.null), list(boot_sent, nct_sent)), collapse = " ")
   para4 <- pkg_sent
+  # Networks over time and the confirmatory test: the same sentences as the Method draft.
+  more <- Filter(function(x) x$heading %in% c("Networks over time", "Confirmatory network testing"),
+                 tryCatch(methods_sections(rv), error = function(e) list()))
+  para_more <- paste(vapply(more, function(x) paste(x$text, collapse = " "), ""), collapse = " ")
 
-  paras <- c(para1, para2, para3, para4)
+  paras <- c(para1, para2, para3, para_more, para4)
   paras[nchar(trimws(paras)) > 0]
 }
 
@@ -213,18 +244,11 @@ build_apa_methods_paragraphs <- function(rv) {
 #' Values >= 1 in magnitude (which should not normally occur for this class
 #' of statistic, but can for e.g. a perfectly correlated pair) are left with
 #' their leading digit intact ("1.00" stays "1.00").
-apa_num_noz <- function(x, digits = 2) {
-  if (is.na(x)) return("")
-  s <- sprintf(paste0("%.", digits, "f"), x)
-  sub("^(-?)0\\.", "\\1.", s)
-}
+apa_num_noz <- function(x, digits = 2) if (is.na(x)) "" else apaw_num0(x, digits)   # R/apa_engine.R
 
 #' Formats an unbounded number (raw centrality, R^2, CS-coefficients, counts)
 #' with the leading zero retained, exactly `digits` decimal places.
-apa_num <- function(x, digits = 2) {
-  if (is.na(x)) return("")
-  sprintf(paste0("%.", digits, "f"), x)
-}
+apa_num <- function(x, digits = 2) if (is.na(x)) "" else apaw_num(x, digits)
 
 # ── Table-data builders (each returns a data.frame or NULL if unavailable) ─────
 
@@ -443,28 +467,11 @@ APA_CONTENT_WIDTH_IN <- APA_PAGE_WIDTH_IN - 2 * APA_MARGIN_IN  # usable width fo
 # Text as APA 7 sets it: minus signs rather than hyphens before numbers, and statistical
 # symbols in Latin letters in italics (N, M, SD, SE, p, t, F, r, b, B, z, df; Greek letters and
 # abbreviations such as CI or CS stay upright).
-.apa_typeset <- function(text) gsub("(^|[\\s(\\[])-(?=[.0-9])", "\\1\u2212", text, perl = TRUE)
-.apa_stat_runs <- function(text, size = APA_FONT_SIZE) {
-  text <- .apa_typeset(text)
-  re <- "(?<![[:alpha:]])(N|n|M|SD|SE|p|t|F|r|b|B|z|df)(?=\\s?(=|<|>|\u2264|\u2265|\\())"
-  hits <- gregexpr(re, text, perl = TRUE)[[1]]
-  if (hits[1] == -1) return(list(officer::ftext(text, .apa_fp_text(size = size))))
-  runs <- list(); pos <- 1
-  for (k in seq_along(hits)) {
-    start <- hits[k]; len <- attr(hits, "match.length")[k]
-    if (start > pos) runs <- c(runs, list(officer::ftext(substr(text, pos, start - 1), .apa_fp_text(size = size))))
-    runs <- c(runs, list(officer::ftext(substr(text, start, start + len - 1), .apa_fp_text(italic = TRUE, size = size))))
-    pos <- start + len
-  }
-  if (pos <= nchar(text)) runs <- c(runs, list(officer::ftext(substring(text, pos), .apa_fp_text(size = size))))
-  runs
-}
+.apa_typeset <- function(text) apaw_typeset(text)   # R/apa_engine.R, shared with SEMpathy
+.apa_stat_runs <- function(text, size = APA_FONT_SIZE) apaw_stat_runs(text, size = size, font = APA_FONT)
 
 # Plain, double-spaced body paragraph, first line indented 0.5 in (APA 7, Section 2.24).
-.apa_par <- function(doc, text) {
-  officer::body_add_fpar(doc, do.call(officer::fpar, c(.apa_stat_runs(text),
-    list(fp_p = officer::fp_par(text.align = "left", line_spacing = 2, first_line = 36)))))
-}
+.apa_par <- function(doc, text) apaw_body_par(doc, text, size = APA_FONT_SIZE, font = APA_FONT)
 
 # Table/figure Note line: ONLY the word "Note." is italicised; the remainder
 # of the note text is regular weight, single-spaced, in a single paragraph —
@@ -585,10 +592,7 @@ APA_WIDE_TABLE_COLS <- 9    # wider tables go on a landscape page
     header_default = .apa_page_number_header(), type = "nextPage"))
 }
 # APA 7: the page number, flush right in the header of every page.
-.apa_page_number_header <- function() {
-  officer::block_list(officer::fpar(officer::run_word_field(field = "PAGE"),
-    fp_p = officer::fp_par(text.align = "right")))
-}
+.apa_page_number_header <- function() apaw_page_number_header()
 .apa_add_table_block <- function(doc, table_num, title, df, note = NULL) {
   wide <- ncol(df) > APA_WIDE_TABLE_COLS
   # A wide table gets a landscape page of its own: a section break closes the portrait text
@@ -660,65 +664,12 @@ APA_WIDE_TABLE_COLS <- 9    # wider tables go on a landscape page
 
 # Sentence case for titles stored in title case: lower-case every word except the first, the first
 # after a colon or question mark, acronyms, names with inner capitals and the listed proper nouns.
-.APA_TITLE_PROPER <- c("Bayesian", "Gaussian", "Ising", "Markov", "Monte", "Carlo", "Pearson", "R", "PTSD", "DSM",
-                       "Wald", "Fisher", "Erdos", "Renyi", "Spanish", "English", "COVID-19", "Walktrap", "Louvain")
-.APA_TITLE_LOWER <- c("qgraph", "bootnet", "networktools", "mgm", "psychonetrics", "EGAnet", "lavaan", "bnlearn", "glasso")
-.apa_sentence_case <- function(title) {
-  words <- strsplit(title, " ", fixed = TRUE)[[1]]
-  keep <- function(core) core %in% .APA_TITLE_PROPER || core %in% .APA_TITLE_LOWER ||
-    grepl("[[:upper:]]", substring(core, 2)) || grepl("[0-9]", core) || grepl("^[B-HJ-Z][^a-z]*$", core)
-  one <- function(part, first) {
-    core <- gsub("^[^[:alnum:]]+|[^[:alnum:]'\u2019]+$", "", part)
-    if (nzchar(core) && core %in% .APA_TITLE_LOWER) return(part)
-    if (first) return(paste0(toupper(substr(part, 1, 1)), substring(part, 2)))
-    if (nzchar(core) && keep(core)) part else tolower(part)
-  }
-  cap_next <- TRUE; out <- character(length(words))
-  for (i in seq_along(words)) {
-    parts <- strsplit(words[i], "-", fixed = TRUE)[[1]]
-    out[i] <- paste(vapply(seq_along(parts), function(j) one(parts[j], cap_next && j == 1), ""), collapse = "-")
-    cap_next <- grepl("[:?.!\u2014]$", words[i])
-  }
-  paste(out, collapse = " ")
-}
-.apa_author_list <- function(authors) {
-  one <- function(a) {
-    given <- trimws(gsub("\\([^)]*\\)", "", a$given %||% ""))
-    if (!nzchar(given)) return(a$family)
-    initials <- paste0(substr(strsplit(gsub("-", " ", given), "\\s+")[[1]], 1, 1), ".", collapse = " ")
-    paste0(a$family, ", ", initials)
-  }
-  n <- vapply(authors, one, "")
-  if (length(n) == 1) return(n)
-  if (length(n) > 20) n <- c(n[1:19], "\u2026", utils::tail(n, 1))
-  paste0(paste(utils::head(n, -1), collapse = ", "), ", & ", utils::tail(n, 1))
-}
+.apa_sentence_case <- function(title) apaw_sentence_case(title)
+.apa_author_list <- function(authors) apaw_author_list(authors)
 # One reference as officer runs: journal name and volume in italics (articles), title in italics
 # (books and other stand-alone works).
-.apa_reference_runs <- function(r) {
-  plain <- .apa_fp_text(); ital <- .apa_fp_text(italic = TRUE)
-  # Software (APA 7, Section 10.10): Author. (Year). Title (Version x) [Computer software]. DOI
-  if (identical(r$type, "software"))
-    return(list(officer::ftext(sprintf("%s (%s). ", .apa_author_list(r$authors), r$year), plain),
-                officer::ftext(r$title, ital),
-                officer::ftext(sprintf(" (Version %s) [Computer software]. https://doi.org/%s", r$version %||% "", r$doi), plain)))
-  title <- .apa_sentence_case(sub("\\.$", "", gsub(" :", ":", gsub("\\s+", " ", r$title))))
-  head <- sprintf("%s (%s). ", .apa_author_list(r$authors), r$year)
-  doi <- paste0(" https://doi.org/", r$doi)
-  if (nzchar(r$journal %||% "") && !identical(r$type, "book-chapter")) {
-    issue <- if (nzchar(r$issue %||% "")) paste0("(", r$issue, ")") else ""
-    pages <- if (nzchar(r$pages %||% "")) paste0(", ", gsub("-", "\u2013", r$pages)) else ""
-    list(officer::ftext(paste0(head, title, ". "), plain), officer::ftext(r$journal, ital),
-         if (nzchar(r$volume %||% "")) officer::ftext(", ", plain), if (nzchar(r$volume %||% "")) officer::ftext(r$volume, ital),
-         officer::ftext(paste0(if (nzchar(r$volume %||% "")) issue else "", pages, ".", doi), plain)) |> Filter(f = Negate(is.null))
-  } else if (identical(r$type, "book-chapter")) {
-    list(officer::ftext(paste0(head, title, ". In "), plain), officer::ftext(r$journal, ital),
-         officer::ftext(paste0(if (nzchar(r$pages %||% "")) paste0(" (pp. ", gsub("-", "\u2013", r$pages), ")") else "", ". ",
-                               r$publisher %||% "", ".", doi), plain))
-  } else {
-    list(officer::ftext(head, plain), officer::ftext(title, ital), officer::ftext(paste0(". ", r$publisher %||% "", ".", doi), plain))
-  }
-}
+.apa_reference_runs <- function(r) apaw_reference_runs(r, size = APA_FONT_SIZE, font = APA_FONT)
+
 # The works cited in `text` (all of the report's text), found by their in-text form:
 # "Surname, 2018", "Surname & Other, 2018" or "Surname et al., 2018" (also with the year in brackets).
 .apa_cited_keys <- function(text) {
@@ -762,8 +713,7 @@ APA_WIDE_TABLE_COLS <- 9    # wider tables go on a landscape page
   doc <- officer::body_add_break(doc)
   doc <- .apa_heading(doc, "References")
   for (e in entries[order(sort_key)]) {
-    doc <- officer::body_add_fpar(doc, do.call(officer::fpar, c(e,
-      list(fp_p = officer::fp_par(line_spacing = 2, hanging = 36, padding.left = 36)))))
+    doc <- apaw_reference_par(doc, e)
   }
   doc
 }

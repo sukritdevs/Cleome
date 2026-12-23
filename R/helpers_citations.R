@@ -422,6 +422,14 @@ REFS <- list(
     "Chen & Chen (2008) — Extended Bayesian information criteria for model selection with large model spaces",
     "https://doi.org/10.1093/biomet/asn034"
   ),
+  epskamp_panelgvar = c(
+    "Epskamp (2020) — Psychometric network models from time-series and panel data",
+    "https://doi.org/10.1007/s11336-020-09697-3"
+  ),
+  kan_2020 = c(
+    "Kan et al. (2020) — How to compare psychometric factor and network models",
+    "https://doi.org/10.3390/jintelligence8040035"
+  ),
   epskamp_ggm_2018 = c(
     "Epskamp, Waldorp, Mottus & Borsboom (2018) — The Gaussian graphical model in cross-sectional and time-series data",
     "https://doi.org/10.1080/00273171.2018.1454823"

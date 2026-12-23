@@ -11,7 +11,8 @@ psy_efa(
   nfactors = NULL,
   corr = c("auto", "poly", "pearson"),
   n_iter = 200L,
-  seed = 2026
+  seed = 2026,
+  quick = FALSE
 )
 }
 \arguments{
@@ -20,6 +21,8 @@ psy_efa(
 \item{nfactors}{NULL (use parallel analysis) or an integer}
 
 \item{corr}{"auto" (polychoric if all items look ordinal), "poly" or "pearson"}
+
+\item{quick}{skip parallel analysis and the fit-by-number-of-factors table (needs `nfactors`); used when the EFA is repeated many times}
 }
 \description{
 Exploratory factor analysis the way Anyan et al. ran it: weighted least squares

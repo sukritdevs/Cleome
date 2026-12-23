@@ -18,6 +18,7 @@ psy_run_workflow(
   factor_names = NULL,
   prespecified = NULL,
   ega_sensitivity = TRUE,
+  pa_iter = 200L,
   progress = NULL
 )
 }
@@ -29,6 +30,10 @@ psy_run_workflow(
 \item{group}{optional grouping column (invariance and group differences; two levels for the t-tests)}
 
 \item{criteria}{optional named character vector, label = column, for validity correlations}
+
+\item{props}{named shares for EFA, EGA and CFA (rescaled to sum to 1). EGA must be above 0. A share of 0 skips that
+stage: with no EFA the final structure comes from the EGA alone; with no CFA the workflow stops at the final structure
+(no confirmatory model, validity, invariance or group differences, and a `prespecified` structure is not tested).}
 
 \item{prespecified}{optional named list (factor = items) of a structure fixed in advance, compared with the derived one}
 

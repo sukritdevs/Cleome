@@ -202,6 +202,32 @@ methods_sections <- function(rv) {
     add("Batch estimation", sprintf("Networks for %d variable subsets (%s) were estimated with the same method and settings so that the subsets could be compared.", length(b$presets), .mt_list(b$presets)), character(0))
   }
 
+  if (!is.null(ap$temporal)) {
+    t <- ap$temporal
+    if (identical(t$method, "mlvar")) {
+      rnd <- function(x) switch(x %||% "orthogonal", orthogonal = "random and uncorrelated", correlated = "random and correlated", fixed = "fixed")
+      add("Networks over time", sprintf(
+        "Temporal, contemporaneous and between-persons networks of %s were estimated with a multilevel vector autoregressive model (lag 1; mlVAR package; Epskamp et al., 2018), with %s as the person identifier%s. Temporal effects were modelled as %s across persons and contemporaneous effects as %s. Edges with p < %s are reported.",
+        .mt_list(t$vars), t$id, if (nzchar(t$day %||% "")) sprintf(" and no lagged effects across days (%s)", t$day) else "",
+        rnd(t$temporal_type), rnd(t$contemporaneous_type), sub("^0", "", format(t$alpha %||% .05))),
+        c("epskamp_ggm_2018"))
+    } else {
+      add("Networks over time", sprintf(
+        "Temporal, contemporaneous and between-persons networks of %s over %d waves were estimated with a panel graphical vector autoregressive model (Epskamp, 2020) in psychonetrics, with full-information maximum likelihood. The random intercepts separate stable differences between persons from within-person change (cf. Hamaker et al., 2015). Edges not significant at \u03b1 = %s were removed and the model was refitted.",
+        .mt_list(names(t$series)), length(t$series[[1]]), sub("^0", "", format(t$prune_alpha %||% .01))),
+        c("epskamp_panelgvar", "hamaker_clpm"))
+    }
+  }
+  if (!is.null(ap$confirm)) {
+    cf <- ap$confirm
+    add("Confirmatory network testing", if (identical(cf$source, "split")) sprintf(
+      "To test whether the network structure replicates, the sample was split at random into two halves (n = %s and n = %s). An EBICglasso network was estimated in the first half, and its structure (%d of %d possible edges) was fitted to the second half as a Gaussian graphical model with absent edges fixed to zero (psychonetrics; Kan et al., 2020). Fit was judged with the \u03c7\u00b2 test, CFI, TLI, RMSEA and SRMR.",
+      .mt_int(cf$n_explore), .mt_int(cf$n), as.integer(cf$edges), as.integer(cf$possible))
+      else sprintf("The structure of the estimated network (%d of %d possible edges) was fitted to an independent dataset (N = %s) as a Gaussian graphical model with absent edges fixed to zero (psychonetrics; Kan et al., 2020). Fit was judged with the \u03c7\u00b2 test, CFI, TLI, RMSEA and SRMR.",
+                   as.integer(cf$edges), as.integer(cf$possible), .mt_int(cf$n)),
+      c("kan_2020"))
+  }
+
   # ── EGA pipeline (psychometrics page) ───────────────────────────────────
   if (!is.null(rv$psy_result)) {
     add("EGA pipeline", paste(psy_methods_text(rv$psy_result), collapse = " "),
@@ -214,6 +240,8 @@ methods_sections <- function(rv) {
   if (!is.null(rv$bridge_result)) pk <- c(pk, networktools = "networktools")
   if (!is.null(rv$r2_values) || identical(p$method, "mgm") || !is.null(ap$moderation)) pk <- c(pk, mgm = "mgm")
   if (!is.null(ap$comparison)) pk <- c(pk, NetworkComparisonTest = "NetworkComparisonTest")
+  if (identical(ap$temporal$method, "mlvar")) pk <- c(pk, mlVAR = "mlVAR")
+  if (identical(ap$temporal$method, "panelgvar") || !is.null(ap$confirm)) pk <- c(pk, psychonetrics = "psychonetrics")
   if (!is.null(rv$dag_object)) pk <- c(pk, if (identical(rv$dag_method, "pc")) c(pcalg = "pcalg") else c(bnlearn = "bnlearn"))
   vers <- vapply(pk, .mt_pkg_version, "")
   vtxt <- .mt_list(sprintf("%s (v%s)", names(pk), vers[names(pk)]))

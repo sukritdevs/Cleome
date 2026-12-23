@@ -71,6 +71,8 @@ page_ui <- function() {
     dag         = dagUI("dag"),
     moderation  = moderationUI("moderation"),
     relimp      = relimpUI("relimp"),
+    temporal    = temporalUI("temporal"),
+    confirm     = confirmUI("confirm"),
     batch       = batchUI("batch"),
     psychometrics = psychometricsUI("psy"),
     comparison  = comparisonUI("comp"),

@@ -57,6 +57,8 @@ build_replication_script <- function(rv) {
   if ((rv$missing_method %||% "") %in% c("mice_pmm", "mice_cart")) pk <- c(pk, "mice")
   if (identical(rv$missing_method, "missforest")) pk <- c(pk, "missForest")
   if (!is.null(ap$powercalc)) pk <- c(pk, "powerly")
+  if (identical(ap$temporal$method, "mlvar")) pk <- c(pk, "mlVAR")
+  if (identical(ap$temporal$method, "panelgvar") || !is.null(ap$confirm)) pk <- c(pk, "psychonetrics")
   pk <- unique(pk)
 
   add("# Cleome: R replication script\n",
@@ -285,6 +287,49 @@ build_replication_script <- function(rv) {
     for (nm in names(b$preset_vars %||% list()))
       add("preset_", make.names(nm), " <- ", .rs_vec(b$preset_vars[[nm]]), "\n")
     add("# For each preset: df_p <- data[, preset_<name>]; then repeat the estimation call from section 'Network estimation'.\n\n")
+  }
+
+  if (!is.null(ap$temporal)) {
+    t <- ap$temporal
+    add(.rs_section(nxt(), "Networks over time"))
+    if (identical(t$method, "mlvar")) {
+      add("tn_fit <- mlVAR::mlVAR(data, vars = ", .rs_vec(t$vars), ", idvar = ", .rs_q(t$id),
+          if (nzchar(t$beep %||% "")) paste0(", beepvar = ", .rs_q(t$beep)) else "",
+          if (nzchar(t$day %||% "")) paste0(", dayvar = ", .rs_q(t$day)) else "",
+          ",\n  lags = 1, temporal = ", .rs_q(t$temporal_type), ", contemporaneous = ", .rs_q(t$contemporaneous_type), ", estimator = \"lmer\")\n",
+          "temporal        <- mlVAR::getNet(tn_fit, \"temporal\", nonsig = \"hide\", alpha = ", .rs_num(t$alpha), ")   # rows = from, columns = to\n",
+          "contemporaneous <- mlVAR::getNet(tn_fit, \"contemporaneous\", nonsig = \"hide\", alpha = ", .rs_num(t$alpha), ")\n",
+          "between         <- mlVAR::getNet(tn_fit, \"between\", nonsig = \"hide\", alpha = ", .rs_num(t$alpha), ")\n\n")
+    } else {
+      add("design <- rbind(\n", paste0("  ", names(t$series), " = ", vapply(t$series, .rs_vec, ""), collapse = ",\n"), "\n)\n",
+          "pg <- psychonetrics::panelgvar(data[, as.vector(t(design))], vars = design, estimator = \"FIML\")\n",
+          "pg <- psychonetrics::runmodel(pg)\n",
+          "pg <- psychonetrics::runmodel(psychonetrics::prune(pg, alpha = ", .rs_num(t$prune_alpha), "))\n",
+          "psychonetrics::fit(pg)\n",
+          "temporal        <- psychonetrics::getmatrix(pg, \"PDC\")   # rows = from, columns = to\n",
+          "contemporaneous <- psychonetrics::getmatrix(pg, \"omega_zeta_within\")\n",
+          "between         <- psychonetrics::getmatrix(pg, \"omega_zeta_between\")\n\n")
+    }
+  }
+  if (!is.null(ap$confirm)) {
+    cf <- ap$confirm
+    add(.rs_section(nxt(), "Confirmatory network testing"))
+    if (identical(cf$source, "split")) {
+      add("cf_vars <- ", .rs_vec(cf$vars), "\n",
+          "set.seed(2026)\n",
+          "explore <- sort(sample.int(nrow(data), floor(nrow(data) / 2))); confirm <- setdiff(seq_len(nrow(data)), explore)\n",
+          "cf_net <- bootnet::estimateNetwork(data[explore, cf_vars], default = \"EBICglasso\", tuning = ", .rs_num(cf$gamma),
+          ", corMethod = ", .rs_q(cf$cor_method %||% "cor_auto"), ")\n",
+          "structure <- (cf_net$graph != 0) * 1\n",
+          "cf_data <- data[confirm, cf_vars]\n")
+    } else {
+      add("structure <- (W != 0) * 1   # W: the weight matrix from section 'Network estimation'\n",
+          "cf_data <- read.csv(", .rs_q(cf$file %||% "confirmatory_data.csv"), ", check.names = FALSE)[, colnames(structure)]\n")
+    }
+    add("diag(structure) <- 0\n",
+        "cf <- psychonetrics::ggm(cf_data, omega = structure, estimator = if (anyNA(cf_data)) \"FIML\" else \"ML\")\n",
+        "cf <- psychonetrics::runmodel(cf)\n",
+        "psychonetrics::fit(cf)   # chisq, df, pvalue, cfi, tli, rmsea (90% CI), srmr\n\n")
   }
 
   # ── scale validation ───────────────────────────────────────────────────────

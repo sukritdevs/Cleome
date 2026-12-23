@@ -118,6 +118,7 @@ app_server <- function(input, output, session) {
     # Shell state
     dark_mode    = FALSE,
     project_name = NULL,
+    temporal_result = NULL, confirm_result = NULL,   # Networks over time / Confirm a network
     export_moderation = NULL, export_relimp = NULL, export_nct = NULL, export_psy = NULL,   # result tables offered by Report & Export
     analysis_params = list(),   # settings each analysis was run with (drives the replication script)
     visited      = character(0),   # pages the user has opened (drives the green status dots)
@@ -570,6 +571,8 @@ app_server <- function(input, output, session) {
   batchServer(         "batch",   rv)
   moderationServer(    "moderation", rv)
   relimpServer(        "relimp",  rv)
+  temporalServer(      "temporal", rv)
+  confirmServer(       "confirm", rv)
   visualizationServer( "viz",     rv)
   centralityServer(    "cen",     rv)
   stabilityServer(     "stab",    rv)

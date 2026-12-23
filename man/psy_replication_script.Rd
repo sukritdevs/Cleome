@@ -2,14 +2,16 @@
 % Please edit documentation in R/helpers_psychometrics_script.R
 \name{psy_replication_script}
 \alias{psy_replication_script}
-\title{A standalone R script that repeats the scale-validation analysis with the
+\title{A standalone R script that repeats the EGA-pipeline analysis with the
 packages behind it (psych, EGAnet, lavaan, semTools), no Cleome needed.
+Only the stages that were run appear (a stage whose share was 0 is skipped).
 `res` is the stored workflow result; `items` the item columns.}
 \usage{
 psy_replication_script(res, items = res$items)
 }
 \description{
-A standalone R script that repeats the scale-validation analysis with the
+A standalone R script that repeats the EGA-pipeline analysis with the
 packages behind it (psych, EGAnet, lavaan, semTools), no Cleome needed.
+Only the stages that were run appear (a stage whose share was 0 is skipped).
 `res` is the stored workflow result; `items` the item columns.
 }
