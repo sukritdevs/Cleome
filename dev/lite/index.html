@@ -83,6 +83,8 @@
           if (finished) return;
           finished = true;
           loader.classList.add("cl-done");
+          // Ask the browser to keep the saved files, so it does not clear them when disk space runs low.
+          try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
           setTimeout(function () { loader.style.display = "none"; }, 500);
         }
         var lastLoaded = 0, lastChange = Date.now();
