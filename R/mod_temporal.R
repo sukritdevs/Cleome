@@ -120,7 +120,7 @@ temporalServer <- function(id, rv) {
           rationale = "Repeated measurements within persons: temporal, contemporaneous and between-persons networks.",
           citation_keys = "epskamp_ggm_2018")
       } else {
-        record_analysis(rv, "temporal", list(method = "panelgvar", series = res$series, prune_alpha = res$prune_alpha))
+        record_analysis(rv, "temporal", list(method = "panelgvar", series = res$series, prune_alpha = res$prune_alpha, stepup = res$stepup))
         log_decision(rv, "Networks over time", "Model",
           sprintf("Panel GVAR (psychonetrics, FIML, pruned at alpha = %s); %d variables over %d waves", res$prune_alpha, length(res$vars), res$waves),
           rationale = "Panel data: random intercepts separate stable differences between people from within-person change.",
@@ -133,8 +133,9 @@ temporalServer <- function(id, rv) {
       txt <- if (r$method == "mlvar")
         sprintf("mlVAR on %d persons, %s measurements (median %s per person, fewest %s). Edges with p < %s shown.",
                 r$n_persons, format(r$n_obs, big.mark = ","), r$t_median, r$t_min, sub("^0", "", r$alpha))
-      else sprintf("Panel GVAR on %d people over %d waves. Fit: CFI = %s, RMSEA = %s.", r$n_persons, r$waves,
-                   .tn_num0(r$fit[["cfi"]]), .tn_num0(r$fit[["rmsea"]]))
+      else sprintf("Panel GVAR on %d people over %d waves. Final model: CFI = %s, RMSEA = %s, BIC = %.1f; saturated model: CFI = %s, RMSEA = %s, BIC = %.1f.",
+                   r$n_persons, r$waves, .tn_num0(r$fit[["cfi"]]), .tn_num0(r$fit[["rmsea"]]), r$fit[["bic"]],
+                   .tn_num0(r$fit_saturated[["cfi"]]), .tn_num0(r$fit_saturated[["rmsea"]]), r$fit_saturated[["bic"]])
       counts <- sprintf("%d temporal, %d contemporaneous and %s between-persons edges.",
                         tn_edge_count(r$temporal, TRUE), tn_edge_count(r$contemporaneous),
                         if (is.null(r$between)) "no" else tn_edge_count(r$between))
@@ -145,6 +146,8 @@ temporalServer <- function(id, rv) {
         if (r$method == "mlvar" && ((r$temporal_type == "correlated" || r$contemporaneous_type == "correlated") && length(r$vars) > 8 ||
                                     length(r$vars) > 20)) div(class = "alert alert-warning small",
           "The two-step estimator handles about 8 variables with correlated random effects and about 20 with uncorrelated ones (Epskamp et al., 2018); with more, consider fewer variables or uncorrelated random effects."),
+        if (r$method == "panelgvar" && r$n_persons < 500) div(class = "alert alert-warning small",
+          "Fewer than 500 people: the simulations behind this method started at 500, and estimation often failed or missed edges at the smaller sizes (Epskamp, 2020). Treat the networks as tentative."),
         if (is.null(r$between)) div(class = "alert alert-warning small",
           "The between-persons network could not be estimated: the person means barely differ, or there are too few persons."))
     })

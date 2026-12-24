@@ -309,6 +309,7 @@ build_replication_script <- function(rv) {
           "pg <- psychonetrics::panelgvar(data[, as.vector(t(design))], vars = design, estimator = \"FIML\")\n",
           "pg <- psychonetrics::runmodel(pg)\n",
           "pg <- psychonetrics::runmodel(psychonetrics::prune(pg, alpha = ", .rs_num(t$prune_alpha), "))\n",
+          if (isTRUE(t$stepup)) "pg <- psychonetrics::stepup(pg, criterion = \"bic\")   # add edges back while BIC improves (Epskamp, 2020)\n",
           "psychonetrics::fit(pg)\n",
           "temporal        <- psychonetrics::getmatrix(pg, \"PDC\")   # rows = from, columns = to\n",
           "contemporaneous <- psychonetrics::getmatrix(pg, \"omega_zeta_within\")\n",

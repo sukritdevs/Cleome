@@ -84,3 +84,21 @@ test_that("the Word report's Method section includes them, with their references
   expect_true(any(grepl("independent dataset (N = 250)", paras, fixed = TRUE)))
   expect_true("kan_2020" %in% .apa_cited_keys(paste(paras, collapse = " ")))
 })
+
+test_that("the panel GVAR prunes, adds edges back by BIC, and recovers a planted lagged effect", {
+  skip_if_not_installed("psychonetrics")
+  set.seed(7)
+  n <- 800; waves <- 4
+  mx <- rnorm(n); my <- .5 * mx + rnorm(n)                    # stable differences between people
+  x <- matrix(0, n, waves); y <- x
+  x[, 1] <- rnorm(n); y[, 1] <- rnorm(n)
+  for (t in 2:waves) { x[, t] <- .3 * x[, t - 1] + rnorm(n); y[, t] <- .2 * y[, t - 1] + .35 * x[, t - 1] + rnorm(n) }
+  d <- data.frame(x + mx, y + my); names(d) <- c(paste0("x_t", 1:waves), paste0("y_t", 1:waves))
+  r <- fit_panel_networks(d, tn_wave_series(names(d)))
+  expect_true(r$stepup)
+  expect_gt(r$temporal["x", "y"], .1)                          # x -> y, rows = from
+  expect_true(all(c("cfi", "rmsea", "bic") %in% names(r$fit_saturated)))
+  rv <- list(analysis_params = list(temporal = list(method = "panelgvar", series = r$series, prune_alpha = .01, stepup = TRUE)))
+  expect_match(paste(unlist(lapply(methods_sections(rv), `[[`, "text")), collapse = " "), "step-up search", fixed = TRUE)
+  expect_match(build_replication_script(rv), "psychonetrics::stepup(pg", fixed = TRUE)
+})

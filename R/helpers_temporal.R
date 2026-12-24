@@ -93,22 +93,31 @@ fit_mlvar_networks <- function(df, vars, id, beep = NULL, day = NULL, temporal =
 
 # ── Panel data: panel GVAR ────────────────────────────────────────────────────
 
-fit_panel_networks <- function(df, series, prune_alpha = .01) {
+fit_panel_networks <- function(df, series, prune_alpha = .01, stepup = TRUE) {
   if (!requireNamespace("psychonetrics", quietly = TRUE)) stop("The psychonetrics package is not installed.")
   waves <- unique(lengths(series))
   if (length(waves) != 1 || waves < 3) stop("Every variable needs the same number of waves, at least three.")
   design <- do.call(rbind, series); rownames(design) <- names(series)
   mod <- psychonetrics::panelgvar(df[unlist(series)], vars = design, estimator = "FIML", verbose = FALSE)
   mod <- psychonetrics::runmodel(mod, verbose = FALSE)
-  if (!is.null(prune_alpha)) mod <- psychonetrics::runmodel(psychonetrics::prune(mod, alpha = prune_alpha, verbose = FALSE), verbose = FALSE)
+  saturated <- mod
+  # Epskamp (2020): prune at alpha = .01, then add edges back while BIC improves (pruning alone
+  # finds too few true edges in his simulations). The step-up search is the fast variant.
+  if (!is.null(prune_alpha)) {
+    mod <- psychonetrics::runmodel(psychonetrics::prune(mod, alpha = prune_alpha, verbose = FALSE), verbose = FALSE)
+    if (isTRUE(stepup)) mod <- tryCatch(psychonetrics::stepup(mod, criterion = "bic", verbose = FALSE), error = function(e) mod)
+  }
   named <- function(m) { dimnames(m) <- list(names(series), names(series)); m }
   utils::capture.output(fm <- psychonetrics::fit(mod))   # fit() also prints its table
+  utils::capture.output(fs <- psychonetrics::fit(saturated))
+  cmp <- tryCatch(utils::capture.output(cm <- psychonetrics::compare(saturated = saturated, final = mod)), error = function(e) NULL)
   # PDC rows are "from", columns "to", as in the mlVAR temporal network above.
   list(method = "panelgvar", vars = names(series), series = series, waves = waves, prune_alpha = prune_alpha,
        temporal = named(psychonetrics::getmatrix(mod, "PDC")),
        contemporaneous = named(psychonetrics::getmatrix(mod, "omega_zeta_within")),
        between = named(psychonetrics::getmatrix(mod, "omega_zeta_between")),
-       fit = stats::setNames(fm$Value, fm$Measure), n_persons = nrow(df))
+       fit = stats::setNames(fm$Value, fm$Measure), fit_saturated = stats::setNames(fs$Value, fs$Measure),
+       stepup = isTRUE(stepup) && !is.null(prune_alpha), n_persons = nrow(df))
 }
 
 # Strongest edges of a network as text rows (directed: from -> to).
