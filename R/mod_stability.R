@@ -260,7 +260,8 @@ stabilityServer <- function(id, rv) {
           interpret_note(
             interpret = list(
               tags$p("Two edges that look different in your network may not be statistically distinguishable once sampling variability is taken into account. This matrix compares every pair of edges using their bootstrap distributions: a ", tags$b("black"), " cell means the two edges differ significantly, a ", tags$b("grey"), " cell means no reliable difference. The diagonal shows each edge's own CI width."),
-              tags$p("Do not rank or compare individual edge weights (for example, to say one symptom pair is 'stronger' than another) unless the difference test supports it.")
+              tags$p("Do not rank or compare individual edge weights (for example, to say one symptom pair is 'stronger' than another) unless the difference test supports it."),
+              tags$p("The tests are not corrected for multiple comparisons, which is not feasible here, and a difference that is not significant does not show that two edges are equal (Epskamp et al., 2018).")
             ),
             report = "Bootstrapped difference tests indicated that the strongest edges (e.g., A\u2013B and C\u2013D) did not differ significantly from one another, so the ordering of the top edges should be interpreted with caution (Epskamp et al., 2018).",
             ref_keys = c("epskamp_bootnet", "burger_reporting_standards")
