@@ -226,9 +226,11 @@ methods_sections <- function(rv) {
   if (!is.null(ap$confirm)) {
     cf <- ap$confirm
     add("Confirmatory network testing", if (identical(cf$source, "split")) sprintf(
-      "To test whether the network structure replicates, the sample was split at random into two halves (n = %s and n = %s). An EBICglasso network was estimated in the first half, and its structure (%d of %d possible edges) was fitted to the second half as a Gaussian graphical model with absent edges fixed to zero (psychonetrics; Kan et al., 2020). Fit was judged with the \u03c7\u00b2 test, CFI, TLI, RMSEA and SRMR.",
-      .mt_int(cf$n_explore), .mt_int(cf$n), as.integer(cf$edges), as.integer(cf$possible))
-      else sprintf("The structure of the estimated network (%d of %d possible edges) was fitted to an independent dataset (N = %s) as a Gaussian graphical model with absent edges fixed to zero (psychonetrics; Kan et al., 2020). Fit was judged with the \u03c7\u00b2 test, CFI, TLI, RMSEA and SRMR.",
+      "To test whether the network structure replicates, the sample was split at random into two halves (n = %s and n = %s). %s was estimated in the first half, and its structure (%d of %d possible edges) was fitted to the second half as a Gaussian graphical model with absent edges fixed to zero (psychonetrics; Kan et al., 2020). Fit was judged with the \u03c7\u00b2 test, CFI, TLI, RMSEA and SRMR (good: RMSEA \u2264 .05 and CFI > .97; acceptable: RMSEA \u2264 .08 and CFI \u2265 .95).",
+      .mt_int(cf$n_explore), .mt_int(cf$n),
+      if (identical(cf$explore, "pruned")) "A partial-correlation network pruned at \u03b1 = .01" else "An EBICglasso network",
+      as.integer(cf$edges), as.integer(cf$possible))
+      else sprintf("The structure of the estimated network (%d of %d possible edges) was fitted to an independent dataset (N = %s) as a Gaussian graphical model with absent edges fixed to zero (psychonetrics; Kan et al., 2020). Fit was judged with the \u03c7\u00b2 test, CFI, TLI, RMSEA and SRMR (good: RMSEA \u2264 .05 and CFI > .97; acceptable: RMSEA \u2264 .08 and CFI \u2265 .95).",
                    as.integer(cf$edges), as.integer(cf$possible), .mt_int(cf$n)),
       c("kan_2020"))
   }

@@ -164,11 +164,30 @@ confirm_network <- function(adjacency, data, estimator = "ML") {
        omega = psychonetrics::getmatrix(mod, "omega"))
 }
 
-# Conventional SEM cut-offs (Hu & Bentler, 1999), used here as rough guides only.
+# The criteria Kan et al. (2020) used for confirmatory network fit (after Schermelleh-Engel et al., 2003):
+# good when RMSEA <= .05 and CFI > .97; acceptable when RMSEA <= .08 and CFI >= .95; RMSEA above .10
+# unacceptable. Rough guides, as for factor models.
 tn_confirm_verdict <- function(r) {
-  good <- isTRUE(r$cfi >= .95 && r$rmsea <= .06)
-  poor <- isTRUE(r$cfi < .90 || r$rmsea > .10)
-  if (good) "good" else if (poor) "poor" else "acceptable"
+  good <- isTRUE(r$rmsea <= .05 && r$cfi > .97)
+  acceptable <- isTRUE(r$rmsea <= .08 && r$cfi >= .95)
+  if (good) "good" else if (acceptable) "acceptable" else "poor"
+}
+
+# The structure to test, from the exploratory half: EBICglasso (Cleome's default network) or, as in
+# Kan et al. (2020), the full partial-correlation network pruned at alpha = .01 (psychonetrics).
+tn_explore_structure <- function(df, method = c("ebicglasso", "pruned"), gamma = .5, cor_method = "cor_auto", alpha = .01) {
+  method <- match.arg(method)
+  if (method == "ebicglasso") {
+    net <- bootnet::estimateNetwork(df, default = "EBICglasso", tuning = gamma, corMethod = cor_method, verbose = FALSE)
+    adj <- net$graph
+  } else {
+    if (!requireNamespace("psychonetrics", quietly = TRUE)) stop("The psychonetrics package is not installed.")
+    m <- psychonetrics::runmodel(psychonetrics::ggm(df, estimator = "ML", verbose = FALSE), verbose = FALSE)
+    m <- psychonetrics::runmodel(psychonetrics::prune(m, alpha = alpha, verbose = FALSE), verbose = FALSE)
+    adj <- psychonetrics::getmatrix(m, "omega")
+  }
+  dimnames(adj) <- list(names(df), names(df))
+  adj
 }
 
 .tn_num0 <- function(x, d = 3) sub("^(-?)0\\.", "\\1.", formatC(round(x, d) + 0, format = "f", digits = d))

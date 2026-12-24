@@ -50,6 +50,11 @@ test_that("a network's structure fits new data from the same model and not a wro
   expect_equal(tn_confirm_verdict(bad), "poor")
   expect_match(tn_fit_text(ok), "^\u03c7\u00b2\\(10\\) = .*CFI = (1\\.000|\\.9[0-9]{2})")
   expect_error(confirm_network(right, d[, 1:3]), "missing")
+  # The structure from the exploratory half, both ways; the pruned network finds the planted chain.
+  pr <- tn_explore_structure(d[sp$explore, ], "pruned")
+  expect_equal(sum(pr[upper.tri(pr)] != 0), 5)
+  expect_equal(tn_confirm_verdict(confirm_network(pr, d[sp$confirm, ])), "good")
+  expect_true(sum(tn_explore_structure(d[sp$explore, ], "ebicglasso", cor_method = "cor") != 0) > 0)
   dm <- d[sp$confirm, ]; dm[1:20, 1] <- NA                # missing values: FIML
   expect_equal(confirm_network(right, dm)$estimator, "FIML")
 })

@@ -207,7 +207,7 @@ confirmServer <- function(id, rv) {
           technical = tagList(tags$p(
             "The structure is fitted as a Gaussian graphical model (psychonetrics::ggm, maximum likelihood, FIML when data are missing) with the absent edges fixed to 0. ",
             "Fit is judged with \u03c7\u00b2, CFI, TLI, RMSEA and SRMR, as for a confirmatory factor model. ",
-            "The cut-offs (CFI \u2265 .95, RMSEA \u2264 .06) come from factor models and are rough guides here.")),
+            "Fit is judged as Kan et al. (2020) did: good when RMSEA \u2264 .05 and CFI > .97, acceptable when RMSEA \u2264 .08 and CFI \u2265 .95. These cut-offs come from factor models and are rough guides here.")),
           warning = "Testing the structure on the same data it was estimated from says little: the fit will look good by construction.",
           ref_keys = c("kan_2020", "epskamp_ggm_2018")),
         layout_sidebar(
@@ -218,7 +218,9 @@ confirmServer <- function(id, rv) {
               p(class = "small text-muted", "Uses the network from Estimate. The file needs the same variable names."),
               fileInput(ns("cf_file"), "Confirmatory data (CSV)", accept = ".csv")),
             conditionalPanel(sprintf("input['%s'] == 'split'", ns("cf_source")),
-              p(class = "small text-muted", "A random half (seed 2026) is used to estimate an EBICglasso network with the settings from Estimate, the other half to test it.")),
+              p(class = "small text-muted", "A random half (seed 2026) is used to find the structure, the other half to test it."),
+              radioButtons(ns("cf_explore"), "Structure found with", c("EBICglasso, with the settings from Estimate" = "ebicglasso",
+                           "Partial correlations pruned at \u03b1 = .01 (Kan et al., 2020)" = "pruned"), "ebicglasso")),
             actionButton(ns("cf_run"), "Test the structure", class = "btn-primary w-100", icon = icon("play"))),
           div(uiOutput(ns("cf_result")))
         )
@@ -242,17 +244,16 @@ confirmServer <- function(id, rv) {
           p <- rv$estimation_params %||% list()
           gamma <- suppressWarnings(as.numeric(p$gamma %||% NA)); if (is.na(gamma)) gamma <- .5
           cor_method <- if (identical(p$cor_type, "spearman")) "spearman" else "cor_auto"
-          net <- bootnet::estimateNetwork(df[sp$explore, ], default = "EBICglasso", tuning = gamma,
-                                          corMethod = cor_method, verbose = FALSE)
-          adj <- net$graph; dimnames(adj) <- list(names(df), names(df))
+          explore <- input$cf_explore %||% "ebicglasso"
+          adj <- tn_explore_structure(df[sp$explore, ], explore, gamma, cor_method)
           out <- confirm_network(adj, df[sp$confirm, ])
-          c(out, list(source = "split", n_explore = length(sp$explore), gamma = gamma, cor_method = cor_method, vars = names(df)))
+          c(out, list(source = "split", explore = explore, n_explore = length(sp$explore), gamma = gamma, cor_method = cor_method, vars = names(df)))
         }
       }), error = function(e) { showNotification(conditionMessage(e), type = "error", duration = 15); NULL })
       req(res)
       res$verdict <- tn_confirm_verdict(res)
       rv$confirm_result <- res
-      record_analysis(rv, "confirm", res[intersect(c("source", "estimator", "n", "n_explore", "edges", "possible", "gamma", "cor_method", "vars", "file"), names(res))])
+      record_analysis(rv, "confirm", res[intersect(c("source", "explore", "estimator", "n", "n_explore", "edges", "possible", "gamma", "cor_method", "vars", "file"), names(res))])
       log_decision(rv, "Confirmatory testing", "Data for the test",
         if (res$source == "split") sprintf("Random split (seed 2026): EBICglasso on %d rows, structure tested on the other %d", res$n_explore, res$n)
         else sprintf("Network from Estimate tested on a second dataset (%s, N = %d)", res$file, res$n),

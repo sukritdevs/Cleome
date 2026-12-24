@@ -345,6 +345,7 @@ TOOLTIPS <- c(
   tn_run = "Estimate the temporal, contemporaneous and between-persons networks.",
   cf_source = "Split: estimate the network on a random half and test its structure on the other half. Second dataset: test the network from Estimate on independent data.",
   cf_file = "A CSV file with the same variable names as the network.",
+  cf_explore = "How the structure is found in the first half: the regularised EBICglasso network Cleome uses elsewhere, or the unregularised partial-correlation network with non-significant edges removed, as in Kan et al. (2020).",
   cf_run = "Fit the network's structure (which edges exist) to the confirmatory data and report its fit.",
   dl_relimp_png = "Download the figure as PNG.",
   dl_relimp_csv = "Download the edge table as CSV.",
