@@ -171,7 +171,7 @@ TOOLTIPS <- c(
   n_cores_ui = "How many CPU cores to use. More cores = faster, but leave one free for your computer.",
   show_only_nonzero = "Hide edges that are zero in your estimated network, leaving the plot readable.",
   ci_plot_width = "Font size on the confidence-interval plot.",
-  show_sig_points = "Colour a dot green when the interval excludes zero, grey otherwise.",
+  show_sig_points = "Colour a dot green when the interval excludes zero, grey otherwise. For regularised networks (EBICglasso) this is not a significance test: the intervals show precision, and an edge is already in the network because the penalty kept it.",
   show_mean_bar = "Draw the bootstrap mean next to your sample estimate.",
   show_ci_bars = "Draw the 95% confidence intervals.",
   diff_text_size = "Font size on the edge-difference plot.",
