@@ -136,7 +136,8 @@ temporalServer <- function(id, rv) {
                 r$n_persons, format(r$n_obs, big.mark = ","), r$t_median, r$t_min, sub("^0", "", r$alpha))
       else sprintf("Panel GVAR on %d people over %d waves. Final model: CFI = %s, RMSEA = %s, BIC = %.1f; saturated model: CFI = %s, RMSEA = %s, BIC = %.1f.",
                    r$n_persons, r$waves, .tn_num0(r$fit[["cfi"]]), .tn_num0(r$fit[["rmsea"]]), r$fit[["bic"]],
-                   .tn_num0(r$fit_saturated[["cfi"]]), .tn_num0(r$fit_saturated[["rmsea"]]), r$fit_saturated[["bic"]])
+                   .tn_num0(r$fit_saturated[["cfi"]]), .tn_num0(r$fit_saturated[["rmsea"]]), r$fit_saturated[["bic"]]) |>
+             paste("CFI is computed against psychonetrics' baseline with stationary random intercepts, which is stricter than the independence baseline of older reports, so it comes out lower: on Epskamp's (2020) panel example it gives .95 where the paper reported .97.")
       counts <- sprintf("%d temporal, %d contemporaneous and %s between-persons edges.",
                         tn_edge_count(r$temporal, TRUE), tn_edge_count(r$contemporaneous),
                         if (is.null(r$between)) "no" else tn_edge_count(r$between))
@@ -224,7 +225,7 @@ confirmServer <- function(id, rv) {
             conditionalPanel(sprintf("input['%s'] == 'split'", ns("cf_source")),
               p(class = "small text-muted", "A random half (seed 2026) is used to find the structure, the other half to test it."),
               radioButtons(ns("cf_explore"), "Structure found with", c("EBICglasso, with the settings from Estimate" = "ebicglasso",
-                           "Partial correlations pruned at \u03b1 = .01 (Kan et al., 2020)" = "pruned"), "ebicglasso")),
+                           "Partial correlations pruned at \u03b1 = .01, then step-up search (Kan et al., 2020)" = "pruned"), "ebicglasso")),
             actionButton(ns("cf_run"), "Test the structure", class = "btn-primary w-100", icon = icon("play"))),
           div(uiOutput(ns("cf_result")))
         )

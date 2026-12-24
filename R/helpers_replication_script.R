@@ -326,7 +326,8 @@ build_replication_script <- function(rv) {
           "explore <- sort(sample.int(nrow(data), floor(nrow(data) / 2))); confirm <- setdiff(seq_len(nrow(data)), explore)\n",
           if (identical(cf$explore, "pruned")) paste0(
             "cf_net <- psychonetrics::runmodel(psychonetrics::ggm(data[explore, cf_vars], estimator = \"ML\"))\n",
-            "cf_net <- psychonetrics::runmodel(psychonetrics::prune(cf_net, alpha = 0.01))   # as in Kan et al. (2020)\n",
+            "cf_net <- psychonetrics::runmodel(psychonetrics::prune(cf_net, alpha = 0.01, recursive = TRUE))   # as in Kan et al. (2020)\n",
+            "cf_net <- psychonetrics::stepup(cf_net, alpha = 0.01, criterion = \"bic\")\n",
             "structure <- (psychonetrics::getmatrix(cf_net, \"omega\") != 0) * 1\n")
           else paste0(
             "cf_net <- bootnet::estimateNetwork(data[explore, cf_vars], default = \"EBICglasso\", tuning = ", .rs_num(cf$gamma),

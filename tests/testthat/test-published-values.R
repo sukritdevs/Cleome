@@ -70,3 +70,56 @@ test_that("DAG: PC algorithm on gmG as Cleome runs it, against Kalisch et al. (2
   adj <- extract_pc_adjacency(fit, names(d))
   expect_equal(dim(adj), c(8L, 8L)); expect_true(all(adj %in% 0:1))
 })
+
+test_that("panel networks: psychonetrics' panel model on the LISS summary statistics of Epskamp (2020, Psychometrika)", {
+  # Summary statistics from the paper's supplement (osf.io/z5hbs), downloaded at test time, not redistributed.
+  f <- file.path(tools::R_user_dir("Cleome", "cache"), "published-data", "LISSSummaryStatistics.RData")
+  if (!file.exists(f)) {
+    dir.create(dirname(f), recursive = TRUE, showWarnings = FALSE)
+    ok <- tryCatch(utils::download.file("https://osf.io/download/e2uca/", f, mode = "wb", quiet = TRUE) == 0, error = function(e) FALSE)
+    if (!ok) { unlink(f); skip("LISS summary statistics could not be downloaded") }
+  }
+  e <- new.env(); load(f, envir = e)
+  fit_liss <- function(baseline) {
+    m <- withCallingHandlers(psychonetrics::dlvm1(covs = e$covMat, nobs = e$nobs, vars = e$varMat, lambda = e$lambda,
+      within_latent = "ggm", within_residual = "chol", between_latent = "ggm", between_residual = "chol",
+      latents = e$latents, covtype = "ML", baseline = baseline, verbose = FALSE),
+      warning = function(w) if (grepl("'empty'", conditionMessage(w))) invokeRestart("muffleWarning"))
+    m <- psychonetrics::runmodel(m, verbose = FALSE)
+    m <- psychonetrics::fixpar(m, "lowertri_epsilon_between", "feelgood_myself", "feelgood_myself", verbose = FALSE)
+    psychonetrics::runmodel(m, verbose = FALSE)@fitmeasures
+  }
+  # The paper (psychonetrics 0.4) used the independence baseline: chi2(2118) = 5686.50, RMSEA .024 [.023, .024],
+  # CFI = TLI = .97, NFI .95.
+  ind <- fit_liss("independence")
+  pub(ind$chisq, 5686.50, .1); expect_equal(ind$df, 2118)
+  pub(unlist(ind[c("rmsea", "rmsea.ci.lower", "rmsea.ci.upper", "cfi", "tli", "nfi")]), c(.024, .023, .024, .97, .97, .95), .006)
+  # The current default baseline (stationary random intercepts), which Cleome's panel GVAR reports, gives a lower CFI:
+  # the app says so next to the fit.
+  def <- fit_liss("stationary_random_intercept")
+  pub(def$chisq, 5686.50, .1); expect_lt(def$cfi, ind$cfi); pub(def$cfi, .95, .006)
+})
+
+test_that("confirm a network: Kan et al. (2020, J Intell 8(4), Table 2), WAIS-IV network from the US sample fitted to the Hungarian sample", {
+  # The two published correlation matrices from the authors' repository (github.com/kjkan/mcfarland),
+  # downloaded at test time, not redistributed. Cleome works on raw data, so data are generated whose sample
+  # correlation matrix equals each published one exactly (MASS::mvrnorm, empirical = TRUE).
+  get <- function(file) {
+    f <- file.path(tools::R_user_dir("Cleome", "cache"), "published-data", file)
+    if (!file.exists(f)) {
+      dir.create(dirname(f), recursive = TRUE, showWarnings = FALSE)
+      ok <- tryCatch(utils::download.file(paste0("https://raw.githubusercontent.com/KJKan/mcfarland/master/", file), f,
+                                          mode = "wb", quiet = TRUE) == 0, error = function(e) FALSE)
+      if (!ok) { unlink(f); skip(paste(file, "could not be downloaded")) }
+    }
+    e <- new.env(); load(f, envir = e); e[[sub("\\.Rdata$", "", file)]]
+  }
+  us <- get("WAIS_US.Rdata"); hu <- get("WAIS_Hungary.Rdata")
+  as_data <- function(R, n) { set.seed(1); d <- as.data.frame(MASS::mvrnorm(n, rep(0, ncol(R)), R, empirical = TRUE)); names(d) <- colnames(R); d }
+  adj <- tn_explore_structure(as_data(us, 1800), "pruned")
+  expect_equal(sum(adj[upper.tri(adj)] != 0), 53)              # 105 - 52 df in the Hungarian fit
+  r <- confirm_network(adj, as_data(hu, 1112))
+  pub(r$chisq, 129.96, .006); expect_equal(r$df, 52)
+  pub(c(r$cfi, r$tli), c(.99, .99), .006)
+  pub(c(r$rmsea, r$rmsea_lo, r$rmsea_hi), c(.037, .029, .045))
+})

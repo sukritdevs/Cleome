@@ -194,7 +194,10 @@ tn_confirm_verdict <- function(r) {
 }
 
 # The structure to test, from the exploratory half: EBICglasso (Cleome's default network) or, as in
-# Kan et al. (2020), the full partial-correlation network pruned at alpha = .01 (psychonetrics).
+# Kan et al. (2020), the full partial-correlation network pruned at alpha = .01 (psychonetrics). Their
+# code (github.com/kjkan/mcfarland) prunes recursively and then runs a step-up search on BIC; pruning
+# once without the step-up keeps far fewer edges (39 instead of 53 on their WAIS-IV data) and fits the
+# second sample much worse.
 tn_explore_structure <- function(df, method = c("ebicglasso", "pruned"), gamma = .5, cor_method = "cor_auto", alpha = .01) {
   method <- match.arg(method)
   if (method == "ebicglasso") {
@@ -203,7 +206,8 @@ tn_explore_structure <- function(df, method = c("ebicglasso", "pruned"), gamma =
   } else {
     if (!requireNamespace("psychonetrics", quietly = TRUE)) stop("The psychonetrics package is not installed.")
     m <- psychonetrics::runmodel(psychonetrics::ggm(df, estimator = "ML", verbose = FALSE), verbose = FALSE)
-    m <- psychonetrics::runmodel(psychonetrics::prune(m, alpha = alpha, verbose = FALSE), verbose = FALSE)
+    m <- psychonetrics::runmodel(psychonetrics::prune(m, alpha = alpha, recursive = TRUE, verbose = FALSE), verbose = FALSE)
+    m <- tryCatch(psychonetrics::stepup(m, alpha = alpha, criterion = "bic", verbose = FALSE), error = function(e) m)
     adj <- psychonetrics::getmatrix(m, "omega")
   }
   dimnames(adj) <- list(names(df), names(df))
