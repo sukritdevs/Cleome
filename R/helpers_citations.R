@@ -422,6 +422,10 @@ REFS <- list(
     "Chen & Chen (2008) — Extended Bayesian information criteria for model selection with large model spaces",
     "https://doi.org/10.1093/biomet/asn034"
   ),
+  bringmann_2013 = c(
+    "Bringmann et al. (2013) \u2014 A network approach to psychopathology: New insights into clinical longitudinal data",
+    "https://doi.org/10.1371/journal.pone.0060188"
+  ),
   epskamp_panelgvar = c(
     "Epskamp (2020) — Psychometric network models from time-series and panel data",
     "https://doi.org/10.1007/s11336-020-09697-3"

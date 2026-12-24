@@ -209,8 +209,12 @@ methods_sections <- function(rv) {
       add("Networks over time", sprintf(
         "Temporal, contemporaneous and between-persons networks of %s were estimated with a multilevel vector autoregressive model (lag 1; mlVAR package; Epskamp et al., 2018), with %s as the person identifier%s. Temporal effects were modelled as %s across persons and contemporaneous effects as %s. Edges with p < %s are reported.",
         .mt_list(t$vars), t$id, if (nzchar(t$day %||% "")) sprintf(" and no lagged effects across days (%s)", t$day) else "",
-        rnd(t$temporal_type), rnd(t$contemporaneous_type), sub("^0", "", format(t$alpha %||% .05))),
-        c("epskamp_ggm_2018"))
+        rnd(t$temporal_type), rnd(t$contemporaneous_type), sub("^0", "", format(t$alpha %||% .05))) |>
+        paste(sprintf("Variables were standardised before estimation%s. A contemporaneous or between-persons edge was retained when %s of its two node-wise tests was significant%s.",
+                      if (isTRUE(t$detrend)) ", after each person's linear trend was removed" else "",
+                      if (identical(t$rule, "and")) "each" else "either",
+                      if (isTRUE(t$fdr)) "; temporal edges were retained when significant after Benjamini-Hochberg control of the false discovery rate (cf. Bringmann et al., 2013)" else "")),
+        c("epskamp_ggm_2018", if (isTRUE(t$fdr)) "bringmann_2013"))
     } else {
       add("Networks over time", sprintf(
         "Temporal, contemporaneous and between-persons networks of %s over %d waves were estimated with a panel graphical vector autoregressive model (Epskamp, 2020) in psychonetrics, with full-information maximum likelihood. The random intercepts separate stable differences between persons from within-person change (cf. Hamaker et al., 2015). Edges not significant at \u03b1 = %s were removed and the model was refitted.",

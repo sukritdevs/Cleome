@@ -26,6 +26,10 @@ test_that("mlVAR recovers a planted lagged effect, oriented from row to column",
   expect_equal(r$n_persons, 60)
   top <- tn_top_edges(r$temporal, directed = TRUE, k = 1)
   expect_equal(c(top$From, top$To), c("a", "b"))
+  f <- fit_mlvar_networks(d, c("a", "b", "c"), "id", "beep", rule = "and", fdr = TRUE, detrend = TRUE)
+  expect_gt(f$temporal["a", "b"], .3)                            # survives FDR control
+  expect_equal(f$rule, "and"); expect_true(f$fdr && f$detrend)
+  expect_equal(sum(f$temporal != 0 & r$temporal == 0), 0)          # FDR never adds edges
 })
 
 test_that("a network's structure fits new data from the same model and not a wrong one", {
@@ -65,6 +69,7 @@ test_that("the Method section and the replication script describe networks over 
   expect_true(all(c("epskamp_ggm_2018", "kan_2020") %in% methods_reference_keys(secs)))
   s <- build_replication_script(rv)
   expect_match(s, "mlVAR::mlVAR(data, vars = c(\"a\", \"b\"), idvar = \"id\", beepvar = \"beep\"", fixed = TRUE)
+  expect_match(txt, "retained when either of its two node-wise tests", fixed = TRUE)
   expect_match(s, "psychonetrics::ggm(cf_data, omega = structure", fixed = TRUE)
   expect_silent(parse(text = s))
   rv$analysis_params$temporal <- list(method = "panelgvar", series = list(s1 = c("s1_t1", "s1_t2", "s1_t3"), s2 = c("s2_t1", "s2_t2", "s2_t3")), prune_alpha = .01)

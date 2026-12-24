@@ -80,7 +80,11 @@ temporalServer <- function(id, rv) {
               selectInput(ns("tn_beep"), "Measurement order (beep)", c("(row order)" = "", num), long$beep %||% ""),
               selectInput(ns("tn_day"), "Day (optional; no lag across nights)", c("(none)" = "", names(df)), ""),
               selectInput(ns("tn_temporal"), "Temporal effects", stats::setNames(names(TN_RANDOM), TN_RANDOM), "orthogonal"),
-              selectInput(ns("tn_contemp"), "Contemporaneous effects", stats::setNames(names(TN_RANDOM), TN_RANDOM), "orthogonal")),
+              selectInput(ns("tn_contemp"), "Contemporaneous effects", stats::setNames(names(TN_RANDOM), TN_RANDOM), "orthogonal"),
+              radioButtons(ns("tn_rule"), "Undirected edges kept when", c("Either node's test is significant (or)" = "or",
+                           "Both nodes' tests are significant (and)" = "and"), "or"),
+              checkboxInput(ns("tn_fdr"), "Control the false discovery rate of temporal edges (5%)", FALSE),
+              checkboxInput(ns("tn_detrend"), "Remove each person's linear trend first", FALSE)),
             conditionalPanel(sprintf("input['%s'] == 'panel'", ns("tn_shape")),
               if (length(waves)) checkboxGroupInput(ns("tn_series"), "Repeated variables",
                 stats::setNames(names(waves), sprintf("%s (%d waves)", names(waves), lengths(waves))), names(waves))
@@ -102,13 +106,14 @@ temporalServer <- function(id, rv) {
         } else {
           vars <- input$tn_vars %||% character(0)
           if (length(vars) < 2) stop("Choose at least two variables.")
-          fit_mlvar_networks(df, vars, input$tn_id, input$tn_beep, input$tn_day, input$tn_temporal, input$tn_contemp)
+          fit_mlvar_networks(df, vars, input$tn_id, input$tn_beep, input$tn_day, input$tn_temporal, input$tn_contemp,
+                             rule = input$tn_rule %||% "or", detrend = isTRUE(input$tn_detrend), fdr = isTRUE(input$tn_fdr))
         }
       }), error = function(e) { showNotification(conditionMessage(e), type = "error", duration = 15); NULL })
       req(res)
       rv$temporal_result <- res
       if (res$method == "mlvar") {
-        record_analysis(rv, "temporal", res[c("method", "vars", "id", "beep", "day", "temporal_type", "contemporaneous_type", "alpha")])
+        record_analysis(rv, "temporal", res[c("method", "vars", "id", "beep", "day", "temporal_type", "contemporaneous_type", "alpha", "rule", "detrend", "fdr")])
         log_decision(rv, "Networks over time", "Model",
           sprintf("mlVAR (lag 1; temporal effects %s, contemporaneous effects %s); %d persons, median %s measurements",
                   tolower(TN_RANDOM[[res$temporal_type]]), tolower(TN_RANDOM[[res$contemporaneous_type]]), res$n_persons, res$t_median),
@@ -137,6 +142,9 @@ temporalServer <- function(id, rv) {
         div(class = "alert alert-light border small", txt, " ", counts),
         if (r$method == "mlvar" && r$t_median < 30) div(class = "alert alert-warning small",
           "Fewer than 30 measurements per person on average: the temporal network is likely to be unstable."),
+        if (r$method == "mlvar" && ((r$temporal_type == "correlated" || r$contemporaneous_type == "correlated") && length(r$vars) > 8 ||
+                                    length(r$vars) > 20)) div(class = "alert alert-warning small",
+          "The two-step estimator handles about 8 variables with correlated random effects and about 20 with uncorrelated ones (Epskamp et al., 2018); with more, consider fewer variables or uncorrelated random effects."),
         if (is.null(r$between)) div(class = "alert alert-warning small",
           "The between-persons network could not be estimated: the person means barely differ, or there are too few persons."))
     })

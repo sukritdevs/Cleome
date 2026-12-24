@@ -296,10 +296,14 @@ build_replication_script <- function(rv) {
       add("tn_fit <- mlVAR::mlVAR(data, vars = ", .rs_vec(t$vars), ", idvar = ", .rs_q(t$id),
           if (nzchar(t$beep %||% "")) paste0(", beepvar = ", .rs_q(t$beep)) else "",
           if (nzchar(t$day %||% "")) paste0(", dayvar = ", .rs_q(t$day)) else "",
-          ",\n  lags = 1, temporal = ", .rs_q(t$temporal_type), ", contemporaneous = ", .rs_q(t$contemporaneous_type), ", estimator = \"lmer\")\n",
-          "temporal        <- mlVAR::getNet(tn_fit, \"temporal\", nonsig = \"hide\", alpha = ", .rs_num(t$alpha), ")   # rows = from, columns = to\n",
-          "contemporaneous <- mlVAR::getNet(tn_fit, \"contemporaneous\", nonsig = \"hide\", alpha = ", .rs_num(t$alpha), ")\n",
-          "between         <- mlVAR::getNet(tn_fit, \"between\", nonsig = \"hide\", alpha = ", .rs_num(t$alpha), ")\n\n")
+          ",\n  lags = 1, temporal = ", .rs_q(t$temporal_type), ", contemporaneous = ", .rs_q(t$contemporaneous_type),
+          ", estimator = \"lmer\", full_detrend = ", .rs_lgl(t$detrend), ")\n",
+          "rule <- ", .rs_q(t$rule %||% "or"), "\n",
+          if (isTRUE(t$fdr)) paste0("P <- t(tn_fit$results$Beta$P[, , 1])   # temporal p-values, rows = from\n",
+                                   "temporal <- mlVAR::getNet(tn_fit, \"temporal\", nonsig = \"show\") * (matrix(p.adjust(P, \"BH\"), nrow(P)) < ", .rs_num(t$alpha), ")\n")
+          else paste0("temporal        <- mlVAR::getNet(tn_fit, \"temporal\", nonsig = \"hide\", alpha = ", .rs_num(t$alpha), ")   # rows = from, columns = to\n"),
+          "contemporaneous <- mlVAR::getNet(tn_fit, \"contemporaneous\", nonsig = \"hide\", alpha = ", .rs_num(t$alpha), ", rule = rule)\n",
+          "between         <- mlVAR::getNet(tn_fit, \"between\", nonsig = \"hide\", alpha = ", .rs_num(t$alpha), ", rule = rule)\n\n")
     } else {
       add("design <- rbind(\n", paste0("  ", names(t$series), " = ", vapply(t$series, .rs_vec, ""), collapse = ",\n"), "\n)\n",
           "pg <- psychonetrics::panelgvar(data[, as.vector(t(design))], vars = design, estimator = \"FIML\")\n",

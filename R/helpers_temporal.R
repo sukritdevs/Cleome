@@ -52,29 +52,42 @@ tn_wave_series <- function(cols) {
 
 TN_RANDOM <- c(orthogonal = "Random, uncorrelated", correlated = "Random, correlated", fixed = "Fixed (the same for everyone)")
 
+# rule: contemporaneous and between-persons edges have two p-values (one from each node's model);
+#   "or" keeps an edge if either is significant (mlVAR's default), "and" requires both (Epskamp et al., 2018).
+# detrend: removes each person's linear trend over time first (mlVAR full_detrend); a trend violates
+#   stationarity (Bringmann et al., 2013). fdr: Benjamini-Hochberg control of the temporal edges, as
+#   Bringmann et al. (2013) did, instead of an uncorrected alpha.
 fit_mlvar_networks <- function(df, vars, id, beep = NULL, day = NULL, temporal = "orthogonal",
-                               contemporaneous = "orthogonal", alpha = .05) {
+                               contemporaneous = "orthogonal", alpha = .05, rule = "or", detrend = FALSE, fdr = FALSE) {
   if (!requireNamespace("mlVAR", quietly = TRUE)) stop("The mlVAR package is not installed.")
   if (length(vars) < 2) stop("Choose at least two variables.")
   if (!is.null(beep) && !nzchar(beep)) beep <- NULL   # "" from an empty choice in the page
   if (!is.null(day) && !nzchar(day)) day <- NULL
   d <- df[, unique(c(vars, id, beep, day)), drop = FALSE]
   args <- list(data = d, vars = vars, idvar = id, lags = 1, temporal = temporal, contemporaneous = contemporaneous,
-               estimator = "lmer", verbose = FALSE)
+               estimator = "lmer", verbose = FALSE, full_detrend = isTRUE(detrend))
   if (!is.null(beep) && nzchar(beep)) args$beepvar <- beep
   if (!is.null(day) && nzchar(day)) args$dayvar <- day
   fit <- suppressWarnings(suppressMessages(do.call(mlVAR::mlVAR, args)))
   get <- function(type, nonsig) {
-    m <- suppressWarnings(mlVAR::getNet(fit, type, nonsig = nonsig, alpha = alpha))
+    m <- suppressWarnings(mlVAR::getNet(fit, type, nonsig = nonsig, alpha = alpha, rule = rule))
     dimnames(m) <- list(vars, vars); m
   }
   n_per <- table(d[[id]][stats::complete.cases(d[, vars])])
+  temporal_net <- get("temporal", "hide")
+  if (isTRUE(fdr)) {
+    # mlVAR stores Beta as [outcome, predictor, lag]; the drawn network is predictor (row) -> outcome (column).
+    P <- t(fit$results$Beta$P[, , 1])
+    keep <- matrix(stats::p.adjust(P, "BH") < alpha, nrow(P))
+    temporal_net <- get("temporal", "show") * keep
+  }
   list(method = "mlvar", vars = vars, id = id, beep = beep, day = day, alpha = alpha,
        temporal_type = temporal, contemporaneous_type = contemporaneous,
-       temporal = get("temporal", "hide"), contemporaneous = get("contemporaneous", "hide"),
+       temporal = temporal_net, contemporaneous = get("contemporaneous", "hide"),
        # The between-person network needs person means that differ; mlVAR refuses it otherwise.
        between = tryCatch(get("between", "hide"), error = function(e) NULL),
        temporal_all = get("temporal", "show"),
+       rule = rule, detrend = isTRUE(detrend), fdr = isTRUE(fdr),
        n_persons = length(n_per), n_obs = sum(n_per), t_median = stats::median(n_per), t_min = min(n_per))
 }
 
