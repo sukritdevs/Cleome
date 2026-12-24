@@ -74,6 +74,7 @@ fit_mlvar_networks <- function(df, vars, id, beep = NULL, day = NULL, temporal =
     dimnames(m) <- list(vars, vars); m
   }
   n_per <- table(d[[id]][stats::complete.cases(d[, vars])])
+  trends <- tn_trend_check(d, vars, id, beep)
   temporal_net <- get("temporal", "hide")
   if (isTRUE(fdr)) {
     # mlVAR stores Beta as [outcome, predictor, lag]; the drawn network is predictor (row) -> outcome (column).
@@ -88,16 +89,35 @@ fit_mlvar_networks <- function(df, vars, id, beep = NULL, day = NULL, temporal =
        between = tryCatch(get("between", "hide"), error = function(e) NULL),
        temporal_all = get("temporal", "show"),
        rule = rule, detrend = isTRUE(detrend), fdr = isTRUE(fdr),
-       n_persons = length(n_per), n_obs = sum(n_per), t_median = stats::median(n_per), t_min = min(n_per))
+       trends = trends, n_persons = length(n_per), n_obs = sum(n_per), t_median = stats::median(n_per), t_min = min(n_per))
+}
+
+# A rough check of stationarity: for each variable, the share of persons whose scores show a linear
+# trend over the measurement order (p < .05). Bringmann et al. (2013) compared models with and without
+# person-specific trends; applied studies test each series (e.g. KPSS). About 5% are expected by chance.
+tn_trend_check <- function(d, vars, id, beep = NULL) {
+  t_of <- if (!is.null(beep) && nzchar(beep %||% "")) d[[beep]] else stats::ave(seq_len(nrow(d)), d[[id]], FUN = seq_along)
+  vapply(vars, function(v) {
+    p <- tapply(seq_len(nrow(d)), d[[id]], function(i) {
+      y <- d[[v]][i]; x <- t_of[i]; ok <- stats::complete.cases(y, x)
+      if (sum(ok) < 10 || stats::sd(y[ok]) == 0) return(NA_real_)
+      summary(stats::lm(y[ok] ~ x[ok]))$coefficients[2, 4]
+    })
+    mean(p < .05, na.rm = TRUE)
+  }, numeric(1))
 }
 
 # ── Panel data: panel GVAR ────────────────────────────────────────────────────
 
-fit_panel_networks <- function(df, series, prune_alpha = .01, stepup = TRUE) {
+# detrend: centre each wave on its mean, so that change in the average over waves (which the model's
+# stationarity assumption excludes) is removed first, as applied studies do by regressing each variable
+# on time.
+fit_panel_networks <- function(df, series, prune_alpha = .01, stepup = TRUE, detrend = FALSE) {
   if (!requireNamespace("psychonetrics", quietly = TRUE)) stop("The psychonetrics package is not installed.")
   waves <- unique(lengths(series))
   if (length(waves) != 1 || waves < 3) stop("Every variable needs the same number of waves, at least three.")
   design <- do.call(rbind, series); rownames(design) <- names(series)
+  if (isTRUE(detrend)) for (col in unlist(series)) df[[col]] <- df[[col]] - mean(df[[col]], na.rm = TRUE)
   mod <- psychonetrics::panelgvar(df[unlist(series)], vars = design, estimator = "FIML", verbose = FALSE)
   mod <- psychonetrics::runmodel(mod, verbose = FALSE)
   saturated <- mod
@@ -117,7 +137,7 @@ fit_panel_networks <- function(df, series, prune_alpha = .01, stepup = TRUE) {
        contemporaneous = named(psychonetrics::getmatrix(mod, "omega_zeta_within")),
        between = named(psychonetrics::getmatrix(mod, "omega_zeta_between")),
        fit = stats::setNames(fm$Value, fm$Measure), fit_saturated = stats::setNames(fs$Value, fs$Measure),
-       stepup = isTRUE(stepup) && !is.null(prune_alpha), n_persons = nrow(df))
+       stepup = isTRUE(stepup) && !is.null(prune_alpha), detrend = isTRUE(detrend), n_persons = nrow(df))
 }
 
 # Strongest edges of a network as text rows (directed: from -> to).

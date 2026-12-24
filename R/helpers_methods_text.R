@@ -219,7 +219,8 @@ methods_sections <- function(rv) {
       add("Networks over time", sprintf(
         "Temporal, contemporaneous and between-persons networks of %s over %d waves were estimated with a panel graphical vector autoregressive model (Epskamp, 2020) in psychonetrics, with full-information maximum likelihood. The random intercepts separate stable differences between persons from within-person change (cf. Hamaker et al., 2015). Edges not significant at \u03b1 = %s were removed and the model was refitted%s.",
         .mt_list(names(t$series)), length(t$series[[1]]), sub("^0", "", format(t$prune_alpha %||% .01)),
-        if (isTRUE(t$stepup)) "; edges were then added back one at a time while the BIC improved (step-up search)" else ""),
+        if (isTRUE(t$stepup)) "; edges were then added back one at a time while the BIC improved (step-up search)" else "") |>
+        paste(if (isTRUE(t$detrend)) "Each wave was centred on its mean beforehand, removing change in the averages across waves." else ""),
         c("epskamp_panelgvar", "hamaker_clpm"))
     }
   }

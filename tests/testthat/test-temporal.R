@@ -107,3 +107,10 @@ test_that("the panel GVAR prunes, adds edges back by BIC, and recovers a planted
   expect_match(paste(unlist(lapply(methods_sections(rv), `[[`, "text")), collapse = " "), "step-up search", fixed = TRUE)
   expect_match(build_replication_script(rv), "psychonetrics::stepup(pg", fixed = TRUE)
 })
+
+test_that("the trend check flags a variable that drifts within persons", {
+  set.seed(9)
+  d <- do.call(rbind, lapply(1:30, function(i) data.frame(id = i, beep = 1:40, flat = rnorm(40), drift = 0.08 * (1:40) + rnorm(40))))
+  tr <- tn_trend_check(d, c("flat", "drift"), "id", "beep")
+  expect_lt(tr[["flat"]], .2); expect_gt(tr[["drift"]], .8)
+})

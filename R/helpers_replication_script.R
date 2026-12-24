@@ -305,6 +305,7 @@ build_replication_script <- function(rv) {
           "contemporaneous <- mlVAR::getNet(tn_fit, \"contemporaneous\", nonsig = \"hide\", alpha = ", .rs_num(t$alpha), ", rule = rule)\n",
           "between         <- mlVAR::getNet(tn_fit, \"between\", nonsig = \"hide\", alpha = ", .rs_num(t$alpha), ", rule = rule)\n\n")
     } else {
+      if (isTRUE(t$detrend)) add("for (col in unlist(", deparse(t$series), ")) data[[col]] <- data[[col]] - mean(data[[col]], na.rm = TRUE)   # centre each wave\n")
       add("design <- rbind(\n", paste0("  ", names(t$series), " = ", vapply(t$series, .rs_vec, ""), collapse = ",\n"), "\n)\n",
           "pg <- psychonetrics::panelgvar(data[, as.vector(t(design))], vars = design, estimator = \"FIML\")\n",
           "pg <- psychonetrics::runmodel(pg)\n",

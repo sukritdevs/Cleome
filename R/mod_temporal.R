@@ -88,7 +88,8 @@ temporalServer <- function(id, rv) {
             conditionalPanel(sprintf("input['%s'] == 'panel'", ns("tn_shape")),
               if (length(waves)) checkboxGroupInput(ns("tn_series"), "Repeated variables",
                 stats::setNames(names(waves), sprintf("%s (%d waves)", names(waves), lengths(waves))), names(waves))
-              else p(class = "small text-muted", "No columns named like sleep_t1, sleep_t2, sleep_t3 were found.")),
+              else p(class = "small text-muted", "No columns named like sleep_t1, sleep_t2, sleep_t3 were found."),
+              checkboxInput(ns("tn_wave_detrend"), "Remove change in the average across waves first", FALSE)),
             actionButton(ns("tn_run"), "Estimate networks", class = "btn-primary w-100", icon = icon("play"))),
           div(uiOutput(ns("tn_summary")), plotOutput(ns("tn_plot"), height = "430px"),
               uiOutput(ns("tn_dl_ui")), uiOutput(ns("tn_tables")))
@@ -102,7 +103,7 @@ temporalServer <- function(id, rv) {
         if (identical(input$tn_shape, "panel")) {
           waves <- tn_wave_series(names(df))[input$tn_series %||% character(0)]
           if (length(waves) < 2) stop("Choose at least two repeated variables.")
-          fit_panel_networks(df, waves)
+          fit_panel_networks(df, waves, detrend = isTRUE(input$tn_wave_detrend))
         } else {
           vars <- input$tn_vars %||% character(0)
           if (length(vars) < 2) stop("Choose at least two variables.")
@@ -120,7 +121,7 @@ temporalServer <- function(id, rv) {
           rationale = "Repeated measurements within persons: temporal, contemporaneous and between-persons networks.",
           citation_keys = "epskamp_ggm_2018")
       } else {
-        record_analysis(rv, "temporal", list(method = "panelgvar", series = res$series, prune_alpha = res$prune_alpha, stepup = res$stepup))
+        record_analysis(rv, "temporal", list(method = "panelgvar", series = res$series, prune_alpha = res$prune_alpha, stepup = res$stepup, detrend = res$detrend))
         log_decision(rv, "Networks over time", "Model",
           sprintf("Panel GVAR (psychonetrics, FIML, pruned at alpha = %s); %d variables over %d waves", res$prune_alpha, length(res$vars), res$waves),
           rationale = "Panel data: random intercepts separate stable differences between people from within-person change.",
@@ -146,6 +147,9 @@ temporalServer <- function(id, rv) {
         if (r$method == "mlvar" && ((r$temporal_type == "correlated" || r$contemporaneous_type == "correlated") && length(r$vars) > 8 ||
                                     length(r$vars) > 20)) div(class = "alert alert-warning small",
           "The two-step estimator handles about 8 variables with correlated random effects and about 20 with uncorrelated ones (Epskamp et al., 2018); with more, consider fewer variables or uncorrelated random effects."),
+        if (r$method == "mlvar" && length(r$trends) && any(r$trends > .2, na.rm = TRUE)) div(class = "alert alert-warning small",
+          sprintf("Many people show a trend over time in %s (%s of persons with p < .05; about 5%% expected by chance). The model assumes each person's process is stable; consider removing each person's trend.",
+                  paste(names(r$trends)[r$trends > .2], collapse = ", "), paste(sprintf("%.0f%%", 100 * r$trends[r$trends > .2]), collapse = ", "))),
         if (r$method == "panelgvar" && r$n_persons < 500) div(class = "alert alert-warning small",
           "Fewer than 500 people: the simulations behind this method started at 500, and estimation often failed or missed edges at the smaller sizes (Epskamp, 2020). Treat the networks as tentative."),
         if (is.null(r$between)) div(class = "alert alert-warning small",

@@ -342,6 +342,7 @@ TOOLTIPS <- c(
   tn_fdr = "Adjusts the p-values of all temporal edges together (Benjamini-Hochberg), so that about 5% of the edges kept are expected to be false.",
   tn_detrend = "A trend over the study (for example mood slowly improving) breaks the assumption that each person's process is stable. This removes each person's straight-line trend before the networks are estimated.",
   tn_series = "Variables measured at three or more waves, found from column names such as sleep_t1, sleep_t2, sleep_t3.",
+  tn_wave_detrend = "The panel model assumes the averages stay the same across waves. This centres each wave on its own mean first, so a general rise or fall over the study does not distort the networks.",
   tn_run = "Estimate the temporal, contemporaneous and between-persons networks.",
   cf_source = "Split: estimate the network on a random half and test its structure on the other half. Second dataset: test the network from Estimate on independent data.",
   cf_file = "A CSV file with the same variable names as the network.",
