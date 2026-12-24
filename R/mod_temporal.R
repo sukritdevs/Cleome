@@ -137,7 +137,8 @@ temporalServer <- function(id, rv) {
       else sprintf("Panel GVAR on %d people over %d waves. Final model: CFI = %s, RMSEA = %s, BIC = %.1f; saturated model: CFI = %s, RMSEA = %s, BIC = %.1f.",
                    r$n_persons, r$waves, .tn_num0(r$fit[["cfi"]]), .tn_num0(r$fit[["rmsea"]]), r$fit[["bic"]],
                    .tn_num0(r$fit_saturated[["cfi"]]), .tn_num0(r$fit_saturated[["rmsea"]]), r$fit_saturated[["bic"]]) |>
-             paste("CFI is computed against psychonetrics' baseline with stationary random intercepts, which is stricter than the independence baseline of older reports, so it comes out lower: on Epskamp's (2020) panel example it gives .95 where the paper reported .97.")
+             paste("CFI is computed against psychonetrics' baseline with stationary random intercepts, which is stricter than the independence baseline of older reports, so it comes out lower: on Epskamp's (2020) panel example it gives .95 where the paper reported .97.",
+                   overfit_note(r$fit[["chisq"]], r$fit[["df"]], r$fit[["tli"]], r$fit[["npar"]], r$fit[["nobs"]]))
       counts <- sprintf("%d temporal, %d contemporaneous and %s between-persons edges.",
                         tn_edge_count(r$temporal, TRUE), tn_edge_count(r$contemporaneous),
                         if (is.null(r$between)) "no" else tn_edge_count(r$between))
@@ -276,14 +277,15 @@ confirmServer <- function(id, rv) {
         div(class = paste("alert", cls),
             tags$b(head), tags$br(), tn_fit_text(r), tags$br(),
             tags$span(class = "small", sprintf("%d of %d possible edges; N = %d in the confirmatory %s.",
-                      r$edges, r$possible, r$n, if (r$source == "split") "half" else "dataset"))),
+                      r$edges, r$possible, r$n, if (r$source == "split") "half" else "dataset")), tags$br(),
+            tags$span(class = "small", overfit_note(r$chisq, r$df, r$tli, r$npar %||% NA, r$n))),
         interpret_note(
           interpret = c("Good fit means the pattern of present and absent edges also describes the new data; it does not mean the edge weights are the same.",
                         "Poor fit means some edges absent from the network are needed in the new data (or the samples differ). Comparing the two networks directly (Compare Groups) shows where."),
           report = paste0(if (r$source == "split") "The network structure estimated in the exploratory half was fitted to the confirmatory half"
                           else "The structure of the estimated network was fitted to the independent sample",
                           " as a Gaussian graphical model with absent edges fixed to zero: ", tn_fit_text(r), "."),
-          ref_keys = "kan_2020"))
+          ref_keys = c("kan_2020", "preacher_parsimony", "maccallum_1992")))
     })
   })
 }

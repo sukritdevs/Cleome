@@ -372,6 +372,8 @@ psychometricsServer <- function(id, rv) {
         else sprintf("EGA finds %d communit%s. There was no EFA sample, so the structure rests on the network analysis alone.", res$ega$n_communities, if (res$ega$n_communities == 1) "y" else "ies"),
         if (has_efa) { if (isTRUE(st$efa_ega_agree)) "After removing flagged items, EFA and EGA give the same grouping of items." else "After removing flagged items, EFA and EGA group the items differently: look at the Final structure tab." },
         if (!has_cfa) "There was no CFA sample, so the structure has not been tested in independent data.",
+        if (has_cfa) overfit_note(res$cfa$indices[["chisq"]], res$cfa$indices[["df"]], res$cfa$indices[["tli"]],
+                                  tryCatch(lavaan::lavInspect(res$cfa$fit, "npar"), error = function(e) NA), res$cfa$n),
         if (!is.null(res$ega_alt) && res$ega_alt$n_communities != res$ega$n_communities)
           sprintf("The sensitivity check (%s + %s) finds %d communities, not %d. Report this.", res$ega_alt$model, tools::toTitleCase(res$ega_alt$algorithm), res$ega_alt$n_communities, res$ega$n_communities))
       ix <- res$cfa$indices
@@ -546,10 +548,12 @@ psychometricsServer <- function(id, rv) {
           div(tags$b("Reliability and discriminant validity"), DTOutput(ns("psy_cfa_rel")),
               if (!is.null(res$cfa$factor_cor)) tagList(tags$b(class = "d-block mt-3", "Factor correlations"), DTOutput(ns("psy_cfa_phi"))))),
         interpret_note(
-          interpret = c("Good fit is usually read as CFI and TLI near or above .95, RMSEA at or below .06 and SRMR at or below .08. The robust versions are reported (with WLSMV they estimate the values maximum likelihood would give for continuous data; Savalei, 2021); the scaled versions that software often prints look better than they are. The chi-square is almost always significant in large samples and is not used alone.",
+          interpret = c(overfit_note(res$cfa$indices[["chisq"]], res$cfa$indices[["df"]], res$cfa$indices[["tli"]],
+                                     tryCatch(lavaan::lavInspect(res$cfa$fit, "npar"), error = function(e) NA), res$cfa$n),
+                        "Good fit is usually read as CFI and TLI near or above .95, RMSEA at or below .06 and SRMR at or below .08. The robust versions are reported (with WLSMV they estimate the values maximum likelihood would give for continuous data; Savalei, 2021); the scaled versions that software often prints look better than they are. The chi-square is almost always significant in large samples and is not used alone.",
                         "AVE above MSV for every factor supports discriminant validity. Compare the final structure with the pre-specified one: the models use different items, so the comparison is descriptive."),
           report = "The model fitted well (chi-square(df) = x, p = .xx; CFI = .xx; TLI = .xx; RMSEA = .xx [.xx, .xx]; SRMR = .xx).",
-          ref_keys = c("anyan_2026", "wu_estabrook"))
+          ref_keys = c("anyan_2026", "wu_estabrook", "preacher_parsimony", "maccallum_1992", "bentler_chou"))
       )
     })
     output$psy_cfa_cmp <- renderDT({
@@ -633,6 +637,7 @@ psychometricsServer <- function(id, rv) {
         div(class = "alert alert-warning small mt-3", bsicons::bs_icon("exclamation-triangle"), tags$b(" Reading the threshold step. "),
             "In the threshold-only model the latent means are fixed to zero and variances to one in every group (Wu & Estabrook), so a large true difference in latent means can show up as threshold misfit. Compare it with the overall scalar-versus-configural change: ",
             sprintf("dCFI = %s, dRMSEA = %s (%s).", .psy_f(inv$overall$dCFI, 3), .psy_f(inv$overall$dRMSEA, 3), tolower(inv$overall$decision))),
+        div(class = "small text-muted mt-2", "Configural model. ", overfit_note(inv$table$chisq[1], inv$table$df[1], inv$table$tli[1])),
         tags$b(class = "d-block mt-3", "The final model in each group alone"), DTOutput(ns("psy_inv_groups")),
         interpret_note(
           interpret = c("Configural invariance means the same factors and items pattern fit in every group. Thresholds, loadings and intercepts are then constrained to be equal, step by step. A step is rejected only when CFI drops by .005 or more AND RMSEA rises by .010 or more (Chen, 2007), the rule used by Anyan et al.",

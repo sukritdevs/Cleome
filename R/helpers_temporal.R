@@ -181,6 +181,7 @@ confirm_network <- function(adjacency, data, estimator = "ML") {
   list(chisq = f[["chisq"]], df = f[["df"]], p = f[["pvalue"]], cfi = f[["cfi"]], tli = f[["tli"]],
        rmsea = f[["rmsea"]], rmsea_lo = f[["rmsea.ci.lower"]], rmsea_hi = f[["rmsea.ci.upper"]], srmr = f[["srmr"]],
        n = nrow(d), edges = sum(adj[upper.tri(adj)]), possible = choose(length(vars), 2), estimator = estimator,
+       npar = f[["npar"]],
        omega = psychonetrics::getmatrix(mod, "omega"))
 }
 

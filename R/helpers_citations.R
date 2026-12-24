@@ -434,6 +434,18 @@ REFS <- list(
     "Epskamp (2020) — Psychometric network models from time-series and panel data",
     "https://doi.org/10.1007/s11336-020-09697-3"
   ),
+  preacher_parsimony = c(
+    "Preacher (2006) \u2014 Quantifying parsimony in structural equation modeling",
+    "https://doi.org/10.1207/s15327906mbr4103_1"
+  ),
+  maccallum_1992 = c(
+    "MacCallum, Roznowski & Necowitz (1992) \u2014 Model modifications in covariance structure analysis: The problem of capitalization on chance",
+    "https://doi.org/10.1037/0033-2909.111.3.490"
+  ),
+  bentler_chou = c(
+    "Bentler & Chou (1987) \u2014 Practical issues in structural modeling",
+    "https://doi.org/10.1177/0049124187016001004"
+  ),
   kan_2020 = c(
     "Kan et al. (2020) — How to compare psychometric factor and network models",
     "https://doi.org/10.3390/jintelligence8040035"

@@ -251,6 +251,20 @@ psy_cfa_syntax <- function(factors) {
 PSY_FIT_MEASURES <- c("chisq.scaled", "df.scaled", "pvalue.scaled", "srmr", "rmsea.robust", "rmsea.ci.lower.robust",
                       "rmsea.ci.upper.robust", "cfi.robust", "tli.robust")
 
+#' Good fit can come from overfitting: every free parameter improves fit, so a model can fit this
+#' sample's noise (Preacher, 2006). Signs: chi-square below its df (TLI above 1), so few df that the
+#' model can hardly misfit, fewer than about 5 people per free parameter (Bentler & Chou, 1987), and
+#' changes made after seeing the data (MacCallum et al., 1992). One sentence for the result panels.
+overfit_note <- function(chisq, df, tli, npar = NA, nobs = NA) {
+  if (isTRUE(df == 0)) return("Overfitting: with 0 degrees of freedom the model reproduces the data exactly, so its fit cannot show anything (Preacher, 2006).")
+  s <- character(0)
+  if (isTRUE(tli > 1) || isTRUE(chisq < df)) s <- c(s, "chi-square is below its degrees of freedom (TLI above 1), so the model fits better than even a correct model should")
+  if (isTRUE(df > 0 && df <= 5)) s <- c(s, sprintf("with only %d degree%s of freedom the model can hardly fit badly", as.integer(df), if (df == 1) "" else "s"))
+  if (isTRUE(npar > 0 && nobs / npar < 5)) s <- c(s, sprintf("there are %.1f people per free parameter (fewer than 5; Bentler & Chou, 1987)", nobs / npar))
+  if (!length(s)) return("Overfitting: no sign of it (TLI is not above 1, and there are enough degrees of freedom and people per parameter). Fit still cannot show the model is right: a model with more free parameters fits any data better, so compare it with simpler alternatives (Preacher, 2006).")
+  paste0("Possible overfitting: ", paste(s, collapse = "; "), ". Prefer the simpler model when fit is similar, report changes made after seeing the data, and confirm in new data (Preacher, 2006; MacCallum et al., 1992).")
+}
+
 #' Fit indices of one lavaan fit. RMSEA, CFI and TLI: lavaan's robust versions first (MLR: Brosseau-Liard
 #' & Savalei; WLSMV: Savalei, 2021), which keep the population values the usual cutoffs refer to; the
 #' "scaled" versions plug the robust chi-square into the normal-theory formula and flatter fit as

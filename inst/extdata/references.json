@@ -2499,6 +2499,69 @@
     "pages": "206-231",
     "publisher": "Cambridge University Press (CUP)"
   },
+  "preacher_parsimony": {
+    "doi": "10.1207/s15327906mbr4103_1",
+    "year": 2006,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Preacher",
+        "given": "Kristopher J."
+      }
+    ],
+    "title": "Quantifying Parsimony in Structural Equation Modeling",
+    "journal": "Multivariate Behavioral Research",
+    "volume": "41",
+    "issue": "3",
+    "pages": "227-259",
+    "publisher": "Informa UK Limited"
+  },
+  "maccallum_1992": {
+    "doi": "10.1037/0033-2909.111.3.490",
+    "year": 1992,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "MacCallum",
+        "given": "Robert C."
+      },
+      {
+        "family": "Roznowski",
+        "given": "Mary"
+      },
+      {
+        "family": "Necowitz",
+        "given": "Lawrence B."
+      }
+    ],
+    "title": "Model modifications in covariance structure analysis: The problem of capitalization on chance.",
+    "journal": "Psychological Bulletin",
+    "volume": "111",
+    "issue": "3",
+    "pages": "490-504",
+    "publisher": "American Psychological Association (APA)"
+  },
+  "bentler_chou": {
+    "doi": "10.1177/0049124187016001004",
+    "year": 1987,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Bentler",
+        "given": "P. M."
+      },
+      {
+        "family": "Chou",
+        "given": "Chih-Ping"
+      }
+    ],
+    "title": "Practical Issues in Structural Modeling",
+    "journal": "Sociological Methods & Research",
+    "volume": "16",
+    "issue": "1",
+    "pages": "78-117",
+    "publisher": "SAGE Publications"
+  },
   "kan_2020": {
     "doi": "10.3390/jintelligence8040035",
     "year": 2020,
