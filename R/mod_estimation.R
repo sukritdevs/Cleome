@@ -285,7 +285,7 @@ estimationServer <- function(id, rv) {
       switch(input$method,
         ebicglasso = method_card(
           title    = "EBICglasso — Gaussian Graphical Model",
-          plain    = "Estimates partial correlations using LASSO regularisation. Shows only connections that survive controlling for all other variables. The most widely used method in psychological network analysis.",
+          plain    = "Estimates partial correlations using LASSO regularisation. Shows only connections that survive controlling for all other variables. The most widely used method in psychological network analysis. A missing edge means the data did not support one, not that the two variables are unrelated once the others are controlled (Epskamp & Fried, 2018).",
           when_yes = "Continuous or ordinal Likert data; N ≥ 100",
           when_no  = "Binary items (use Ising); mixed types (use MGM); N < 50",
           refs     = list(REFS$friedman_glasso, REFS$foygel_ebic, REFS$epskamp_tutorial),
