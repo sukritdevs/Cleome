@@ -194,7 +194,7 @@ methods_sections <- function(rv) {
                                      m$moderator, length(m$net_vars), m$n), c("haslbeck_moderated", "haslbeck_mgm"))
   }
   if (!is.null(ap$relimp)) {
-    add("Relative importance network", sprintf("A relative importance network (LMG metric; Grömping, 2006) was estimated for %d variables to show how the explained variance of each variable is distributed across the others (cf. Robinaugh et al., 2014).", length(ap$relimp$vars)),
+    add("Relative importance network", sprintf("A relative importance network (LMG metric; Grömping, 2006) was estimated for %d variables to show how the explained variance of each variable is distributed across the others (cf. Robinaugh et al., 2014): each variable was regressed on its neighbours in an EBICglasso network, and its R\u00b2 was divided among them.", length(ap$relimp$vars)),
         c("groemping_relaimpo", "robinaugh_2014_relimp"))
   }
   if (!is.null(ap$batch)) {

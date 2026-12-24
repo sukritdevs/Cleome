@@ -118,9 +118,9 @@ psy_tables <- function(res) {
   inv <- res$invariance
   if (!is.null(inv) && is.null(inv$error)) {
     t <- inv$table
-    out$`Table 3. Measurement invariance` <- data.frame(Step = t$step, `chi2` = .psy_f(t$chisq.scaled), df = t$df.scaled,
-      `RMSEA [90% CI]` = sprintf("%s [%s, %s]", .psy_f(t$rmsea.scaled, 3), .psy_f(t$rmsea.ci.lower.scaled, 3), .psy_f(t$rmsea.ci.upper.scaled, 3)),
-      CFI = .psy_f(t$cfi.scaled, 3), TLI = .psy_f(t$tli.scaled, 3), `Compared with` = ifelse(is.na(t$compared_with), "", t$compared_with),
+    out$`Table 3. Measurement invariance` <- data.frame(Step = t$step, `chi2` = .psy_f(t$chisq), df = t$df,
+      `RMSEA [90% CI]` = sprintf("%s [%s, %s]", .psy_f(t$rmsea, 3), .psy_f(t$rmsea_lo, 3), .psy_f(t$rmsea_hi, 3)),
+      CFI = .psy_f(t$cfi, 3), TLI = .psy_f(t$tli, 3), `Compared with` = ifelse(is.na(t$compared_with), "", t$compared_with),
       ddf = ifelse(is.na(t$ddf), "", t$ddf), dCFI = ifelse(is.na(t$dCFI), "", .psy_f(t$dCFI, 3)), dRMSEA = ifelse(is.na(t$dRMSEA), "", .psy_f(t$dRMSEA, 3)),
       Decision = ifelse(is.na(t$decision), "", t$decision), check.names = FALSE)
   }
@@ -189,7 +189,7 @@ psy_methods_text <- function(res) {
             if (!is.null(res$ega_alt)) sprintf("; as a sensitivity analysis the model was re-estimated with %s and %s communities", if (res$ega_alt$model == "TMFG") "TMFG" else "EBICglasso", if (res$ega_alt$algorithm == "louvain") "Louvain" else "Walktrap") else "",
             if (has_efa) "flagged in the EFA, or when " else "",
             .psy_f(PSY_RULES$stability_min), .psy_f(PSY_RULES$netload_min)),
-    if (has_cfa) sprintf("Confirmatory factor analysis was run in %s with lavaan using %s. Fit was judged by the scaled chi-square, SRMR, RMSEA, CFI and TLI. Coefficient alpha, composite reliability, average variance extracted (AVE) and maximum shared variance (MSV) were computed for each factor.",
+    if (has_cfa) sprintf("Confirmatory factor analysis was run in %s with lavaan using %s. Fit was judged by the scaled chi-square, SRMR, and the robust RMSEA, CFI and TLI (Savalei, 2018, 2021). Coefficient alpha, composite reliability, average variance extracted (AVE) and maximum shared variance (MSV) were computed for each factor.",
             psy_sample_label(res, "CFA"), if (isTRUE(res$cfa$ordered)) "the WLSMV estimator on ordinal items" else "robust maximum likelihood (MLR)"),
     if (!is.null(res$validity)) "Convergent and concurrent validity were examined with Spearman correlations between factor scores (item means) and criterion measures, Holm-corrected across all tests.",
     if (!is.null(res$invariance) && is.null(res$invariance$error))

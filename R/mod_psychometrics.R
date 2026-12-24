@@ -539,14 +539,14 @@ psychometricsServer <- function(id, rv) {
       res_key(); res <- isolate(rv$psy_result); req(res)
       if (is.null(res$cfa)) return(skipped_note("The CFA", "The CFA sample was set to 0%, so the structure has not been tested in independent data."))
       tagList(
-        tags$p(sprintf("%s (n = %d), %s.", .psy_cap(psy_sample_label(res, "CFA")), res$cfa$n, if (res$cfa$ordered) "WLSMV on ordinal items, scaled fit indices" else "robust ML")),
+        tags$p(sprintf("%s (n = %d), %s.", .psy_cap(psy_sample_label(res, "CFA")), res$cfa$n, if (res$cfa$ordered) "WLSMV on ordinal items, robust fit indices" else "robust ML")),
         tags$b("Model comparison"), DTOutput(ns("psy_cfa_cmp")),
         layout_columns(col_widths = c(6, 6), class = "mt-3",
           div(tags$b("Standardised loadings"), plotOutput(ns("psy_load_plot"), height = "360px"), figure_download_ui(ns, "dl_psy_load")),
           div(tags$b("Reliability and discriminant validity"), DTOutput(ns("psy_cfa_rel")),
               if (!is.null(res$cfa$factor_cor)) tagList(tags$b(class = "d-block mt-3", "Factor correlations"), DTOutput(ns("psy_cfa_phi"))))),
         interpret_note(
-          interpret = c("Good fit is usually read as CFI and TLI near or above .95, RMSEA at or below .06 and SRMR at or below .08. With ordinal items and WLSMV the scaled versions are reported. The chi-square is almost always significant in large samples and is not used alone.",
+          interpret = c("Good fit is usually read as CFI and TLI near or above .95, RMSEA at or below .06 and SRMR at or below .08. The robust versions are reported (with WLSMV they estimate the values maximum likelihood would give for continuous data; Savalei, 2021); the scaled versions that software often prints look better than they are. The chi-square is almost always significant in large samples and is not used alone.",
                         "AVE above MSV for every factor supports discriminant validity. Compare the final structure with the pre-specified one: the models use different items, so the comparison is descriptive."),
           report = "The model fitted well (chi-square(df) = x, p = .xx; CFI = .xx; TLI = .xx; RMSEA = .xx [.xx, .xx]; SRMR = .xx).",
           ref_keys = c("anyan_2026", "wu_estabrook"))
@@ -643,17 +643,17 @@ psychometricsServer <- function(id, rv) {
     })
     output$psy_inv_tab <- renderDT({
       t <- rv$psy_result$invariance$table; req(t)
-      tab <- data.frame(Step = t$step, `Chi-square` = round(t$chisq.scaled, 2), df = t$df.scaled,
-                        RMSEA = sprintf("%.3f [%.3f, %.3f]", t$rmsea.scaled, t$rmsea.ci.lower.scaled, t$rmsea.ci.upper.scaled),
-                        CFI = round(t$cfi.scaled, 3), TLI = round(t$tli.scaled, 3), `Compared with` = ifelse(is.na(t$compared_with), "", t$compared_with),
+      tab <- data.frame(Step = t$step, `Chi-square` = round(t$chisq, 2), df = t$df,
+                        RMSEA = sprintf("%.3f [%.3f, %.3f]", t$rmsea, t$rmsea_lo, t$rmsea_hi),
+                        CFI = round(t$cfi, 3), TLI = round(t$tli, 3), `Compared with` = ifelse(is.na(t$compared_with), "", t$compared_with),
                         ddf = ifelse(is.na(t$ddf), "", t$ddf), dCFI = ifelse(is.na(t$dCFI), "", sprintf("%+.3f", t$dCFI)), dRMSEA = ifelse(is.na(t$dRMSEA), "", sprintf("%+.3f", t$dRMSEA)),
                         Decision = ifelse(is.na(t$decision), "", t$decision), check.names = FALSE)
       flag_rows(dt(tab), tab, "Decision", "Reject")
     })
     output$psy_inv_groups <- renderDT({
       p <- rv$psy_result$invariance$per_group; req(p)
-      dt(data.frame(Group = p$group, n = p$n, `Chi-square` = round(p$chisq.scaled, 2), df = p$df.scaled,
-                    RMSEA = sprintf("%.3f [%.3f, %.3f]", p$rmsea.scaled, p$rmsea.ci.lower.scaled, p$rmsea.ci.upper.scaled), CFI = round(p$cfi.scaled, 3), TLI = round(p$tli.scaled, 3), check.names = FALSE))
+      dt(data.frame(Group = p$group, n = p$n, `Chi-square` = round(p$chisq, 2), df = p$df,
+                    RMSEA = sprintf("%.3f [%.3f, %.3f]", p$rmsea, p$rmsea_lo, p$rmsea_hi), CFI = round(p$cfi, 3), TLI = round(p$tli, 3), check.names = FALSE))
     })
 
     # ----- Group differences + the correlation-difference matrix -----

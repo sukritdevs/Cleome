@@ -92,6 +92,40 @@
     "pages": "100259",
     "publisher": "Elsevier BV"
   },
+  "savalei_2018": {
+    "doi": "10.1080/00273171.2018.1455142",
+    "year": 2018,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Savalei",
+        "given": "Victoria"
+      }
+    ],
+    "title": "On the Computation of the RMSEA and CFI from the Mean-And-Variance Corrected Test Statistic with Nonnormal Data in SEM",
+    "journal": "Multivariate Behavioral Research",
+    "volume": "53",
+    "issue": "3",
+    "pages": "419-429",
+    "publisher": "Informa UK Limited"
+  },
+  "savalei_2021": {
+    "doi": "10.1080/00273171.2020.1717922",
+    "year": 2021,
+    "type": "journal-article",
+    "authors": [
+      {
+        "family": "Savalei",
+        "given": "Victoria"
+      }
+    ],
+    "title": "Improving Fit Indices in Structural Equation Modeling with Categorical Data",
+    "journal": "Multivariate Behavioral Research",
+    "volume": "56",
+    "issue": "3",
+    "pages": "390-407",
+    "publisher": "Informa UK Limited"
+  },
   "golino_ega": {
     "doi": "10.1371/journal.pone.0174035",
     "year": 2017,

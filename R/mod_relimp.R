@@ -21,6 +21,21 @@ NULL
 # this feature's scope justifies. This tab is self-contained: import data,
 # fit, inspect the directed network and its in-/out-strength ranking here.
 
+# ── Estimation ──────────────────────────────────────────────────────────────
+
+#' The relative importance network. Each node is regressed on its neighbours in an EBICglasso
+#' network (lmg costs grow exponentially with the number of predictors, so all other nodes would be
+#' slow beyond about 15), and its R2 is divided among them with the LMG metric (Groemping, 2006).
+#' normalized = FALSE keeps the shares in units of the target's variance, so a node's in-strength is
+#' its R2. bootnet's graph has outcomes in columns: graph[i, j] is predictor i's share for outcome j
+#' (checked against Groemping's swiss example, JSS 17(1), p. 4; see test-published-values.R).
+fit_relimp_network <- function(df, structure = "EBICglasso") {
+  net <- bootnet::estimateNetwork(df, default = "relimp", normalized = FALSE, type = "lmg",
+                                  structureDefault = structure, missing = "listwise", verbose = FALSE)
+  wm <- as.matrix(net$graph); dimnames(wm) <- list(colnames(df), colnames(df))
+  wm
+}
+
 # ── Pure helper (top-level, no Shiny/bootnet/relaimpo dependency) ───────────
 
 #' relaimpo's own documentation does not commit to a fixed row/column
@@ -121,8 +136,8 @@ relimpServer <- function(id, rv) {
               "EBICglasso and unregularised partial correlations ask: ", tags$em("how strong is the direct link between these two variables?"),
               " A relative importance network asks a related but different question: ",
               tags$em("of everything that predicts this variable, how much credit does each of the others get?"),
-              " Each variable is predicted from all the others, and its explained variance (R\u00b2) is divided among the predictors. ",
-              "The result is a network of arrows: the weight of an arrow from A to B is the share of B's explained variance that A accounts for."
+              " Each variable is predicted from its neighbours in an EBICglasso network, and its explained variance (R\u00b2) is divided among those predictors. ",
+              "The result is a network of arrows: the weight of an arrow from A to B is the part of B's variance that A accounts for, so the arrows into B add up to B's R\u00b2."
             ),
             tags$dl(
               class = "cl-kv",
@@ -138,7 +153,7 @@ relimpServer <- function(id, rv) {
             tags$p(
               "Implemented with ", tags$code('bootnet::estimateNetwork(default = "relimp")'),
               ", which calls ", tags$code("relaimpo::calc.relimp()"),
-              " to decompose each node's R\u00b2 (predicted from all other selected variables) into each predictor's relative contribution using the LMG metric (Lindeman, Merenda, & Gold, 1980; Gr\u00f6mping, 2006), the average of a predictor's contribution over all orders in which predictors can enter the model. ",
+              " to decompose each node's R\u00b2 (predicted from its neighbours in the EBICglasso network) into each predictor's relative contribution using the LMG metric (Lindeman, Merenda, & Gold, 1980; Gr\u00f6mping, 2006), the average of a predictor's contribution over all orders in which predictors can enter the model. ",
               "The edge structure comes from a re-fitted EBICglasso network. Relative importance analysis is described by Tonidandel & LeBreton (2011); dominance analysis (Budescu, 1993) is a closely related approach."
             ),
             tags$p(
@@ -216,18 +231,8 @@ relimpServer <- function(id, rv) {
                         duration = NULL, type = "message")
 
       result <- tryCatch({
-        net <- bootnet::estimateNetwork(
-          df, default = "relimp", normalized = TRUE, type = "lmg",
-          # bootnet's own relimp estimator (bootnet:::bootnet_relimp()) only
-          # accepts "listwise" or "stop" for `missing` — NOT "pairwise" (a
-          # valid choice for the EBICglasso/pcor/cor estimators elsewhere in
-          # this app, but not this one) — passing "pairwise" here threw
-          # 'arg' should be one of "listwise", "stop" on every run. Also
-          # effectively a no-op either way since `df` above is already
-          # filtered to complete.cases() before this call.
-          structureDefault = "EBICglasso", missing = "listwise", verbose = FALSE
-        )
-        wm <- as.matrix(net$graph)
+        # bootnet's relimp estimator accepts only missing = "listwise"; df is complete already.
+        wm <- fit_relimp_network(df)
         list(wm = wm, nodes = colnames(df), n = nrow(df))
       }, error = function(e) { fit_error(conditionMessage(e)); NULL })
 
@@ -283,12 +288,12 @@ relimpServer <- function(id, rv) {
         ),
         interpret_note(
           interpret = list(
-            tags$p("Read each arrow as \u201cthe source variable accounts for this share of the target's explained variance\u201d. The ", tags$b("in-strength"),
-                   " of a node (all arrows pointing into it) equals its R\u00b2, its predictability; the ", tags$b("out-strength"),
+            tags$p("Read each arrow as \u201cthe source variable accounts for this part of the target's variance\u201d. The ", tags$b("in-strength"),
+                   " of a node (all arrows pointing into it) equals its R\u00b2 from its network neighbours; the ", tags$b("out-strength"),
                    " (all arrows leaving it) is how much of the rest of the network it helps to predict. A node with high out-strength is an important predictor of others, which is not the same as being a cause."),
             tags$p("Compare with the EBICglasso network from Estimate: edges that appear in both are the most robust connections, whereas edges present only here reflect predictive contribution rather than conditional dependence.")
           ),
-          report = "A relative importance network (LMG metric; Gr\u00f6mping, 2006) was estimated to show how the explained variance of each symptom was distributed across the other symptoms (cf. Robinaugh et al., 2014). Arrows point from predictor to predicted symptom; in-strength equals node predictability (R\u00b2).",
+          report = "A relative importance network (LMG metric; Gr\u00f6mping, 2006) was estimated to show how the explained variance of each symptom was distributed across the other symptoms (cf. Robinaugh et al., 2014). Each symptom was regressed on its neighbours in an EBICglasso network; arrows point from predictor to predicted symptom, and a symptom's in-strength equals its R\u00b2 from those predictors.",
           ref_keys = c("groemping_relaimpo", "robinaugh_2014_relimp")
         )
       )

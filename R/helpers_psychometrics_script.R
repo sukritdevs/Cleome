@@ -60,7 +60,7 @@ psy_replication_script <- function(res, items = res$items) {
       sprintf("# ---- %s. confirmatory factor analysis (sample 3) --------------------------------", if (has_efa) "5" else "4"),
       sprintf("its <- %s", v(unique(unlist(fac)))),
       sprintf("fit <- cfa(model, data = s3, ordered = %s, estimator = %s, std.lv = TRUE)", if (isTRUE(res$cfa$ordered)) "its" else "FALSE", if (isTRUE(res$cfa$ordered)) '"WLSMV"' else '"MLR"'),
-      "fitMeasures(fit, c(\"chisq.scaled\", \"df.scaled\", \"pvalue.scaled\", \"srmr\", \"rmsea.scaled\", \"cfi.scaled\", \"tli.scaled\"))",
+      "fitMeasures(fit, c(\"chisq.scaled\", \"df.scaled\", \"pvalue.scaled\", \"srmr\", \"rmsea.robust\", \"cfi.robust\", \"tli.robust\"))   # robust indices (Savalei, 2018, 2021)",
       "standardizedSolution(fit)",
       "",
       sprintf("# ---- %s. scores and validity ---------------------------------------------------", if (has_efa) "6" else "5"),
@@ -81,7 +81,7 @@ psy_replication_script <- function(res, items = res$items) {
         "                       ID.cat = \"Wu.Estabrook.2016\", group = \"grp\", group.equal = ge)",
         "  cfa(as.character(syn), data = s3, group = \"grp\", ordered = its, estimator = \"WLSMV\", parameterization = \"theta\")",
         "})",
-        "sapply(inv, fitMeasures, c(\"cfi.scaled\", \"rmsea.scaled\"))   # reject a step when dCFI <= -.005 and dRMSEA >= .010"
+        "sapply(inv, fitMeasures, c(\"cfi.robust\", \"rmsea.robust\"))   # reject a step when dCFI <= -.005 and dRMSEA >= .010"
       )
     ) else "# (no confirmatory sample was set aside, so the structure above has not been tested in independent data)"
   ) |> unlist() |> as.character() |> paste(collapse = "\n")

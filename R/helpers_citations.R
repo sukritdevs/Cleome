@@ -28,6 +28,14 @@ REFS <- list(
     "Anyan et al. (2026) — Applying latent variable and network psychometric approaches for construct validation: A case study using the Metacognitions Questionnaire-30",
     "https://doi.org/10.1016/j.metip.2026.100259"
   ),
+  savalei_2018 = c(
+    "Savalei (2018) \u2014 On the computation of the RMSEA and CFI from the mean-and-variance corrected test statistic with nonnormal data in SEM",
+    "https://doi.org/10.1080/00273171.2018.1455142"
+  ),
+  savalei_2021 = c(
+    "Savalei (2021) \u2014 Improving fit indices in structural equation modeling with categorical data",
+    "https://doi.org/10.1080/00273171.2020.1717922"
+  ),
   golino_ega = c(
     "Golino & Epskamp (2017) — Exploratory graph analysis: A new approach for estimating the number of dimensions in psychological research",
     "https://doi.org/10.1371/journal.pone.0174035"
@@ -129,10 +137,6 @@ REFS <- list(
   rosvall_infomap = c(
     "Rosvall & Bergstrom (2008) — Maps of random walks on complex networks reveal community structure",
     "https://doi.org/10.1073/pnas.0706851105"
-  ),
-  golino_ega = c(
-    "Golino & Epskamp (2017) — Exploratory graph analysis: A new approach for estimating the number of dimensions",
-    "https://doi.org/10.1371/journal.pone.0174035"
   ),
   christensen_ega_stability = c(
     "Christensen & Golino (2021) — Estimating the stability of psychological dimensions via bootstrap exploratory graph analysis",

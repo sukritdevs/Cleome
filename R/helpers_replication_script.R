@@ -276,7 +276,7 @@ build_replication_script <- function(rv) {
   }
   if (!is.null(ap$relimp)) {
     add(.rs_section(nxt(), "Relative importance network"))
-    add("relimp <- bootnet::estimateNetwork(data[, ", .rs_vec(ap$relimp$vars), "], default = \"relimp\", normalized = TRUE, type = \"lmg\",\n",
+    add("relimp <- bootnet::estimateNetwork(data[, ", .rs_vec(ap$relimp$vars), "], default = \"relimp\", normalized = FALSE, type = \"lmg\",\n",
         "  structureDefault = \"EBICglasso\", missing = \"listwise\")\n",
         "qgraph::qgraph(relimp$graph, directed = TRUE, layout = ", .rs_q(ap$relimp$layout %||% "circle"), ")\n\n")
   }

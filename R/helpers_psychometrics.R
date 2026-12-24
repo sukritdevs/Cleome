@@ -248,8 +248,23 @@ psy_cfa_syntax <- function(factors) {
   paste(vapply(names(factors), function(f) sprintf("%s =~ %s", f, paste(factors[[f]], collapse = " + ")), ""), collapse = "\n")
 }
 
-PSY_FIT_MEASURES <- c("chisq.scaled", "df.scaled", "pvalue.scaled", "srmr", "rmsea.scaled", "rmsea.ci.lower.scaled",
-                      "rmsea.ci.upper.scaled", "cfi.scaled", "tli.scaled")
+PSY_FIT_MEASURES <- c("chisq.scaled", "df.scaled", "pvalue.scaled", "srmr", "rmsea.robust", "rmsea.ci.lower.robust",
+                      "rmsea.ci.upper.robust", "cfi.robust", "tli.robust")
+
+#' Fit indices of one lavaan fit. RMSEA, CFI and TLI: lavaan's robust versions first (MLR: Brosseau-Liard
+#' & Savalei; WLSMV: Savalei, 2021), which keep the population values the usual cutoffs refer to; the
+#' "scaled" versions plug the robust chi-square into the normal-theory formula and flatter fit as
+#' non-normality grows or items become coarser (Savalei, 2018, 2021). Then scaled, then plain (ML).
+psy_fm <- function(fit) {
+  m <- tryCatch(lavaan::fitMeasures(fit), error = function(e) numeric(0))
+  pick <- function(...) { for (nm in c(...)) if (nm %in% names(m) && is.finite(m[[nm]])) return(unname(m[[nm]])); NA_real_ }
+  c(chisq = pick("chisq.scaled", "chisq"), df = pick("df.scaled", "df"), pvalue = pick("pvalue.scaled", "pvalue"),
+    srmr = pick("srmr"),
+    rmsea = pick("rmsea.robust", "rmsea.scaled", "rmsea"),
+    rmsea_lo = pick("rmsea.ci.lower.robust", "rmsea.ci.lower.scaled", "rmsea.ci.lower"),
+    rmsea_hi = pick("rmsea.ci.upper.robust", "rmsea.ci.upper.scaled", "rmsea.ci.upper"),
+    cfi = pick("cfi.robust", "cfi.scaled", "cfi"), tli = pick("tli.robust", "tli.scaled", "tli"))
+}
 
 #' CFA with WLSMV on ordinal items (the default) or MLR on continuous ones.
 #' Latent names must not equal a column name, so data are reduced to the items.
@@ -266,11 +281,9 @@ psy_cfa_fit <- function(data, factors, ordered = NULL) {
 
 #' Fit indices as one named vector, whatever the estimator.
 psy_fit_indices <- function(fit) {
-  m <- lavaan::fitMeasures(fit)
-  pick <- function(a, b) if (!is.na(m[a][1])) unname(m[a]) else unname(m[b])
-  c(chisq = pick("chisq.scaled", "chisq"), df = pick("df.scaled", "df"), p = pick("pvalue.scaled", "pvalue"),
-    srmr = unname(m["srmr"]), rmsea = pick("rmsea.scaled", "rmsea"), rmsea_lo = pick("rmsea.ci.lower.scaled", "rmsea.ci.lower"),
-    rmsea_hi = pick("rmsea.ci.upper.scaled", "rmsea.ci.upper"), cfi = pick("cfi.scaled", "cfi"), tli = pick("tli.scaled", "tli"))
+  f <- psy_fm(fit)
+  c(chisq = f[["chisq"]], df = f[["df"]], p = f[["pvalue"]], srmr = f[["srmr"]], rmsea = f[["rmsea"]],
+    rmsea_lo = f[["rmsea_lo"]], rmsea_hi = f[["rmsea_hi"]], cfi = f[["cfi"]], tli = f[["tli"]])
 }
 
 #' Full CFA summary: fit, standardised loadings, R2, factor correlations and
@@ -369,7 +382,7 @@ psy_collapse_sparse <- function(x, g, min_n = 5L) {
 #' Note for interpretation: in the threshold-only model latent means are fixed to 0
 #' and variances to 1 in every group, so a large true mean difference can appear as
 #' threshold misfit.
-psy_invariance <- function(data, factors, group, min_n = 5L, rules = PSY_RULES) {
+psy_invariance <- function(data, factors, group, min_n = 5L, rules = PSY_RULES, estimator = NULL) {
   psy_require(c("lavaan", "semTools"))
   its <- unique(unlist(factors))
   d <- data[!is.na(data[[group]]), c(its, group), drop = FALSE]
@@ -386,13 +399,15 @@ psy_invariance <- function(data, factors, group, min_n = 5L, rules = PSY_RULES) 
   if (ordered) for (i in its) d[[i]] <- psy_collapse_sparse(d[[i]], d$grp, min_n)
   merged <- its[vapply(its, function(i) length(unique(d[[i]])), 1L) < before]
   model <- psy_cfa_syntax(factors)
-  fm <- c("chisq.scaled", "df.scaled", "rmsea.scaled", "rmsea.ci.lower.scaled", "rmsea.ci.upper.scaled", "cfi.scaled", "tli.scaled")
+  # estimator: NULL keeps the defaults (WLSMV for ordinal items, MLR otherwise).
+  est <- estimator %||% (if (ordered) "WLSMV" else "MLR")
+  fm <- c("chisq", "df", "rmsea", "rmsea_lo", "rmsea_hi", "cfi", "tli")
   fit_row <- function(f) {
-    v <- if (is.null(f)) rep(NA_real_, length(fm)) else tryCatch(as.numeric(lavaan::fitMeasures(f, fm)), error = function(e) rep(NA_real_, length(fm)))
-    stats::setNames(as.list(v), fm)
+    v <- if (is.null(f)) rep(NA_real_, length(fm)) else psy_fm(f)[fm]
+    stats::setNames(as.list(unname(v)), fm)
   }
   per <- do.call(rbind, lapply(levels(d$grp), function(g) {
-    f <- tryCatch(lavaan::cfa(model, d[d$grp == g, , drop = FALSE], ordered = if (ordered) its else FALSE, estimator = if (ordered) "WLSMV" else "MLR", std.lv = TRUE),
+    f <- tryCatch(lavaan::cfa(model, d[d$grp == g, , drop = FALSE], ordered = if (ordered) its else FALSE, estimator = est, std.lv = TRUE),
                   error = function(e) NULL)
     data.frame(group = g, n = sum(d$grp == g), fit_row(f), check.names = FALSE, stringsAsFactors = FALSE)
   }))
@@ -405,18 +420,18 @@ psy_invariance <- function(data, factors, group, min_n = 5L, rules = PSY_RULES) 
                                    ID.cat = "Wu.Estabrook.2016", group = "grp",
                                    group.equal = if (identical(ge, "configural")) "" else ge)
     lavaan::cfa(as.character(syn), data = d, group = "grp", ordered = if (ordered) its else FALSE,
-                estimator = if (ordered) "WLSMV" else "MLR", parameterization = if (ordered) "theta" else "delta")
+                estimator = est, parameterization = if (ordered) "theta" else "delta")
   }), error = function(e) e)
   if (inherits(fits, "error")) return(list(error = conditionMessage(fits), per_group = per, merged = merged, n_per_group = table(d$grp)))
-  tab <- data.frame(step = names(steps), t(vapply(fits, function(f) lavaan::fitMeasures(f, fm), stats::setNames(numeric(length(fm)), fm))), row.names = NULL)
+  tab <- data.frame(step = names(steps), t(vapply(fits, function(f) psy_fm(f)[fm], stats::setNames(numeric(length(fm)), fm))), row.names = NULL)
   tab$compared_with <- c(NA, names(steps)[-length(steps)])
-  tab$ddf   <- c(NA, diff(tab$df.scaled))
-  tab$dCFI  <- c(NA, diff(tab$cfi.scaled))
-  tab$dRMSEA <- c(NA, diff(tab$rmsea.scaled))
+  tab$ddf   <- c(NA, diff(tab$df))
+  tab$dCFI  <- c(NA, diff(tab$cfi))
+  tab$dRMSEA <- c(NA, diff(tab$rmsea))
   tab$decision <- ifelse(is.na(tab$dCFI), NA, ifelse(tab$dCFI <= rules$dcfi & tab$dRMSEA >= rules$drmsea, "Reject", "Accept"))
   last <- nrow(tab)
-  ov_cfi <- tab$cfi.scaled[last] - tab$cfi.scaled[1]; ov_rm <- tab$rmsea.scaled[last] - tab$rmsea.scaled[1]
-  overall <- data.frame(dCFI = ov_cfi, dRMSEA = ov_rm, ddf = tab$df.scaled[last] - tab$df.scaled[1],
+  ov_cfi <- tab$cfi[last] - tab$cfi[1]; ov_rm <- tab$rmsea[last] - tab$rmsea[1]
+  overall <- data.frame(dCFI = ov_cfi, dRMSEA = ov_rm, ddf = tab$df[last] - tab$df[1],
                         decision = if (ov_cfi <= rules$dcfi && ov_rm >= rules$drmsea) "Reject" else "Accept")
   list(table = tab, overall = overall, per_group = per, merged = merged, n_per_group = table(d$grp), ordered = ordered,
        # the highest level reached before the first rejected step (later steps are judged against a rejected model)

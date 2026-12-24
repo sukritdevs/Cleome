@@ -130,7 +130,7 @@ test_that("invariance rejects the scalar step when one group's items are shifted
   # one row per group, plain numeric fit columns (a lavaan.vector once produced one row per fit index)
   expect_equal(nrow(inv$per_group), 2L)
   expect_equal(inv$per_group$group, c("A", "B"))
-  expect_true(is.numeric(inv$per_group$cfi.scaled) && all(inv$per_group$cfi.scaled > .8))
+  expect_true(is.numeric(inv$per_group$cfi) && all(inv$per_group$cfi > .8))
   expect_equal(inv$overall$decision, "Reject")
   expect_true(all(c("y1", "y2") %in% inv$merged))
   # sparse top category is merged
